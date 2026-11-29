@@ -33,8 +33,8 @@ import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.LifecycleOwner
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -229,7 +229,6 @@ private fun ExoPlayerSurface(
     onError: (String?) -> Unit,
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     var chapters by remember(sourceUrl) { mutableStateOf(emptyList<PlayerChapter>()) }
     LaunchedEffect(sourceUrl, sourceHeaders) {
         if (PlayerSettingsRepository.uiState.value.exoChaptersEnabled) {
@@ -451,6 +450,13 @@ private fun ExoPlayerSurface(
                 .build()
         }
 
+        player.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            true,
+        )
         enhancementReloadState.firstOrNull()?.let { (parameters, volume) ->
             player.playbackParameters = parameters
             player.volume = volume
@@ -472,8 +478,7 @@ private fun ExoPlayerSurface(
             context = context,
             controls = AndroidPlayerNowPlayingController.PlaybackControls(
                 play = {
-                    exoPlayer.playWhenReady = true
-                    exoPlayer.play()
+                    if (context.canStartVideoPlayback()) exoPlayer.play()
                 },
                 pause = exoPlayer::pause,
                 seekTo = { positionMs -> exoPlayer.seekTo(positionMs.coerceAtLeast(0L)) },
@@ -575,7 +580,7 @@ private fun ExoPlayerSurface(
         PlayerPictureInPictureManager.registerTogglePlaybackCallback {
             if (exoPlayer.isPlaying) {
                 exoPlayer.pause()
-            } else {
+            } else if (context.canStartVideoPlayback()) {
                 if (exoPlayer.playbackState == androidx.media3.common.Player.STATE_ENDED) {
                     exoPlayer.seekTo(0L)
                 }
@@ -763,26 +768,9 @@ private fun ExoPlayerSurface(
         }
     }
 
-    DisposableEffect(exoPlayer, lifecycleOwner) {
-        val activity = context.findActivity()
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> exoPlayer.playWhenReady = latestPlayWhenReady.value
-                Lifecycle.Event.ON_STOP -> {
-                    val isInPictureInPicture =
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity?.isInPictureInPictureMode == true
-                    val isFinishing = activity?.isFinishing == true
-                    val hasActiveNowPlayingSession = nowPlayingController.isActive
-                    if ((!isInPictureInPicture && !hasActiveNowPlayingSession) || isFinishing) {
-                        exoPlayer.pause()
-                    }
-                }
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
+    ObserveVideoPlaybackInterruptions(context.findActivity(), exoPlayer::pause)
+    DisposableEffect(exoPlayer) {
         onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
             playerViewRef?.releaseLibassOverlay()
             try {
                 exoPlayer.release()
@@ -796,7 +784,7 @@ private fun ExoPlayerSurface(
     }
 
     LaunchedEffect(exoPlayer, playWhenReady) {
-        exoPlayer.playWhenReady = latestPlayWhenReady.value
+        exoPlayer.playWhenReady = latestPlayWhenReady.value && context.canStartVideoPlayback()
         syncPlayerViewKeepScreenOn()
         dispatchExoPlayerSnapshot()
     }
@@ -806,8 +794,7 @@ private fun ExoPlayerSurface(
             object : PlayerEngineController {
                 override val playbackEngine = AndroidPlaybackEngine.ExoPlayer
                 override fun play() {
-                    exoPlayer.playWhenReady = true
-                    exoPlayer.play()
+                    if (context.canStartVideoPlayback()) exoPlayer.play()
                 }
 
                 override fun pause() {
@@ -824,7 +811,7 @@ private fun ExoPlayerSurface(
 
                 override fun retry() {
                     exoPlayer.prepare()
-                    exoPlayer.playWhenReady = true
+                    exoPlayer.playWhenReady = context.canStartVideoPlayback()
                 }
 
                 override fun setPlaybackSpeed(speed: Float) {
@@ -1029,6 +1016,9 @@ private fun ExoPlayerSurface(
 
     LaunchedEffect(exoPlayer) {
         while (isActive) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && exoPlayer.playWhenReady && context.isInCallAudioMode()) {
+                exoPlayer.pause()
+            }
             dispatchExoPlayerSnapshot()
             delay(250L)
         }
@@ -1089,7 +1079,6 @@ private fun LibmpvPlayerSurface(
 ) {
     val context = LocalContext.current
     val isLocalFileSource = sourceUrl.startsWith("file:", ignoreCase = true)
-    val lifecycleOwner = LocalLifecycleOwner.current
     val latestOnSnapshot = rememberUpdatedState(onSnapshot)
     val latestOnError = rememberUpdatedState(onError)
     val latestPlayWhenReady = rememberUpdatedState(playWhenReady)
@@ -1104,7 +1093,7 @@ private fun LibmpvPlayerSurface(
             AndroidPlayerNowPlayingController(
                 context = context,
                 controls = AndroidPlayerNowPlayingController.PlaybackControls(
-                    play = { view.setPaused(false) },
+                    play = { if (context.canStartVideoPlayback()) view.setPaused(false) },
                     pause = { view.setPaused(true) },
                     seekTo = { positionMs -> view.seekToMs(positionMs) },
                     seekBy = { offsetMs -> view.seekByMs(offsetMs) },
@@ -1117,28 +1106,8 @@ private fun LibmpvPlayerSurface(
         onDispose { nowPlayingController?.release() }
     }
 
-    DisposableEffect(lifecycleOwner, nowPlayingController) {
-        val activity = context.findActivity()
-        val observer = LifecycleEventObserver { _, event ->
-            val view = playerViewRef ?: return@LifecycleEventObserver
-            when (event) {
-                Lifecycle.Event.ON_START -> view.setPaused(!latestPlayWhenReady.value)
-                Lifecycle.Event.ON_STOP -> {
-                    val isInPictureInPicture =
-                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity?.isInPictureInPictureMode == true
-                    val isFinishing = activity?.isFinishing == true
-                    val hasActiveNowPlayingSession = nowPlayingController?.isActive == true
-                    if ((!isInPictureInPicture && !hasActiveNowPlayingSession) || isFinishing) {
-                        view.setPaused(true)
-                    }
-                }
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-        }
+    ObserveVideoPlaybackInterruptions(context.findActivity()) {
+        playerViewRef?.setPaused(true)
     }
 
     DisposableEffect(playerViewRef, nowPlayingController) {
@@ -1262,7 +1231,7 @@ private fun LibmpvPlayerSurface(
                 val snapshot = view.snapshot()
                 if (snapshot.isPlaying) {
                     view.setPaused(true)
-                } else {
+                } else if (context.canStartVideoPlayback()) {
                     if (snapshot.isEnded) {
                         view.seekToMs(0L)
                     }
@@ -1294,13 +1263,13 @@ private fun LibmpvPlayerSurface(
             sourceAudioUrl = sourceAudioUrl,
             requestHeaders = sanitizedSourceHeaders,
             externalSubtitles = externalSubtitles,
-            playWhenReady = latestPlayWhenReady.value,
+            playWhenReady = latestPlayWhenReady.value && context.canStartVideoPlayback(),
         )
     }
 
     LaunchedEffect(playerViewRef, playWhenReady) {
         val view = playerViewRef ?: return@LaunchedEffect
-        view.setPaused(!latestPlayWhenReady.value)
+        view.setPaused(!latestPlayWhenReady.value || !context.canStartVideoPlayback())
         val snapshot = view.snapshot()
         view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
         latestOnSnapshot.value(snapshot)
@@ -1320,6 +1289,9 @@ private fun LibmpvPlayerSurface(
         val view = playerViewRef ?: return@LaunchedEffect
         while (isActive) {
             val snapshot = view.snapshot()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
+                (snapshot.isPlaying || snapshot.isLoading) && context.isInCallAudioMode()
+            ) view.setPaused(true)
             latestOnSnapshot.value(snapshot)
             nowPlayingController?.syncPlayback(snapshot)
             view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
@@ -1365,6 +1337,14 @@ private tailrec fun Context.findActivity(): Activity? =
         is ContextWrapper -> baseContext.findActivity()
         else -> null
     }
+
+private fun Context.canStartVideoPlayback(): Boolean {
+    val activity = findActivity()
+    if (activity?.isFinishing == true || activity?.isDestroyed == true) return false
+    val visible = (activity as? LifecycleOwner)?.lifecycle?.currentState
+        ?.isAtLeast(Lifecycle.State.STARTED) != false
+    return (visible || activity?.isInPictureInPictureMode == true) && canPlayVideo()
+}
 
 private class NuvioLibmpvView(
     context: Context,
@@ -1580,7 +1560,9 @@ private class NuvioLibmpvView(
                 }
             }
             override val playbackEngine = AndroidPlaybackEngine.Libmpv
-            override fun play() = setPaused(false)
+            override fun play() {
+                if (context.canStartVideoPlayback()) setPaused(false)
+            }
 
             override fun pause() = setPaused(true)
 
@@ -1589,7 +1571,8 @@ private class NuvioLibmpvView(
             override fun seekBy(offsetMs: Long) = this@NuvioLibmpvView.seekByMs(offsetMs)
 
              override fun retry() {
-                 executeMpv { loadCurrentSourceNow(playWhenReady = true) }
+                 val canPlay = context.canStartVideoPlayback()
+                 executeMpv { loadCurrentSourceNow(playWhenReady = canPlay) }
              }
 
              override suspend fun getMediaInfo(): PlayerMediaInfo = mediaInfo()

@@ -5,6 +5,17 @@ import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+internal fun isHomeRowFresh(
+    source: HomeCatalogSource,
+    recencyBased: Boolean,
+    fetchedAtMs: Long?,
+    nowMs: Long,
+): Boolean {
+    if (fetchedAtMs == null || fetchedAtMs <= 0L) return false
+    val maxAgeHours = if (source == HomeCatalogSource.ANILIST && !recencyBased) 8L else 1L
+    return nowMs - fetchedAtMs in 0L..(maxAgeHours * 60 * 60 * 1_000)
+}
+
 /**
  * The home screen's rows and hero artwork, kept on disk between launches.
  *
@@ -69,6 +80,7 @@ internal object HomeCatalogCache {
         heroArtwork: Map<String, MetaPreview>,
         volatileCacheKeys: Set<String> = emptySet(),
         attemptedArtwork: Map<String, Long> = emptyMap(),
+        fetchedAtByKey: Map<String, Long> = emptyMap(),
     ) {
         val payload = encodePayload(
             sections = sections,
@@ -76,6 +88,7 @@ internal object HomeCatalogCache {
             nowEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
             volatileCacheKeys = volatileCacheKeys,
             attemptedArtwork = attemptedArtwork,
+            fetchedAtByKey = fetchedAtByKey,
         ) ?: return
 
         runCatching { HomeCatalogCacheStorage.savePayload(payload) }
@@ -96,19 +109,20 @@ internal object HomeCatalogCache {
         if (stored.version != VERSION) return null
         if (stored.storedAtEpochMs <= 0L || nowEpochMs - stored.storedAtEpochMs > MAX_AGE_MS) return null
 
-        val age = nowEpochMs - stored.storedAtEpochMs
         return HomeCatalogCacheSnapshot(
             rows = stored.rows
                 .filter { row -> row.cacheKey.isNotBlank() && row.items.isNotEmpty() }
-                // Dropped rather than served: a recency row is worth nothing once it is not recent.
-                .filterNot { row -> row.isVolatile && age > VOLATILE_MAX_AGE_MS }
-                .associate { row ->
+                .mapNotNull { row ->
+                    val fetchedAt = row.fetchedAtEpochMs ?: stored.storedAtEpochMs
+                    val maxAge = if (row.isVolatile) VOLATILE_MAX_AGE_MS else MAX_AGE_MS
+                    if (nowEpochMs - fetchedAt !in 0L..maxAge) return@mapNotNull null
                     row.cacheKey to HomeCatalogCachedRow(
                         items = row.items,
                         availableItemCount = row.availableItemCount,
                         hasMore = row.hasMore,
+                        fetchedAtEpochMs = fetchedAt,
                     )
-                },
+                }.toMap(),
             heroArtwork = stored.heroArtwork.takeIf { stored.artworkVersion == ARTWORK_VERSION }.orEmpty()
                 .associate { entry -> entry.key to entry.item },
             attemptedArtwork = stored.attemptedArtwork.takeIf { stored.artworkVersion == ARTWORK_VERSION }.orEmpty()
@@ -124,6 +138,7 @@ internal object HomeCatalogCache {
         nowEpochMs: Long,
         volatileCacheKeys: Set<String> = emptySet(),
         attemptedArtwork: Map<String, Long> = emptyMap(),
+        fetchedAtByKey: Map<String, Long> = emptyMap(),
     ): String? {
         val rows = sections.entries
             .asSequence()
@@ -136,6 +151,7 @@ internal object HomeCatalogCache {
                     availableItemCount = section.availableItemCount,
                     hasMore = section.hasMore,
                     isVolatile = cacheKey in volatileCacheKeys,
+                    fetchedAtEpochMs = fetchedAtByKey[cacheKey] ?: nowEpochMs,
                 )
             }
             .toList()
@@ -165,6 +181,7 @@ internal data class HomeCatalogCachedRow(
     val items: List<MetaPreview>,
     val availableItemCount: Int,
     val hasMore: Boolean,
+    val fetchedAtEpochMs: Long = 0L,
 )
 
 internal data class HomeCatalogCacheSnapshot(
@@ -202,6 +219,7 @@ private data class StoredHomeCatalogRow(
      * they are one refresh away from being re-marked correctly.
      */
     val isVolatile: Boolean = false,
+    val fetchedAtEpochMs: Long? = null,
 )
 
 @Serializable

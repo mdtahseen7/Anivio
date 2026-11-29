@@ -207,7 +207,7 @@ fun HomeScreen(
             NetworkCondition.Online -> {
                 if (observedOfflineState) {
                     observedOfflineState = false
-                    HomeRepository.refresh(addonsUiState.addons.enabledAddons(), force = true)
+                    HomeRepository.refresh(addonsUiState.addons.enabledAddons())
                 }
             }
 
@@ -1204,8 +1204,8 @@ fun HomeScreen(
             val bellNotificationsUiState by AniListNotificationsRepository.uiState
                 .collectAsStateWithLifecycle()
             LaunchedEffect(Unit) {
-                delay(2_000L)
-                AniListNotificationsRepository.refresh()
+                delay(12_000L)
+                AniListNotificationsRepository.refreshBadge()
             }
             Box(modifier = topBarModifier) {
                 NuvioCircularGlassButton(

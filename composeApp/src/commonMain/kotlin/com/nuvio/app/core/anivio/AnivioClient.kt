@@ -318,7 +318,7 @@ object AnivioClient {
 
     /** Deliberately small selection for list/search pages; no artwork galleries or heavy connections. */
     private const val LIST_FIELDS = """
-        id idMal title { romaji english native } type format status seasonYear averageScore episodes
+        id idMal title { romaji english native } type format status seasonYear averageScore episodes isAdult
         coverImage { large medium color }
     """
 

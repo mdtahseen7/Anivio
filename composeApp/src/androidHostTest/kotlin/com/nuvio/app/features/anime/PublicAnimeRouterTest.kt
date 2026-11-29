@@ -86,6 +86,32 @@ class PublicAnimeRouterTest {
     }
 
     @Test
+    fun publicSearchFallsBackDuringCooldownWithoutSwitchingProvider() = runBlocking {
+        PublicAnimeRouter.installFallback(FakeFallback())
+        val result = PublicAnimeRouter.routeWithOptionalFallback(
+            fallbackOnRateLimit = true,
+            aniList = { throw AniListRateLimitedException() },
+            fallback = { "cached catalog" },
+        )
+        assertEquals("cached catalog", result)
+        assertEquals(PublicAnimeProvider.ANILIST, PublicAnimeRouter.activeProvider)
+    }
+
+    @Test
+    fun pinnedAniListDoesNotFallBackDuringCooldown() = runBlocking {
+        PublicAnimeRouter.installFallback(FakeFallback())
+        PublicAnimeRouter.setPreference(AnimeDataSourcePreference.ANILIST)
+        assertFailsWith<AniListRateLimitedException> {
+            PublicAnimeRouter.routeWithOptionalFallback(
+                fallbackOnRateLimit = true,
+                aniList = { throw AniListRateLimitedException() },
+                fallback = { "fallback" },
+            )
+        }
+        Unit
+    }
+
+    @Test
     fun optionalFallbackRunsWhenMalIsNotInstalled() = runBlocking {
         val result = PublicAnimeRouter.routeWithOptionalFallback(
             aniList = { throw AniListUnavailableException(503) },

@@ -5,6 +5,7 @@ import com.nuvio.app.core.anivio.AnivioClient
 import com.nuvio.app.core.anivio.AnivioMedia
 import com.nuvio.app.core.anivio.AnivioMediaSort
 import com.nuvio.app.features.catalog.CatalogPage
+import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
@@ -44,7 +45,8 @@ object AnivioPublicAnimeProvider {
             return null
         }
 
-        val filtered = media.filter { it.matchesContentType(contentType) }
+        val includeAdult = HomeCatalogSettingsRepository.snapshot().adultContentEnabled
+        val filtered = media.filter { it.matchesContentType(contentType) && (includeAdult || !it.isAdult) }
         return CatalogPage(
             items = filtered.mapNotNull { it.toMetaPreview(contentType) }.take(requestedLimit),
             // Keep pagination based on the server's bounded response, not pageInfo or the filtered

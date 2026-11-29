@@ -97,9 +97,6 @@ internal class AndroidPlayerNowPlayingController(
     private var lastPublishedEnded: Boolean? = null
     private var lastPublishedSpeed = Float.NaN
 
-    val isActive: Boolean
-        get() = !released && metadata != null
-
     init {
         if (AppFeaturePolicy.mediaPlaybackForegroundServiceEnabled) {
             createNotificationChannel(appContext)

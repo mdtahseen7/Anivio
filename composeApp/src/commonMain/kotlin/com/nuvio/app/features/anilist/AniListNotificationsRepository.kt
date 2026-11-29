@@ -97,6 +97,33 @@ object AniListNotificationsRepository {
     private var page = 1
     private var lastReadDantotsuNotificationId: Int? = null
 
+    /** Home only needs the badge. The feed and comment notifications load when it is opened. */
+    suspend fun refreshBadge() {
+        val token = AniListAuthRepository.accessTokenOrNull()
+        if (token == null) {
+            _uiState.value = AniListNotificationsUiState()
+            return
+        }
+        loadMutex.withLock {
+            try {
+                val data = AniListClient.query(
+                    query = "query { Viewer { id unreadNotificationCount } }",
+                    accessToken = token,
+                )
+                if (AniListAuthRepository.accessTokenOrNull() != token) return@withLock
+                val unread = data["Viewer"]?.jsonObject
+                    ?.get("unreadNotificationCount")?.jsonPrimitive?.intOrNull ?: return@withLock
+                val state = _uiState.value
+                val unreadComments = state.items.count { it.source == NotificationSource.DANTOTSU && state.isNew(it) }
+                _uiState.value = state.copy(isAuthenticated = true, unreadCount = unread + unreadComments)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                log.d { "AniList badge refresh deferred: ${error::class.simpleName}" }
+            }
+        }
+    }
+
     /**
      * Opens the feed: resets to page 1, refetches, and refreshes the badge. Cheap enough to run
      * on every screen open; cached within [AniListClient]'s normal TTL otherwise.

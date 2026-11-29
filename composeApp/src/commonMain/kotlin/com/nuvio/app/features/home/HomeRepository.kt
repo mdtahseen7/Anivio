@@ -57,6 +57,7 @@ object HomeRepository {
     private var currentRequestKey: String? = null
     private var currentDefinitions: List<HomeCatalogDefinition> = emptyList()
     private var cachedSections: Map<String, HomeCatalogSection> = emptyMap()
+    private var fetchedAtByKey: Map<String, Long> = emptyMap()
     private var cachedCollectionHeroItems: List<MetaPreview> = emptyList()
     private var collectionHeroJob: Job? = null
     private var heroArtworkJob: Job? = null
@@ -64,14 +65,6 @@ object HomeRepository {
     private var lastPublishedCatalogHeroEmpty: Boolean = true
     private var lastErrorMessage: String? = null
     private var hydratedFromCache: Boolean = false
-
-    /**
-     * How long a disk cache written by the last successful refresh stands in for a network
-     * refresh. Matches the cache's volatile-row cap: a recency row older than this is already
-     * dropped by the cache read, so the coverage check below forces a refresh past this age
-     * whenever such a row is on screen. Forced refreshes ignore this entirely.
-     */
-    private const val HOME_CATALOG_FRESH_MS = 60L * 60 * 1000
 
     fun refresh(addons: List<ManagedAddon>, force: Boolean = false) {
         val activeAddons = addons.enabledAddons()
@@ -83,6 +76,7 @@ object HomeRepository {
         val idleMode = if (ContentModeRepository.mode.value == ContentMode.Manga) ContentMode.Anime else ContentMode.Manga
         requestCacheKeys += buildAllHomeCatalogDefinitions(activeAddons, idleMode).map(HomeCatalogDefinition::cacheKey)
         cachedSections = cachedSections.filterKeys(requestCacheKeys::contains)
+        fetchedAtByKey = fetchedAtByKey.filterKeys(requestCacheKeys::contains)
         val requestKey = requests.joinToString(separator = "|", transform = HomeCatalogDefinition::cacheKey)
         currentRequestKey = requestKey
 
@@ -94,6 +88,7 @@ object HomeRepository {
             activeJob = null
             activeRequestKey = null
             cachedSections = emptyMap()
+            fetchedAtByKey = emptyMap()
             lastErrorMessage = null
             publishCurrentState(
                 isLoading = false,
@@ -120,12 +115,14 @@ object HomeRepository {
         activeJob = scope.launch {
             // Paint last session's rows first: the network refresh below then happens behind
             // content the user can already read instead of behind skeletons.
-            val snapshot = hydrateFromCache(requestKey = requestKey)
-            if (!force && snapshot != null && isCacheFreshFor(snapshot, requests)) {
-                // The last successful refresh wrote this cache recently and it covers every
-                // current definition, so serve it instead of paying a full network refresh on
-                // every app open. Forced refreshes (pull-to-refresh, coming back online,
-                // collections changing) still always hit the network.
+            hydrateFromCache(requestKey = requestKey)
+            if (activeRequestKey != requestKey) return@launch
+            val now = EpisodeReleaseDatePlatform.nowEpochMs()
+            val rowsToRefresh = if (force) requests else requests.filterNot { row ->
+                cachedSections[row.cacheKey]?.items?.isNotEmpty() == true &&
+                    isHomeRowFresh(row.source, row.isRecencyBased, fetchedAtByKey[row.cacheKey], now)
+            }
+            if (rowsToRefresh.isEmpty()) {
                 activeRequestKey = null
                 publishCurrentState(
                     isLoading = false,
@@ -140,7 +137,7 @@ object HomeRepository {
                 return@launch
             }
             val prioritizedRequests = prioritizeDefinitions(
-                definitions = requests,
+                definitions = rowsToRefresh,
                 snapshot = HomeCatalogSettingsRepository.snapshot(),
             )
             // One aliased GraphQL call for every AniList row, so a refresh costs one request
@@ -174,6 +171,7 @@ object HomeRepository {
                     result.getOrNull()?.let { section -> request.cacheKey to section }
                 }.forEach { (cacheKey, section) ->
                     loadedSections[cacheKey] = section
+                    fetchedAtByKey = fetchedAtByKey + (cacheKey to EpisodeReleaseDatePlatform.nowEpochMs())
                 }
                 if (firstErrorMessage == null) {
                     firstErrorMessage = results.firstNotNullOfOrNull { (_, result) ->
@@ -230,6 +228,7 @@ object HomeRepository {
         currentRequestKey = null
         currentDefinitions = emptyList()
         cachedSections = emptyMap()
+        fetchedAtByKey = emptyMap()
         cachedCollectionHeroItems = emptyList()
         collectionHeroJob?.cancel()
         collectionHeroJob = null
@@ -260,6 +259,7 @@ object HomeRepository {
             if (cachedSections.containsKey(definition.cacheKey)) return@mapNotNull null
             val row = snapshot.rows[definition.cacheKey]?.takeIf { it.items.isNotEmpty() }
                 ?: return@mapNotNull null
+            fetchedAtByKey = fetchedAtByKey + (definition.cacheKey to row.fetchedAtEpochMs)
             definition.cacheKey to definition.toSection(row)
         }
         if (restored.isEmpty() && snapshot.heroArtwork.isEmpty()) return snapshot
@@ -273,22 +273,6 @@ object HomeRepository {
         return snapshot
     }
 
-    /**
-     * True when the disk cache was written by a recent successful refresh and covers every row
-     * the home screen is about to show. A snapshot missing any current definition must not
-     * stand in for a refresh — otherwise a recency row would go stale while the rest looks fresh.
-     */
-    private fun isCacheFreshFor(
-        snapshot: HomeCatalogCacheSnapshot,
-        requests: List<HomeCatalogDefinition>,
-    ): Boolean {
-        if (snapshot.storedAtEpochMs <= 0L) return false
-        val age = EpisodeReleaseDatePlatform.nowEpochMs() - snapshot.storedAtEpochMs
-        if (age < 0L || age > HOME_CATALOG_FRESH_MS) return false
-        val keys = requests.mapTo(mutableSetOf(), HomeCatalogDefinition::cacheKey)
-        return keys.all { key -> snapshot.rows.containsKey(key) }
-    }
-
     /** Writes the rows currently on screen, plus any hero artwork resolved for them, to disk. */
     internal fun persistResolvedArtwork() = persistCache()
 
@@ -297,6 +281,7 @@ object HomeRepository {
             sections = cachedSections,
             heroArtwork = AniListHeroArtwork.snapshot(),
             attemptedArtwork = AniListHeroArtwork.attemptsSnapshot(),
+            fetchedAtByKey = fetchedAtByKey,
             // Recorded per row rather than inferred at read time: the cache holds only keys and items,
             // and a key cannot say whether the row it belongs to is about recency.
             volatileCacheKeys = currentDefinitions

@@ -111,6 +111,33 @@ class HomeCatalogCacheTest {
     }
 
     @Test
+    fun `returning after six hours only expires recency rows`() {
+        val sixHoursLater = NOW + 6 * 60 * 60 * 1_000L
+        assertTrue(isHomeRowFresh(HomeCatalogSource.ANILIST, false, NOW, sixHoursLater))
+        assertEquals(false, isHomeRowFresh(HomeCatalogSource.ANILIST, true, NOW, sixHoursLater))
+        assertEquals(false, isHomeRowFresh(HomeCatalogSource.ANILIST, false, null, sixHoursLater))
+        assertEquals(false, isHomeRowFresh(HomeCatalogSource.ADDON, false, NOW, sixHoursLater))
+    }
+
+    @Test
+    fun `saving artwork later does not renew the fetched time of a row`() {
+        val later = NOW + 2 * 60 * 60 * 1_000L
+        val payload = requireNotNull(HomeCatalogCache.encodePayload(
+            sections = mapOf(
+                "popular" to section(items = listOf(preview("anilist:1"))),
+                "airing" to section(items = listOf(preview("anilist:2"))),
+            ),
+            heroArtwork = emptyMap(),
+            nowEpochMs = later,
+            volatileCacheKeys = setOf("airing"),
+            fetchedAtByKey = mapOf("popular" to NOW, "airing" to NOW),
+        ))
+        val snapshot = requireNotNull(HomeCatalogCache.decodePayload(payload, later))
+        assertEquals(NOW, snapshot.rows["popular"]?.fetchedAtEpochMs)
+        assertNull(snapshot.rows["airing"])
+    }
+
+    @Test
     fun `payload from another cache version is dropped`() {
         val payload = """{"version":99,"storedAtEpochMs":$NOW,"rows":[],"heroArtwork":[]}"""
 

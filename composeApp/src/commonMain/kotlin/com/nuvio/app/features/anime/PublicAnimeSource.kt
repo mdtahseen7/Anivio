@@ -25,6 +25,7 @@ object PublicAnimeSource {
         searchQuery: String? = null,
     ): CatalogPage = PublicAnimeRouter.routeWithOptionalFallback(
         forceProbe = forceRefresh,
+        fallbackOnRateLimit = !searchQuery.isNullOrBlank(),
         aniList = {
             AniListCatalogSource.resolve(
                 catalogId = catalogId,
@@ -41,6 +42,7 @@ object PublicAnimeSource {
         val types = listOf(ANILIST_SEARCH_SERIES_TYPE, ANILIST_SEARCH_MOVIE_TYPE)
         return PublicAnimeRouter.routeWithOptionalFallback(
             forceProbe = forceRefresh,
+            fallbackOnRateLimit = true,
             aniList = { AniListSearchSource.searchPages(query, types, 1, perPage, forceRefresh) },
             fallback = { provider ->
                 coroutineScope {
@@ -71,6 +73,7 @@ object PublicAnimeSource {
         forceRefresh: Boolean = false,
     ): Map<String, CatalogPage> = PublicAnimeRouter.routeWithOptionalFallback(
         forceProbe = forceRefresh,
+        fallbackOnRateLimit = true,
         aniList = { AniListCatalogSource.resolveHomeRows(catalogIds, maxItems, forceRefresh) },
         fallback = { provider ->
             val anivioRows = AnivioPublicAnimeProvider.homeRows(catalogIds, maxItems, forceRefresh)

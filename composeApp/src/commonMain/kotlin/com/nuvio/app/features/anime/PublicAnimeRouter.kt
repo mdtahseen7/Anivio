@@ -1,6 +1,7 @@
 package com.nuvio.app.features.anime
 
 import com.nuvio.app.core.anilist.AniListUnavailableException
+import com.nuvio.app.core.anilist.AniListRateLimitedException
 import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.catalog.CatalogPage
@@ -126,14 +127,31 @@ object PublicAnimeRouter {
      */
     suspend fun <T> routeWithOptionalFallback(
         forceProbe: Boolean = false,
+        fallbackOnRateLimit: Boolean = false,
         aniList: suspend () -> T,
         fallback: suspend (PublicAnimeFallbackProvider?) -> T,
     ): T {
         val provider = fallbackRef.value
+        val readAniList: suspend () -> T = {
+            try {
+                aniList()
+            } catch (error: AniListRateLimitedException) {
+                if (!fallbackOnRateLimit || preferenceRef.value != AnimeDataSourcePreference.AUTO ||
+                    NetworkStatusRepository.uiState.value.isOfflineLike
+                ) throw error
+                try {
+                    fallback(provider)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    throw error
+                }
+            }
+        }
         if (provider != null) {
             return route(
                 forceProbe = forceProbe,
-                aniList = aniList,
+                aniList = readAniList,
                 fallback = { fallback(provider) },
             )
         }
@@ -143,7 +161,7 @@ object PublicAnimeRouter {
         if (preferenceRef.value == AnimeDataSourcePreference.ANIVIO) return fallback(null)
 
         return try {
-            aniList().also { recoverToAniList() }
+            readAniList().also { recoverToAniList() }
         } catch (error: CancellationException) {
             throw error
         } catch (error: AniListUnavailableException) {
