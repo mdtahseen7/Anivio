@@ -39,6 +39,7 @@ data class PlayerSettingsUiState(
     val videoEnhancement: VideoEnhancement = VideoEnhancement.Off,
     val enhancementResolution: EnhancementResolution = EnhancementResolution.Native2k,
     val preloadNextEpisode: Boolean = true,
+    val dataSaverEnabled: Boolean = false,
     val preferSameServer: Boolean = true,
     val defaultServerKey: String = "",
     val rememberAudioDelay: Boolean = false,
@@ -133,6 +134,7 @@ object PlayerSettingsRepository {
     private var videoEnhancement = VideoEnhancement.Off
     private var enhancementResolution = EnhancementResolution.Native2k
     private var preloadNextEpisode: Boolean = true
+    private var dataSaverEnabled: Boolean = false
     private var preferSameServer: Boolean = true
     private var defaultServerKey: String = ""
     private var rememberAudioDelay: Boolean = false
@@ -225,6 +227,7 @@ object PlayerSettingsRepository {
         videoEnhancement = VideoEnhancement.Off
         enhancementResolution = EnhancementResolution.Native2k
         preloadNextEpisode = true
+        dataSaverEnabled = false
         preferSameServer = true
         defaultServerKey = ""
         rememberAudioDelay = false
@@ -310,6 +313,7 @@ object PlayerSettingsRepository {
         videoEnhancement = VideoEnhancement.fromStorage(PlayerSettingsStorage.loadVideoEnhancement())
         enhancementResolution = EnhancementResolution.fromStorage(PlayerSettingsStorage.loadEnhancementResolution())
         preloadNextEpisode = PlayerSettingsStorage.loadPreloadNextEpisode() ?: true
+        dataSaverEnabled = PlayerSettingsStorage.loadDataSaverEnabled() ?: false
         preferSameServer = PlayerSettingsStorage.loadPreferSameServer() ?: true
         defaultServerKey = PlayerSettingsStorage.loadDefaultServerKey() ?: ""
         rememberAudioDelay = PlayerSettingsStorage.loadRememberAudioDelay() ?: false
@@ -1089,6 +1093,14 @@ object PlayerSettingsRepository {
         publish()
     }
 
+    fun setDataSaverEnabled(value: Boolean) {
+        ensureLoaded()
+        if (dataSaverEnabled == value) return
+        dataSaverEnabled = value
+        PlayerSettingsStorage.saveDataSaverEnabled(value)
+        publish()
+    }
+
     fun setPreferSameServer(value: Boolean) {
         ensureLoaded()
         preferSameServer = value
@@ -1169,6 +1181,7 @@ object PlayerSettingsRepository {
             videoEnhancement = videoEnhancement,
             enhancementResolution = enhancementResolution,
             preloadNextEpisode = preloadNextEpisode,
+            dataSaverEnabled = dataSaverEnabled,
             preferSameServer = preferSameServer,
             defaultServerKey = defaultServerKey,
             rememberAudioDelay = rememberAudioDelay,

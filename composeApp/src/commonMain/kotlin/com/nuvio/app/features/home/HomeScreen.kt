@@ -59,6 +59,7 @@ import com.nuvio.app.features.anilist.AniListEpisodeThumbnails
 import com.nuvio.app.features.anilist.AniListNotificationsRepository
 import com.nuvio.app.features.anilist.withAniListEpisodeThumbnails
 import com.nuvio.app.features.anilist.AniListListRepository
+import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.anilist.aniListContinueWatchingItems
 import com.nuvio.app.features.cloud.CloudLibraryContentType
 import com.nuvio.app.features.cloud.CloudLibraryRepository
@@ -539,9 +540,13 @@ fun HomeScreen(
 
     // Episode stills arrive after the cards do, so the row renders on series art and upgrades in
     // place — the same staging Luna uses on its home screen.
-    LaunchedEffect(allContinueWatchingItems) {
+    val dataSaverSettings by remember {
+        PlayerSettingsRepository.ensureLoaded()
+        PlayerSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    LaunchedEffect(allContinueWatchingItems, dataSaverSettings.dataSaverEnabled) {
         AniListEpisodeThumbnails.ensureLoaded()
-        if (AniListEpisodeThumbnails.hasUnresolved(allContinueWatchingItems)) {
+        if (!dataSaverSettings.dataSaverEnabled && AniListEpisodeThumbnails.hasUnresolved(allContinueWatchingItems)) {
             AniListEpisodeThumbnails.resolve(allContinueWatchingItems)
         }
     }

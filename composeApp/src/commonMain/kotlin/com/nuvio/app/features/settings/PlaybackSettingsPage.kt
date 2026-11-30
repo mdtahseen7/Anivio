@@ -358,6 +358,24 @@ private fun PlaybackSettingsSection(
         verticalArrangement = Arrangement.spacedBy(sectionSpacing),
     ) {
         if (activePage == SettingsPage.PlaybackPlayer) SettingsSection(
+            title = "Data saver",
+            isTablet = isTablet,
+        ) {
+            SettingsGroup(isTablet = isTablet) {
+                SettingsSwitchRow(
+                    title = "Use less data",
+                    description = if (isIos) {
+                        "Use smaller TMDB artwork, skip next episode preloading, and avoid extra Home artwork requests."
+                    } else {
+                        "Prefer up to 720p adaptive video, use smaller TMDB artwork and buffers, and skip preloading and extra artwork requests. Fixed quality streams may still use more data."
+                    },
+                    checked = autoPlayPlayerSettings.dataSaverEnabled,
+                    isTablet = isTablet,
+                    onCheckedChange = PlayerSettingsRepository::setDataSaverEnabled,
+                )
+            }
+        }
+        if (activePage == SettingsPage.PlaybackPlayer) SettingsSection(
             title = stringResource(Res.string.settings_playback_section_player),
             isTablet = isTablet,
         ) {

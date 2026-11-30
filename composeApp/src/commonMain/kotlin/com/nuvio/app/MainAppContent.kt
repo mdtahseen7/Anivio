@@ -123,6 +123,7 @@ import com.nuvio.app.features.player.PlayerLaunch
 import com.nuvio.app.features.player.PlayerLaunchStore
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.player.SubtitleLanguageOption
 import com.nuvio.app.features.player.prepareExternalPlayerLaunch
 import com.nuvio.app.features.player.rememberExternalPlayerLauncher
@@ -625,6 +626,7 @@ internal fun MainAppContent(
                 when (visibility) {
                     AppVisibility.Foreground -> {
                         NetworkStatusRepository.requestForegroundRefresh()
+                        if (AppFeaturePolicy.pluginsEnabled) PluginRepository.initialize()
                         DeviceSessionRegistration.registerIfAuthenticated()
                         MemberAccessRepository.refreshIfStale()
                         if (syncProfileId != null) {

@@ -19,6 +19,8 @@ internal expect object PlayerSettingsStorage {
     fun saveExoChaptersEnabled(value: Boolean)
     fun loadPreloadNextEpisode(): Boolean?
     fun savePreloadNextEpisode(value: Boolean)
+    fun loadDataSaverEnabled(): Boolean?
+    fun saveDataSaverEnabled(value: Boolean)
     fun loadPreferSameServer(): Boolean?
     fun savePreferSameServer(value: Boolean)
     fun loadDefaultServerKey(): String?

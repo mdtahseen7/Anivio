@@ -23,35 +23,65 @@ object PublicAnimeSource {
         maxItems: Int? = null,
         forceRefresh: Boolean = false,
         searchQuery: String? = null,
+        searchGenre: String? = null,
+        searchSort: String = "relevance",
     ): CatalogPage = PublicAnimeRouter.routeWithOptionalFallback(
         forceProbe = forceRefresh,
         fallbackOnRateLimit = !searchQuery.isNullOrBlank(),
         aniList = {
-            AniListCatalogSource.resolve(
-                catalogId = catalogId,
-                page = page,
-                maxItems = maxItems,
-                forceRefresh = forceRefresh,
-                searchQuery = searchQuery,
-            )
+            if (!searchQuery.isNullOrBlank() && (searchGenre != null || searchSort != "relevance")) {
+                AniListSearchSource.searchPage(
+                    searchQuery, contentType, page, maxItems ?: 30, forceRefresh, searchGenre, searchSort,
+                )
+            } else {
+                AniListCatalogSource.resolve(
+                    catalogId = catalogId,
+                    page = page,
+                    maxItems = maxItems,
+                    forceRefresh = forceRefresh,
+                    searchQuery = searchQuery,
+                )
+            }
         },
-        fallback = { fallbackCatalog(it, catalogId, contentType, page, maxItems, searchQuery, forceRefresh) },
+        fallback = { provider ->
+            fallbackCatalog(provider, catalogId, contentType, page, maxItems, searchQuery, forceRefresh)
+                .filteredSearchPage(searchGenre, searchSort)
+        },
     )
 
-    internal suspend fun searchAnime(query: String, perPage: Int, forceRefresh: Boolean): Map<String, CatalogPage> {
-        val types = listOf(ANILIST_SEARCH_SERIES_TYPE, ANILIST_SEARCH_MOVIE_TYPE)
+    internal suspend fun searchAnime(
+        query: String,
+        perPage: Int,
+        forceRefresh: Boolean,
+        types: List<String> = listOf(ANILIST_SEARCH_SERIES_TYPE, ANILIST_SEARCH_MOVIE_TYPE),
+        genre: String? = null,
+        sort: String = "relevance",
+    ): Map<String, CatalogPage> {
         return PublicAnimeRouter.routeWithOptionalFallback(
             forceProbe = forceRefresh,
             fallbackOnRateLimit = true,
-            aniList = { AniListSearchSource.searchPages(query, types, 1, perPage, forceRefresh) },
+            aniList = { AniListSearchSource.searchPages(query, types, 1, perPage, forceRefresh, genre, sort) },
             fallback = { provider ->
                 coroutineScope {
                     types.associateWith { type ->
-                        async { fallbackCatalog(provider, type, type, 1, perPage, query, forceRefresh) }
+                        async { fallbackCatalog(provider, type, type, 1, perPage, query, forceRefresh).filteredSearchPage(genre, sort) }
                     }.mapValues { (_, page) -> page.await() }
                 }
             },
         )
+    }
+
+    private fun CatalogPage.filteredSearchPage(genre: String?, sort: String): CatalogPage {
+        val matching = if (genre == null) items else items.filter { item ->
+            item.genres.any { it.equals(genre, ignoreCase = true) }
+        }
+        val ordered = when (sort) {
+            "popular", "trending" -> matching.sortedByDescending { it.popularity ?: 0.0 }
+            "top-rated" -> matching.sortedByDescending { it.imdbRating?.toDoubleOrNull() ?: 0.0 }
+            "newest" -> matching.sortedByDescending { it.rawReleaseDate.orEmpty() }
+            else -> matching
+        }
+        return copy(items = ordered)
     }
 
     private suspend fun fallbackCatalog(

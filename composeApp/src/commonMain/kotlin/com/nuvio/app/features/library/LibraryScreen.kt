@@ -335,13 +335,10 @@ fun LibraryScreen(
         ) {
             stickyHeader {
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    // Solid black behind the whole sticky header — title, chips and status-bar
-                    // inset — rather than the theme surface, which is only black in AMOLED mode.
-                    // (This replaced the AniList profile banner backdrop that used to sit here.)
                     Box(
                         modifier = Modifier
                             .matchParentSize()
-                            .background(Color.Black)
+                            .background(MaterialTheme.colorScheme.background)
                             .nuvioConsumePointerEvents(),
                     )
                     androidx.compose.foundation.layout.Column(
@@ -358,7 +355,7 @@ fun LibraryScreen(
                                 }
                             },
                             modifier = Modifier.padding(horizontal = 16.dp),
-                            backgroundColor = Color.Black,
+                            backgroundColor = MaterialTheme.colorScheme.background,
                             actions = {
                                 IconButton(onClick = { showSchedule = true }) {
                                     Icon(

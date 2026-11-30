@@ -53,7 +53,13 @@ object AniListSearchRepository {
     private var activeJob: Job? = null
     private var lastRequestKey: String? = null
 
-    fun search(query: String, forceRefresh: Boolean = false) {
+    fun search(
+        query: String,
+        forceRefresh: Boolean = false,
+        selectedType: String? = null,
+        genre: String? = null,
+        sort: String = "relevance",
+    ) {
         val normalizedQuery = query.trim()
         if (normalizedQuery.isBlank()) {
             clear()
@@ -63,7 +69,7 @@ object AniListSearchRepository {
         val hideUnreleased = HomeCatalogSettingsRepository.snapshot().hideUnreleasedContent
         val includeAdult = AniListCatalogSource.adultContentEnabled()
         val mode = ContentModeRepository.mode.value
-        val requestKey = "${normalizedQuery.lowercase()}|$hideUnreleased|$includeAdult|$mode"
+        val requestKey = "${normalizedQuery.lowercase()}|$hideUnreleased|$includeAdult|$mode|$selectedType|$genre|$sort"
         if (canReuseRequestState(forceRefresh, requestKey, lastRequestKey)) return
         lastRequestKey = requestKey
 
@@ -73,16 +79,22 @@ object AniListSearchRepository {
         activeJob = scope.launch {
             try {
                 val manga = mode == ContentMode.Manga
+                val types = if (manga) {
+                    listOf(ANILIST_SEARCH_MANGA_TYPE)
+                } else {
+                    selectedType?.let(::listOf)
+                        ?: listOf(com.nuvio.app.features.anilist.ANILIST_SEARCH_SERIES_TYPE, ANILIST_SEARCH_MOVIE_TYPE)
+                }
                 val pages = if (manga) {
                     AniListSearchSource.searchPages(
-                        normalizedQuery, listOf(ANILIST_SEARCH_MANGA_TYPE), 1, SEARCH_PER_PAGE, forceRefresh,
+                        normalizedQuery, types, 1, SEARCH_PER_PAGE, forceRefresh, genre, sort,
                     )
                 } else {
-                    PublicAnimeSource.searchAnime(normalizedQuery, SEARCH_PER_PAGE, forceRefresh)
+                    PublicAnimeSource.searchAnime(normalizedQuery, SEARCH_PER_PAGE, forceRefresh, types, genre, sort)
                 }
                 val sections = pages.mapNotNull { (type, page) ->
                     val visiblePage = if (manga) page else page.withUnreleasedFilter()
-                    visiblePage.toSection(normalizedQuery, type)
+                    visiblePage.toSection(normalizedQuery, type, genre, sort)
                 }
                 ensureActive()
                 val result = SearchUiState(
@@ -116,12 +128,12 @@ object AniListSearchRepository {
         _uiState.value = SearchUiState()
     }
 
-    private suspend fun CatalogPage.toSection(query: String, contentType: String): HomeCatalogSection? {
+    private suspend fun CatalogPage.toSection(query: String, contentType: String, genre: String?, sort: String): HomeCatalogSection? {
         if (items.isEmpty()) return null
         val sourceName = getString(Res.string.anilist_source_name)
 
         return HomeCatalogSection(
-            key = "$ANILIST_ADDON_ID:search:$contentType:${query.lowercase()}",
+            key = "$ANILIST_ADDON_ID:search:$contentType:${query.lowercase()}:$genre:$sort",
             title = getString(contentType.searchSectionTitle()),
             subtitle = sourceName,
             addonName = sourceName,
@@ -129,6 +141,8 @@ object AniListSearchRepository {
                 catalogId = contentType,
                 contentType = contentType,
                 searchQuery = query,
+                searchGenre = genre,
+                searchSort = sort,
             ),
             items = items,
             availableItemCount = items.size,

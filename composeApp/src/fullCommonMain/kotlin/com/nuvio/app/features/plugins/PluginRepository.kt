@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -80,6 +81,7 @@ actual object PluginRepository {
     private var pulledFromServer = false
     private var currentProfileId = 1
     private val activeRefreshJobs = mutableMapOf<String, Job>()
+    private val automaticRefreshAttempts = mutableMapOf<String, Long>()
     private val persistenceGeneration = atomic(0L)
     private val persistenceRevision = atomic(0L)
     private val persistenceLock = SynchronizedObject()
@@ -87,15 +89,14 @@ actual object PluginRepository {
 
     actual fun initialize() {
         val effectiveProfileId = resolveEffectiveProfileId(ProfileRepository.activeProfileId)
-        val shouldRefreshStoredRepos = !initialized || currentProfileId != effectiveProfileId
         ensureStateLoadedForProfile(effectiveProfileId)
-        if (!shouldRefreshStoredRepos) return
-
         val state = _uiState.value
         val nowEpochMs = currentEpochMillis()
         state.repositories.filter { repo ->
-            shouldRefreshRepository(repo, state.scrapers, nowEpochMs)
+            shouldRefreshRepository(repo, state.scrapers, nowEpochMs) &&
+                nowEpochMs - (automaticRefreshAttempts[repo.manifestUrl] ?: 0L) >= 15 * 60_000L
         }.forEach { repo ->
+            automaticRefreshAttempts[repo.manifestUrl] = nowEpochMs
             refreshRepositoryInternal(repo.manifestUrl, pushAfterRefresh = false, ensureInitialized = false)
         }
     }
@@ -105,6 +106,7 @@ actual object PluginRepository {
         if (effectiveProfileId == currentProfileId && initialized) return
 
         cancelActiveRefreshes()
+        automaticRefreshAttempts.clear()
         currentProfileId = effectiveProfileId
         initialized = false
         pulledFromServer = false
@@ -113,6 +115,7 @@ actual object PluginRepository {
 
     actual fun clearLocalState() {
         cancelActiveRefreshes()
+        automaticRefreshAttempts.clear()
         persistenceGeneration.incrementAndGet()
         currentProfileId = 1
         initialized = false
@@ -210,7 +213,7 @@ actual object PluginRepository {
             _uiState.update { state ->
                 state.copy(
                     repositories = state.repositories + repo,
-                    scrapers = state.scrapers.filterNot { it.repositoryUrl == manifestUrl } + scrapers,
+                    scrapers = mergeRefreshedScrapers(state.scrapers, manifestUrl, scrapers),
                 )
             }
             persist()
@@ -256,6 +259,7 @@ actual object PluginRepository {
         if (existingJob?.isActive == true) return
 
         markRefreshing(manifestUrl)
+        val refreshProfileId = currentProfileId
         var refreshJob: Job? = null
         refreshJob = scope.launch {
             try {
@@ -264,7 +268,10 @@ actual object PluginRepository {
                     fetchRepositoryData(manifestUrl, previous)
                 }
 
+                if (refreshProfileId != currentProfileId || !isActive) return@launch
+
                 _uiState.update { state ->
+                    if (state.repositories.none { it.manifestUrl == manifestUrl }) return@update state
                     result.fold(
                         onSuccess = { (repo, scrapers) ->
                             val updatedRepos = state.repositories.map { existing ->
@@ -272,7 +279,7 @@ actual object PluginRepository {
                             }
                             state.copy(
                                 repositories = updatedRepos,
-                                scrapers = state.scrapers.filterNot { it.repositoryUrl == manifestUrl } + scrapers,
+                                scrapers = mergeRefreshedScrapers(state.scrapers, manifestUrl, scrapers),
                             )
                         },
                         onFailure = { error ->

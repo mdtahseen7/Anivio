@@ -46,9 +46,9 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
             )
         }
     }
-    LaunchedEffect(nextEpisodeInfo?.videoId, playerSettingsUiState.preloadNextEpisode) {
+    LaunchedEffect(nextEpisodeInfo?.videoId, playerSettingsUiState.preloadNextEpisode, playerSettingsUiState.dataSaverEnabled) {
         val next = nextEpisodeInfo
-        if (playerSettingsUiState.preloadNextEpisode && next?.hasAired == true) {
+        if (playerSettingsUiState.preloadNextEpisode && !playerSettingsUiState.dataSaverEnabled && next?.hasAired == true) {
             PlayerStreamsRepository.loadEpisodeStreams(
                 type = contentType ?: parentMetaType, videoId = next.videoId,
                 season = next.season, episode = next.episode,

@@ -1741,7 +1741,7 @@ private fun List<MetaPerson>.dedupePeople(): List<MetaPerson> {
 
 private fun buildImageUrl(path: String?, size: String): String? {
     val clean = path?.trim()?.takeIf(String::isNotBlank) ?: return null
-    return "https://image.tmdb.org/t/p/$size$clean"
+    return "https://image.tmdb.org/t/p/${dataSaverTmdbImageSize(size)}$clean"
 }
 
 private fun List<TmdbImage>.selectBestLocalizedImagePath(normalizedLanguage: String): String? {

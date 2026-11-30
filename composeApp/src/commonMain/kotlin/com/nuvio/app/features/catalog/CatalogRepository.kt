@@ -171,6 +171,8 @@ object CatalogRepository {
                         page = requestedSkip.takeIf { it > 0 } ?: 1,
                         forceRefresh = forceRefresh,
                         searchQuery = target.searchQuery,
+                        searchGenre = target.searchGenre,
+                        searchSort = target.searchSort,
                     )
 
                     is CatalogTarget.Library -> error(getString(Res.string.catalog_load_failed))

@@ -2,6 +2,7 @@ package com.nuvio.app.features.tmdb
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.httpGetText
+import com.nuvio.app.features.player.PlayerSettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -130,7 +131,17 @@ object TmdbArtworkSource {
 
     private fun imageUrl(path: String?, size: String): String? {
         val clean = path?.takeIf { it.isNotBlank() } ?: return null
-        return "https://image.tmdb.org/t/p/$size$clean"
+        return "https://image.tmdb.org/t/p/${dataSaverTmdbImageSize(size)}$clean"
+    }
+}
+
+internal fun dataSaverTmdbImageSize(size: String): String {
+    PlayerSettingsRepository.ensureLoaded()
+    if (!PlayerSettingsRepository.uiState.value.dataSaverEnabled) return size
+    return when (size) {
+        "original", "w1280" -> "w780"
+        "w780", "w500" -> "w342"
+        else -> size
     }
 }
 

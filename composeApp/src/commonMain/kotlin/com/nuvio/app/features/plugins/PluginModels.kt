@@ -11,6 +11,20 @@ internal fun isPluginRepositoryRefreshDue(
 ): Boolean = lastUpdatedEpochMs <= 0L ||
     nowEpochMs - lastUpdatedEpochMs >= PLUGIN_REPOSITORY_REFRESH_INTERVAL_MS
 
+/** Keep the user's positions while replacing provider metadata from a refreshed manifest. */
+internal fun mergeRefreshedScrapers(
+    existing: List<PluginScraper>,
+    repositoryUrl: String,
+    refreshed: List<PluginScraper>,
+): List<PluginScraper> {
+    val refreshedById = refreshed.associateBy(PluginScraper::id)
+    val previousIds = existing.filter { it.repositoryUrl == repositoryUrl }.mapTo(mutableSetOf(), PluginScraper::id)
+    val ordered = existing.mapNotNull { scraper ->
+        if (scraper.repositoryUrl == repositoryUrl) refreshedById[scraper.id] else scraper
+    }
+    return ordered + refreshed.filterNot { it.id in previousIds }
+}
+
 @Serializable
 data class PluginManifest(
     val name: String,

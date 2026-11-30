@@ -37,6 +37,23 @@ class PluginPersistenceTest {
     }
 
     @Test
+    fun repositoryUpdateKeepsDraggedProviderOrderAndAppendsNewProviders() {
+        val first = pluginScraper("first").copy(id = "first")
+        val second = first.copy(id = "second")
+        val otherRepo = first.copy(id = "other", repositoryUrl = "https://other.example/manifest.json")
+        val refreshed = listOf(first.copy(version = "2.0.0"), second.copy(version = "2.0.0"), first.copy(id = "new"))
+
+        val merged = mergeRefreshedScrapers(
+            existing = listOf(second, otherRepo, first),
+            repositoryUrl = first.repositoryUrl,
+            refreshed = refreshed,
+        )
+
+        assertEquals(listOf("second", "other", "first", "new"), merged.map(PluginScraper::id))
+        assertEquals("2.0.0", merged.first().version)
+    }
+
+    @Test
     fun metadataStateDoesNotSerializeScraperSourceCode() {
         val sourceCode = "module.exports = " + "x".repeat(4 * 1024 * 1024)
         val stored = PluginsUiState(

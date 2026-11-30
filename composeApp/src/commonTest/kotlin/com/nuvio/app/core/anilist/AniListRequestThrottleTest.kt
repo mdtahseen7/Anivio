@@ -25,7 +25,7 @@ class AniListRequestThrottleTest {
         val restarted = throttle()
         time += 15_000L
         assertFailsWith<AniListRateLimitedException> { restarted.awaitSendSlot() }
-        assertEquals(0L, restarted.rateLimitUntilMs.value)
+        assertEquals(savedUntil, restarted.rateLimitUntilMs.value)
         time = savedUntil
         restarted.awaitSendSlot()
     }
@@ -47,13 +47,14 @@ class AniListRequestThrottleTest {
     }
 
     @Test
-    fun zeroRemainingPausesTrafficWithoutAnErrorBanner() = runTest {
+    fun zeroRemainingShowsCooldownWhenTheNextRequestIsBlocked() = runTest {
         var time = 1_700_000_000_000L
         val throttle = AniListRequestThrottle(nowMs = { time })
         throttle.awaitSendSlot()
         throttle.record(response(200, "x-ratelimit-remaining" to "0", "x-ratelimit-reset" to "1700000010"))
-        assertFailsWith<AniListRateLimitedException> { throttle.awaitSendSlot() }
         assertEquals(0L, throttle.rateLimitUntilMs.value)
+        assertFailsWith<AniListRateLimitedException> { throttle.awaitSendSlot() }
+        assertEquals(time + 10_000L, throttle.rateLimitUntilMs.value)
         time += 10_000L
         throttle.awaitSendSlot()
     }

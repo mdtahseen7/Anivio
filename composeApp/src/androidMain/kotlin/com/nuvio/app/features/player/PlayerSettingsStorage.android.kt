@@ -31,6 +31,7 @@ actual object PlayerSettingsStorage {
     private const val videoEnhancementKey = "video_enhancement"
     private const val exoChaptersEnabledKey = "exo_chapters_enabled"
     private const val preloadNextEpisodeKey = "preload_next_episode"
+    private const val dataSaverEnabledKey = "data_saver_enabled"
     private const val preferSameServerKey = "prefer_same_server"
     private const val defaultServerKeyKey = "default_server_key"
     private const val rememberAudioDelayKey = "remember_audio_delay"
@@ -257,6 +258,13 @@ actual object PlayerSettingsStorage {
     }
     actual fun savePreloadNextEpisode(value: Boolean) {
         preferences?.edit()?.putBoolean(ProfileScopedKey.of(preloadNextEpisodeKey), value)?.apply()
+    }
+    actual fun loadDataSaverEnabled(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(dataSaverEnabledKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+    }
+    actual fun saveDataSaverEnabled(value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(dataSaverEnabledKey), value)?.apply()
     }
 
     actual fun loadPreferSameServer(): Boolean? = preferences?.let { prefs ->
@@ -1369,6 +1377,7 @@ actual object PlayerSettingsStorage {
         loadVideoEnhancement()?.let { put(videoEnhancementKey, encodeSyncString(it)) }
         loadExoChaptersEnabled()?.let { put(exoChaptersEnabledKey, encodeSyncBoolean(it)) }
         loadPreloadNextEpisode()?.let { put(preloadNextEpisodeKey, encodeSyncBoolean(it)) }
+        loadDataSaverEnabled()?.let { put(dataSaverEnabledKey, encodeSyncBoolean(it)) }
         loadPreferSameServer()?.let { put(preferSameServerKey, encodeSyncBoolean(it)) }
         loadDefaultServerKey()?.let { put(defaultServerKeyKey, encodeSyncString(it)) }
         loadRememberAudioDelay()?.let { put(rememberAudioDelayKey, encodeSyncBoolean(it)) }
@@ -1465,6 +1474,7 @@ actual object PlayerSettingsStorage {
         payload.decodeSyncString(videoEnhancementKey)?.let(::saveVideoEnhancement)
         payload.decodeSyncBoolean(exoChaptersEnabledKey)?.let(::saveExoChaptersEnabled)
         payload.decodeSyncBoolean(preloadNextEpisodeKey)?.let(::savePreloadNextEpisode)
+        payload.decodeSyncBoolean(dataSaverEnabledKey)?.let(::saveDataSaverEnabled)
         payload.decodeSyncBoolean(preferSameServerKey)?.let(::savePreferSameServer)
         payload.decodeSyncString(defaultServerKeyKey)?.let(::saveDefaultServerKey)
         payload.decodeSyncBoolean(rememberAudioDelayKey)?.let(::saveRememberAudioDelay)

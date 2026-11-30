@@ -393,6 +393,9 @@ private fun ExoPlayerSurface(
             if (playerSettings.tunnelingEnabled && !useEnhancementPipeline) {
                 parameters = parameters.setTunnelingEnabled(true)
             }
+            if (playerSettings.dataSaverEnabled) {
+                parameters = parameters.setMaxVideoSize(1280, 720)
+            }
             val captioningManager = context.getSystemService(Context.CAPTIONING_SERVICE)
                 as? android.view.accessibility.CaptioningManager
             if (captioningManager != null) {
@@ -416,7 +419,7 @@ private fun ExoPlayerSurface(
         }
 
         val loadControl = DefaultLoadControl.Builder()
-            .setTargetBufferBytes(100 * 1024 * 1024)
+            .setTargetBufferBytes(if (playerSettings.dataSaverEnabled) 16 * 1024 * 1024 else 100 * 1024 * 1024)
             .setBufferDurationsMs(
                 15_000,
                 70_000,

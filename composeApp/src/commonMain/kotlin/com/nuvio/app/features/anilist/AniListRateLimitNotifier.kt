@@ -160,7 +160,7 @@ fun AniListRateLimitNotifier(
                                     lineHeight = 16.sp,
                                 )
                                 Text(
-                                    text = if (remainingSec > 0) "Retrying in ${remainingSec}s" else "Retrying…",
+                                    text = "Requests paused for ${remainingSec}s",
                                     color = Color.White.copy(alpha = 0.72f),
                                     fontSize = 11.sp,
                                     lineHeight = 13.sp,

@@ -31,7 +31,12 @@ internal class AniListRequestThrottle(
             val waitMs = lock.withLock {
                 val now = nowMs()
                 val blockedUntil = blockedUntilMs ?: loadCooldown().also { blockedUntilMs = it }
-                if (blockedUntil > now) throw AniListRateLimitedException()
+                if (blockedUntil > now) {
+                    // A persisted cooldown or a zero-remaining response can already be blocking
+                    // requests before this process sees a 429.
+                    _rateLimitUntilMs.value = blockedUntil
+                    throw AniListRateLimitedException()
+                }
 
                 while (sends.isNotEmpty() && now - sends.first() >= WINDOW_MS) sends.removeFirst()
                 val spacingAt = sends.lastOrNull()?.plus(REQUEST_SPACING_MS) ?: now
@@ -59,8 +64,8 @@ internal class AniListRequestThrottle(
         val previous = blockedUntilMs ?: loadCooldown()
         val deadline = maxOf(previous, until)
         blockedUntilMs = deadline
-        if (deadline > previous) saveCooldown(deadline)
         if (limited || _rateLimitUntilMs.value > now) _rateLimitUntilMs.value = deadline
+        if (deadline > previous) saveCooldown(deadline)
     }
 }
 
