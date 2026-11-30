@@ -660,7 +660,7 @@
     <string name="settings_advanced_backup_import_hint">Paste backup JSON</string>
     <string name="settings_advanced_backup_restore">Replace this profile's local library, progress, reader state, collections, and download metadata.</string>
     <string name="settings_advanced_backup_invalid">Backup could not be validated.</string>
-    <string name="settings_content_discovery_sources_description">Manage anime and manga addons, browse Anivio plugins, and install your own sources.</string>
+    <string name="settings_content_discovery_sources_description">Manage anime and manga providers, add-ons, and custom sources.</string>
     <string name="settings_licenses_attributions_section_app">App license</string>
     <string name="settings_licenses_attributions_section_data">Data &amp; services</string>
     <string name="settings_licenses_attributions_section_playback">Playback license</string>

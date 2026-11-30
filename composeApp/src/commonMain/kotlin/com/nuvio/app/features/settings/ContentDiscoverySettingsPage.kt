@@ -110,10 +110,10 @@ internal fun LazyListScope.contentDiscoveryContent(
         ) {
             SettingsGroup(isTablet = isTablet) {
                 SettingsNavigationRow(
-                    title = "Content & Addons",
+                    title = "Providers & Add-ons",
                     description = stringResource(Res.string.settings_content_discovery_sources_description),
                     isTablet = isTablet,
-                    onClick = onAddonsClick,
+                    onClick = if (showPluginsEntry) onPluginsClick else onAddonsClick,
                 )
             }
         }
