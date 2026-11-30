@@ -13,6 +13,7 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Info
@@ -98,6 +99,8 @@ internal fun LazyListScope.settingsRootContent(
     onNotificationsClick: () -> Unit,
     incognitoModeEnabled: Boolean = false,
     onIncognitoModeChanged: (Boolean) -> Unit = {},
+    dataSaverEnabled: Boolean = false,
+    onDataSaverChanged: (Boolean) -> Unit = {},
     onContentDiscoveryClick: () -> Unit,
     onIntegrationsClick: () -> Unit,
     onTrackingClick: () -> Unit,
@@ -169,6 +172,15 @@ internal fun LazyListScope.settingsRootContent(
                                 onIncognitoModeChanged(enabled)
                                 NuvioToastController.show(if (enabled) "Incognito mode is on" else "Incognito mode is off")
                             },
+                        )
+                        SettingsGroupDivider(isTablet)
+                        SettingsSwitchRow(
+                            title = "Data saver",
+                            description = "Use smaller artwork and less video data, and skip episode preloading where supported.",
+                            icon = Icons.Rounded.DataUsage,
+                            checked = dataSaverEnabled,
+                            isTablet = isTablet,
+                            onCheckedChange = onDataSaverChanged,
                         )
                     }
                 }
@@ -277,6 +289,15 @@ internal fun LazyListScope.settingsRootContent(
                         onIncognitoModeChanged(enabled)
                         NuvioToastController.show(if (enabled) "Incognito mode is on" else "Incognito mode is off")
                     },
+                )
+                SettingsGroupDivider(isTablet)
+                SettingsSwitchRow(
+                    title = "Data saver",
+                    description = "Use smaller artwork and less video data, and skip episode preloading where supported.",
+                    icon = Icons.Rounded.DataUsage,
+                    checked = dataSaverEnabled,
+                    isTablet = isTablet,
+                    onCheckedChange = onDataSaverChanged,
                 )
             }
         }
