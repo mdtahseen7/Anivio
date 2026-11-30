@@ -1,12 +1,13 @@
 package com.nuvio.app.features.details.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -36,11 +38,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioToastController
@@ -55,6 +59,7 @@ import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.debrid.toastMessage
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.details.isReleasedBy
 import com.nuvio.app.features.details.metaVideoSeasonEpisodeComparator
 import com.nuvio.app.features.details.normalizeSeasonNumber
 import com.nuvio.app.features.details.seasonSortKey
@@ -76,6 +81,7 @@ import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamSubtitle
 import com.nuvio.app.features.streams.toStreamItem
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
+import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -108,22 +114,31 @@ fun EpisodeDownloadSheet(
         downloadsUiState.completedItems.mapNotNullTo(mutableSetOf()) { it.videoId.takeIf { id -> id.isNotBlank() } }
     }
 
-    val groupedEpisodes = remember(meta.videos) {
+    val todayIsoDate = CurrentDateProvider.todayIsoDate()
+    val groupedEpisodes = remember(meta.videos, todayIsoDate) {
         meta.videos
-            .filter { it.season != null || it.episode != null }
+            .filter { (it.season != null || it.episode != null) && it.isReleasedBy(todayIsoDate) }
             .sortedWith(metaVideoSeasonEpisodeComparator)
             .groupBy { normalizeSeasonNumber(it.season) }
     }
     val seasons = remember(groupedEpisodes) { groupedEpisodes.keys.sortedBy(::seasonSortKey) }
-    var selectedSeason by remember { mutableStateOf(seasons.firstOrNull() ?: 0) }
+    var selectedSeason by remember(meta.id) { mutableStateOf(seasons.firstOrNull() ?: 0) }
     val currentEpisodes = groupedEpisodes[selectedSeason].orEmpty()
 
-    var selectedIds by remember { mutableStateOf(emptySet<String>()) }
+    var selectedIds by remember(meta.id) { mutableStateOf(emptySet<String>()) }
     var downloading by remember { mutableStateOf(false) }
     var progressLabel by remember { mutableStateOf<String?>(null) }
 
     fun videoIdFor(video: MetaVideo): String =
         buildPlaybackVideoId(meta.id, video.season, video.episode, video.id)
+    val selectableEpisodes = currentEpisodes.filter { videoIdFor(it) !in downloadedVideoIds }
+    val eligibleIds = remember(groupedEpisodes, downloadedVideoIds, meta.id) {
+        groupedEpisodes.values.flatten()
+            .map { videoIdFor(it) }
+            .filterNot { it in downloadedVideoIds }
+            .toSet()
+    }
+    val selectedCount = selectedIds.count { it in eligibleIds }
 
     NuvioModalBottomSheet(
         onDismissRequest = { if (!downloading) onDismiss() },
@@ -137,25 +152,61 @@ fun EpisodeDownloadSheet(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(tokens.colors.surfaceElevated),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, tint = tokens.colors.accent)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(Res.string.download_picker_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.colors.textPrimary,
+                    )
+                    Text(
+                        text = meta.name,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Spacer(Modifier.size(16.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = stringResource(Res.string.download_picker_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tokens.colors.textPrimary,
+                    text = stringResource(
+                        Res.string.download_picker_released_summary,
+                        currentEpisodes.size,
+                        currentEpisodes.count { videoIdFor(it) in downloadedVideoIds },
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tokens.colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
-                val allSelected = currentEpisodes.isNotEmpty() &&
-                    currentEpisodes.all { videoIdFor(it) in selectedIds }
+                val allSelected = selectableEpisodes.isNotEmpty() &&
+                    selectableEpisodes.all { videoIdFor(it) in selectedIds }
                 Text(
-                    text = stringResource(Res.string.download_picker_select_all),
+                    text = if (allSelected) stringResource(Res.string.download_picker_clear_season)
+                        else stringResource(Res.string.download_picker_select_all),
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (downloading) tokens.colors.textMuted else tokens.colors.accent,
+                    color = if (downloading || selectableEpisodes.isEmpty()) tokens.colors.textMuted else tokens.colors.accent,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = !downloading) {
-                            val ids = currentEpisodes.map { videoIdFor(it) }
+                        .clickable(enabled = !downloading && selectableEpisodes.isNotEmpty()) {
+                            val ids = selectableEpisodes.map { videoIdFor(it) }
                             selectedIds = if (allSelected) selectedIds - ids.toSet() else selectedIds + ids
                         }
                         .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -195,7 +246,7 @@ fun EpisodeDownloadSheet(
 
             if (currentEpisodes.isEmpty()) {
                 Text(
-                    text = stringResource(Res.string.download_picker_no_episodes),
+                    text = stringResource(Res.string.download_picker_no_released_episodes),
                     style = MaterialTheme.typography.bodyMedium,
                     color = tokens.colors.textSecondary,
                     modifier = Modifier.padding(vertical = 24.dp),
@@ -206,15 +257,16 @@ fun EpisodeDownloadSheet(
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                         .heightIn(max = 420.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(currentEpisodes, key = { it.id }) { video ->
+                    items(currentEpisodes, key = { "${it.season}:${it.episode}:${it.id}" }) { video ->
                         val vid = videoIdFor(video)
                         EpisodeDownloadRow(
                             video = video,
+                            fallbackImage = meta.background ?: meta.poster,
                             selected = vid in selectedIds,
                             alreadyDownloaded = vid in downloadedVideoIds,
-                            enabled = !downloading,
+                            enabled = !downloading && vid !in downloadedVideoIds,
                             onToggle = {
                                 selectedIds = if (vid in selectedIds) selectedIds - vid else selectedIds + vid
                             },
@@ -246,7 +298,10 @@ fun EpisodeDownloadSheet(
             Button(
                 onClick = {
                     if (downloading) return@Button
-                    val targets = currentEpisodes.filter { videoIdFor(it) in selectedIds }
+                    val targets = groupedEpisodes.values.flatten().filter {
+                        videoIdFor(it) in selectedIds && videoIdFor(it) !in downloadedVideoIds &&
+                            it.isReleasedBy(CurrentDateProvider.todayIsoDate())
+                    }
                     if (targets.isEmpty()) return@Button
                     downloading = true
                     scope.launch {
@@ -260,7 +315,7 @@ fun EpisodeDownloadSheet(
                         dismissNuvioBottomSheet(sheetState, onDismiss)
                     }
                 },
-                enabled = !downloading && selectedIds.isNotEmpty(),
+                enabled = !downloading && selectedCount > 0,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = nuvioSafeBottomPadding(12.dp)),
@@ -268,7 +323,7 @@ fun EpisodeDownloadSheet(
                 Text(
                     text = stringResource(
                         Res.string.download_picker_download_selected,
-                        selectedIds.size,
+                        selectedCount,
                     ),
                 )
             }
@@ -279,6 +334,7 @@ fun EpisodeDownloadSheet(
 @Composable
 private fun EpisodeDownloadRow(
     video: MetaVideo,
+    fallbackImage: String?,
     selected: Boolean,
     alreadyDownloaded: Boolean,
     enabled: Boolean,
@@ -286,40 +342,68 @@ private fun EpisodeDownloadRow(
 ) {
     val tokens = MaterialTheme.nuvio
     val code = buildString {
-        video.season?.let { append("S").append(it).append(" ") }
+        video.seasonForDisplay?.let { append("S").append(it).append(" ") }
         video.episode?.let { append("E").append(it) }
     }.trim()
+    val shape = RoundedCornerShape(14.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .heightIn(min = 80.dp)
+            .clip(shape)
+            .background(if (selected) tokens.colors.surfaceElevated else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .border(1.dp, if (selected) tokens.colors.accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), shape)
             .clickable(enabled = enabled, onClick = onToggle)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            modifier = Modifier.size(width = 76.dp, height = 58.dp).clip(RoundedCornerShape(9.dp))
+                .background(tokens.colors.surfaceElevated),
+            contentAlignment = Alignment.Center,
+        ) {
+            (video.thumbnail ?: fallbackImage)?.let { image ->
+                AsyncImage(
+                    model = image,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (code.isNotBlank()) {
+                Text(code, style = MaterialTheme.typography.labelSmall, color = tokens.colors.accent)
+            }
+            Text(
+                text = video.title.ifBlank { "Episode ${video.episode ?: ""}" },
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = tokens.colors.textPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val supportingText = if (alreadyDownloaded) stringResource(Res.string.compose_player_downloaded)
+                else video.released?.let(::formatReleaseDateForDisplay)
+            if (supportingText != null) {
+                Text(supportingText, style = MaterialTheme.typography.labelSmall, color = tokens.colors.textSecondary)
+            }
+        }
         Icon(
-            imageVector = if (selected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
-            contentDescription = null,
-            tint = if (selected) tokens.colors.accent else tokens.colors.textMuted,
+            imageVector = when {
+                alreadyDownloaded -> Icons.Rounded.DownloadDone
+                selected -> Icons.Default.CheckCircle
+                else -> Icons.Default.RadioButtonUnchecked
+            },
+            contentDescription = when {
+                alreadyDownloaded -> stringResource(Res.string.compose_player_downloaded)
+                selected -> "Selected"
+                else -> stringResource(Res.string.download_picker_select_episode)
+            },
+            tint = if (selected || alreadyDownloaded) tokens.colors.accent else tokens.colors.textMuted,
             modifier = Modifier.size(22.dp),
         )
-        Text(
-            text = listOf(code, video.title).filter { it.isNotBlank() }.joinToString(" · "),
-            style = MaterialTheme.typography.bodyLarge,
-            color = tokens.colors.textPrimary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (alreadyDownloaded) {
-            Icon(
-                imageVector = Icons.Rounded.DownloadDone,
-                contentDescription = null,
-                tint = tokens.colors.accent,
-                modifier = Modifier.size(18.dp),
-            )
-        }
     }
 }
 

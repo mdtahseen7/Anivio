@@ -2044,6 +2044,10 @@
     <string name="details_episode_badge_file">FILE</string>
     <string name="download_picker_title">Download Episodes</string>
     <string name="download_picker_select_all">Select All</string>
+    <string name="download_picker_clear_season">Clear season</string>
+    <string name="download_picker_released_summary">%1$d released · %2$d downloaded</string>
+    <string name="download_picker_no_released_episodes">No released episodes are ready to download yet.</string>
+    <string name="download_picker_select_episode">Select episode</string>
     <string name="download_picker_download_selected">Download %1$d episode(s)</string>
     <string name="download_picker_no_episodes">No episodes available</string>
     <string name="download_picker_fetching_streams">Fetching streams…</string>

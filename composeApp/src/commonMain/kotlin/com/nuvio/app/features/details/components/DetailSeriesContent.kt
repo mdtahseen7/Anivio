@@ -37,6 +37,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -105,7 +108,7 @@ private val log = Logger.withTag("SeriesContent")
  * to mark it, or opening it to read the synopsis, are both reasonable — so this reads as "not yet"
  * rather than "disabled".
  */
-private const val UnreleasedEpisodeAlpha = 0.45f
+private const val UnreleasedEpisodeAlpha = 0.78f
 private const val EPISODE_RANGE_SIZE = 50
 
 internal data class EpisodeRange(
@@ -884,12 +887,14 @@ private fun EpisodeHorizontalCard(
                 ),
         )
 
-        NuvioAnimatedWatchedBadge(
-            isVisible = isWatched,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(metrics.contentPadding),
-        )
+        if (isUnreleased) {
+            UpcomingEpisodeBadge(Modifier.align(Alignment.TopEnd).padding(metrics.contentPadding))
+        } else {
+            NuvioAnimatedWatchedBadge(
+                isVisible = isWatched,
+                modifier = Modifier.align(Alignment.TopEnd).padding(metrics.contentPadding),
+            )
+        }
 
         Column(
             modifier = Modifier
@@ -962,7 +967,7 @@ private fun EpisodeHorizontalCard(
                     Spacer(modifier = Modifier.weight(1f))
                     formattedDate?.let { date ->
                         Text(
-                            text = date,
+                            text = if (isUnreleased) stringResource(Res.string.cw_airs_date, date) else date,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.metaTextSize),
                             color = Color.White.copy(alpha = 0.78f),
                             maxLines = 1,
@@ -990,6 +995,22 @@ private fun EpisodeHorizontalCard(
                 fillColor = MaterialTheme.colorScheme.primary,
             )
         }
+    }
+}
+
+@Composable
+private fun UpcomingEpisodeBadge(modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.Black.copy(alpha = 0.82f))
+            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Schedule, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+        Text(stringResource(Res.string.upcoming_section_title), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = Color.White)
     }
 }
 
@@ -1271,12 +1292,14 @@ private fun EpisodeListCard(
                         .padding(start = 8.dp, top = 8.dp),
                 )
 
-                NuvioAnimatedWatchedBadge(
-                    isVisible = isWatched,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp),
-                )
+                if (isUnreleased) {
+                    UpcomingEpisodeBadge(Modifier.align(Alignment.BottomStart).padding(8.dp))
+                } else {
+                    NuvioAnimatedWatchedBadge(
+                        isVisible = isWatched,
+                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    )
+                }
             }
 
             Column(
@@ -1311,7 +1334,7 @@ private fun EpisodeListCard(
                     ) {
                         formattedDate?.let { date ->
                             Text(
-                                text = date,
+                                text = if (isUnreleased) stringResource(Res.string.cw_airs_date, date) else date,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontSize = sizing.metaTextSize,
                                     fontWeight = FontWeight.Medium,
