@@ -117,6 +117,8 @@ import com.nuvio.app.features.details.components.DetailFloatingHeader
 import com.nuvio.app.features.details.components.DetailHero
 import com.nuvio.app.features.details.components.DetailMetaInfo
 import com.nuvio.app.features.details.components.DetailPosterRailSection
+import com.nuvio.app.features.details.components.FranchiseWatchOrderSection
+import com.nuvio.app.features.details.components.TitleReleaseSchedule
 import com.nuvio.app.features.details.components.DetailProductionSection
 import com.nuvio.app.features.details.components.DetailSeriesContent
 import com.nuvio.app.features.details.components.DetailTrailersSection
@@ -183,6 +185,7 @@ fun MetaDetailsScreen(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     modifier: Modifier = Modifier,
+    focusEpisode: Int? = null,
 ) {
     val uiState by MetaDetailsRepository.uiState.collectAsStateWithLifecycle()
     val displayedMeta = uiState.meta?.takeIf { it.type == type && it.id == id }
@@ -590,8 +593,30 @@ fun MetaDetailsScreen(
                 }
                 val movieProgress = progressByVideoId[meta.id]
                     ?.takeUnless { it.isCompleted }
+                val focusedEpisode = focusEpisode?.let { requested ->
+                    meta.videos.singleOrNull { it.episode == requested && it.season != 0 }
+                }
                 val cwPrefs by ContinueWatchingPreferencesRepository.uiState.collectAsStateWithLifecycle()
-                val seriesAction = remember(watchProgressUiState.entries, watchedUiState.items, meta, todayIsoDate, cwPrefs.upNextFromFurthestEpisode, watchedUiState.watchedKeys) {
+                val seriesAction = remember(watchProgressUiState.entries, watchedUiState.items, meta, todayIsoDate, cwPrefs.upNextFromFurthestEpisode, watchedUiState.watchedKeys, focusedEpisode) {
+                    focusedEpisode?.takeIf { it.isReleasedBy(todayIsoDate) }?.let { video ->
+                        val videoId = buildPlaybackVideoId(
+                            parentMetaId = meta.id,
+                            seasonNumber = video.season,
+                            episodeNumber = video.episode,
+                            fallbackVideoId = video.id,
+                        )
+                        val progress = watchProgressUiState.progressForVideo(video.id, meta.id, video.season, video.episode)
+                            ?.takeUnless { it.isCompleted }
+                        return@remember SeriesPrimaryAction(
+                            label = video.copy(season = video.seasonForDisplay).playLabel(),
+                            videoId = videoId,
+                            seasonNumber = video.season,
+                            episodeNumber = video.episode,
+                            episodeTitle = video.title,
+                            episodeThumbnail = video.thumbnail,
+                            resumePositionMs = progress?.lastPositionMs,
+                        )
+                    }
                     meta.seriesPrimaryAction(
                         entries = watchProgressUiState.entries,
                         watchedItems = watchedUiState.items,
@@ -1114,8 +1139,8 @@ fun MetaDetailsScreen(
                                     onNotifyClick = toggleEpisodeNotifications,
                                     onDownloadClick = { showDownloadPicker = true },
                                     showManualPlayOption = showManualPlayOption,
-                                    preferredEpisodeSeasonNumber = seriesAction?.seasonNumber,
-                                    preferredEpisodeNumber = seriesAction?.episodeNumber,
+                                    preferredEpisodeSeasonNumber = focusedEpisode?.season ?: seriesAction?.seasonNumber,
+                                    preferredEpisodeNumber = focusedEpisode?.episode ?: seriesAction?.episodeNumber,
                                     hasProductionSection = hasProductionSection,
                                     hasTrailersSection = hasTrailersSection,
                                     hasEpisodes = hasEpisodes,
@@ -2140,10 +2165,13 @@ private fun ConfiguredMetaSections(
                 )
             }
             MetaScreenSectionKey.OVERVIEW -> {
-                DetailMetaInfo(
-                    meta = meta,
-                    horizontalScrollPadding = horizontalScrollPadding,
-                )
+                Column {
+                    DetailMetaInfo(
+                        meta = meta,
+                        horizontalScrollPadding = horizontalScrollPadding,
+                    )
+                    if (!hasEpisodes) TitleReleaseSchedule(meta)
+                }
             }
             MetaScreenSectionKey.PRODUCTION -> {
                 if (hasProductionSection) {
@@ -2175,21 +2203,24 @@ private fun ConfiguredMetaSections(
             }
             MetaScreenSectionKey.EPISODES -> {
                 if (hasEpisodes) {
-                    DetailSeriesContent(
-                        meta = meta,
-                        showHeader = showHeader,
-                        horizontalScrollPadding = horizontalScrollPadding,
-                        preferredSeasonNumber = preferredEpisodeSeasonNumber,
-                        preferredEpisodeNumber = preferredEpisodeNumber,
-                        episodeCardStyle = settings.episodeCardStyle,
-                        progressByVideoId = progressByVideoId,
-                        watchedKeys = watchedKeys,
-                        episodeRatings = episodeImdbRatings,
-                        blurUnwatchedEpisodes = blurUnwatchedEpisodes,
-                        onEpisodeClick = onEpisodeClick,
-                        onEpisodeLongPress = onEpisodeLongPress,
-                        onSeasonLongPress = onSeasonLongPress,
-                    )
+                    Column {
+                        DetailSeriesContent(
+                            meta = meta,
+                            showHeader = showHeader,
+                            horizontalScrollPadding = horizontalScrollPadding,
+                            preferredSeasonNumber = preferredEpisodeSeasonNumber,
+                            preferredEpisodeNumber = preferredEpisodeNumber,
+                            episodeCardStyle = settings.episodeCardStyle,
+                            progressByVideoId = progressByVideoId,
+                            watchedKeys = watchedKeys,
+                            episodeRatings = episodeImdbRatings,
+                            blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                            onEpisodeClick = onEpisodeClick,
+                            onEpisodeLongPress = onEpisodeLongPress,
+                            onSeasonLongPress = onSeasonLongPress,
+                        )
+                        TitleReleaseSchedule(meta)
+                    }
                 }
             }
             MetaScreenSectionKey.DETAILS -> {
@@ -2198,7 +2229,8 @@ private fun ConfiguredMetaSections(
                 }
             }
             MetaScreenSectionKey.RELATED -> {
-                if (meta.relatedTitles.isNotEmpty()) {
+                val hasWatchOrder = FranchiseWatchOrderSection(meta, watchedKeys, showHeader, onOpenMeta)
+                if (!hasWatchOrder && meta.relatedTitles.isNotEmpty()) {
                     DetailPosterRailSection(
                         title = stringResource(Res.string.meta_section_related_title),
                         items = meta.relatedTitles,

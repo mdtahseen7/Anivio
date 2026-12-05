@@ -173,14 +173,14 @@ object MetaScreenSettingsRepository {
             descriptionRes = Res.string.meta_section_episodes_description,
         ),
         MetaScreenSectionDefinition(
+            key = MetaScreenSectionKey.RELATED,
+            titleRes = Res.string.franchise_watch_order,
+            descriptionRes = Res.string.meta_section_related_description,
+        ),
+        MetaScreenSectionDefinition(
             key = MetaScreenSectionKey.DETAILS,
             titleRes = Res.string.meta_section_details_title,
             descriptionRes = Res.string.meta_section_details_description,
-        ),
-        MetaScreenSectionDefinition(
-            key = MetaScreenSectionKey.RELATED,
-            titleRes = Res.string.meta_section_related_title,
-            descriptionRes = Res.string.meta_section_related_description,
         ),
         MetaScreenSectionDefinition(
             key = MetaScreenSectionKey.COLLECTION,

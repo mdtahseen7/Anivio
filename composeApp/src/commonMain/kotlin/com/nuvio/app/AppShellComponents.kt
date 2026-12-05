@@ -92,6 +92,7 @@ internal data class AppTabActions(
     val onCatalogClick: ((HomeCatalogSection) -> Unit)? = null,
     val onNotificationsClick: (() -> Unit)? = null,
     val onPosterClick: ((MetaPreview) -> Unit)? = null,
+    val onCalendarReleaseClick: ((MetaPreview, Int?) -> Unit)? = null,
     val onPosterLongClick: ((MetaPreview) -> Unit)? = null,
     val onLibraryPosterClick: ((LibraryItem) -> Unit)? = null,
     val onLibraryPosterLongClick: ((LibraryItem, LibrarySection) -> Unit)? = null,
@@ -171,6 +172,7 @@ internal fun AppTabHost(
                         scrollToTopRequests = requests.discoverScrollToTopRequests,
                         onPosterClick = actions.onPosterClick,
                         onPosterLongClick = actions.onPosterLongClick,
+                        onCalendarReleaseClick = actions.onCalendarReleaseClick,
                     )
                 }
 

@@ -46,6 +46,7 @@ import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.details.MetaTrailer
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.details.formatRuntimeFromMinutes
+import com.nuvio.app.features.details.franchiseRelations
 import com.nuvio.app.features.tmdb.TmdbArtworkSource
 import com.nuvio.app.features.tmdb.TmdbMetadataService
 import com.nuvio.app.features.tmdb.TmdbSettings
@@ -422,6 +423,7 @@ object AniListMetaSource {
             moreLikeThis = recommendedTitles,
             moreLikeThisSource = MoreLikeThisSource.ANILIST.takeIf { recommendedTitles.isNotEmpty() },
             relatedTitles = aniListRelations(),
+            franchiseRelations = franchiseRelations(),
             animeReviews = aniListReviews(),
             hasScheduledVideos = nextAiringEpisode != null,
             trailers = trailerOrNull(),

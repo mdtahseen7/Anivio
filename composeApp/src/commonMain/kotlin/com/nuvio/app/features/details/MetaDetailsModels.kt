@@ -38,6 +38,7 @@ data class MetaDetails(
     val moreLikeThisSource: MoreLikeThisSource? = null,
     /** Prequels/sequels (and other story relations) for anime, from AniList. */
     val relatedTitles: List<MetaPreview> = emptyList(),
+    val franchiseRelations: List<FranchiseRelation> = emptyList(),
     /** User reviews for anime, from AniList. */
     val animeReviews: List<AnimeReview> = emptyList(),
     val collectionName: String? = null,

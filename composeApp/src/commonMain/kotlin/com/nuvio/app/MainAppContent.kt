@@ -1363,6 +1363,11 @@ internal fun MainAppContent(
                                 onPosterLongClick = { meta ->
                                     openPosterActions(PosterActionTarget(preview = meta))
                                 },
+                                onCalendarReleaseClick = { meta, episode ->
+                                    navController.navigate(
+                                        DetailRoute(type = meta.type, id = meta.id, title = meta.name, focusEpisode = episode),
+                                    )
+                                },
                                 onLibraryPosterClick = { item ->
                                     navController.navigate(
                                         DetailRoute(type = item.type, id = item.id, title = item.name),
