@@ -20,6 +20,10 @@ internal object PluginStorage {
     fun loadScraperCode(profileId: Int, scraperId: String): String? =
         store.getString(scraperCodeKey(profileId, scraperId))
 
+    fun removeScraperCode(profileId: Int, scraperId: String) {
+        store.remove(scraperCodeKey(profileId, scraperId))
+    }
+
     fun saveScraperCode(
         profileId: Int,
         scraperId: String,

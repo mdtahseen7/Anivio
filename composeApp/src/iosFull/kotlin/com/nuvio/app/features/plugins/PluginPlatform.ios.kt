@@ -43,6 +43,14 @@ internal object PluginStorage {
         readUtf8File(scraperCodePath(profileId, scraperId))
     }
 
+    fun removeScraperCode(profileId: Int, scraperId: String) {
+        synchronized(scraperCodeLock) {
+            val path = scraperCodePath(profileId, scraperId)
+            NSFileManager.defaultManager.removeItemAtPath(path, null)
+            NSFileManager.defaultManager.removeItemAtPath("$path.backup", null)
+        }
+    }
+
     fun saveScraperCode(
         profileId: Int,
         scraperId: String,

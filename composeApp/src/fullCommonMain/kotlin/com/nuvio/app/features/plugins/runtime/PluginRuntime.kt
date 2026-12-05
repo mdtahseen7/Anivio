@@ -2,6 +2,7 @@ package com.nuvio.app.features.plugins.runtime
 
 import com.nuvio.app.features.plugins.PluginRuntimeResult
 import com.nuvio.app.features.plugins.PluginStorage
+import com.nuvio.app.features.plugins.prepareProviderCode
 import com.nuvio.app.features.plugins.runtime.crypto.CryptoBridge
 import com.nuvio.app.features.plugins.runtime.dom.DomBridge
 import com.nuvio.app.features.plugins.runtime.host.HostApiRegistry
@@ -98,6 +99,7 @@ internal object PluginRuntime {
                 val deferred = CompletableDeferred<String?>()
                 try {
                     jsRuntime.use {
+                        val prepared = prepareProviderCode(code)
                         HostFunctions(
                             scraperId = scraperId,
                             scraperSettingsJson = "{}",
@@ -105,10 +107,10 @@ internal object PluginRuntime {
                         ).register(this)
                         FetchBridge().register(this)
                         UrlBridge().register(this)
-                        CryptoBridge().register(this)
+                        CryptoBridge(allowProviderUnseal = prepared.authenticated).register(this)
 
                         evaluateCached({ JsRuntime.polyfillBytecode(this) }, JsBindings.staticPolyfillCode)
-                        evaluate<Any?>(wrapPluginModule(code))
+                        evaluate<Any?>(wrapPluginModule(prepared.source))
                         evaluateCached({ JsRuntime.settingsCallBytecode(this) }, JsBindings.staticSettingsCallCode)
                         deferred.await()
                     }
@@ -130,6 +132,7 @@ internal object PluginRuntime {
         scraperId: String,
         scraperSettings: Map<String, JsonElement>,
     ): List<PluginRuntimeResult> {
+        val prepared = prepareProviderCode(code)
         val jsRuntime = JsRuntime()
         val deferred = CompletableDeferred<String>()
         val settingsJson = JsonObject(scraperSettings).toString()
@@ -154,7 +157,7 @@ internal object PluginRuntime {
             )
             addModule(FetchBridge())
             addModule(UrlBridge())
-            addModule(CryptoBridge())
+            addModule(CryptoBridge(allowProviderUnseal = prepared.authenticated))
             addModule(WasmBridge())
             addModule(domBridge)
         }
@@ -163,7 +166,7 @@ internal object PluginRuntime {
             jsRuntime.use {
                 hostRegistry.registerAll(this)
                 evaluateCached({ JsRuntime.polyfillBytecode(this) }, JsBindings.staticPolyfillCode)
-                evaluate<Any?>(wrapPluginModule(code))
+                evaluate<Any?>(wrapPluginModule(prepared.source))
                 evaluateCached({ JsRuntime.callBytecode(this) }, JsBindings.staticCallCode)
                 deferred.await()
             }

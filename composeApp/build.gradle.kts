@@ -984,6 +984,42 @@ val windowsPlayerBridgeArch = when (System.getProperty("os.arch").lowercase()) {
     else -> "x64"
 }
 val windowsPlayerBridgeSource = layout.projectDirectory.file("src/desktopMain/native/windows/player_bridge.cpp")
+val windowsProviderResources = layout.buildDirectory.dir("generated/windows-provider-resources")
+val windowsProviderDll = windowsProviderResources.map { it.file("native/windows/anivio_sec.dll") }
+val buildWindowsProviderCrypto = tasks.register<Exec>("buildWindowsProviderCrypto") {
+    onlyIf { isWindowsHost }
+    val script = rootProject.file("native/provider-crypto/build-windows-provider-crypto.py")
+    inputs.file(script)
+    inputs.file(rootProject.file("native/provider-crypto/generate-provider-key-shares.py"))
+    inputs.dir(rootProject.file("native/provider-crypto"))
+    outputs.file(windowsProviderDll)
+    outputs.upToDateWhen { false }
+    commandLine(
+        providers.environmentVariable("ANIVIO_PROVIDER_PYTHON").orElse("python").get(),
+        script.absolutePath,
+        windowsProviderDll.get().asFile.absolutePath,
+        windowsPlayerBridgeArch,
+    )
+}
+if (isWindowsHost) {
+    tasks.matching { it.name == "desktopProcessResources" }.configureEach { dependsOn(buildWindowsProviderCrypto) }
+}
+
+val providerKeyHeader = layout.buildDirectory.file("generated/provider-security/provider_keys_generated.h")
+val generateProviderKeyShares = tasks.register<Exec>("generateProviderKeyShares") {
+    val script = rootProject.file("native/provider-crypto/generate-provider-key-shares.py")
+    inputs.file(script)
+    outputs.file(providerKeyHeader)
+    outputs.upToDateWhen { false }
+    commandLine(
+        providers.environmentVariable("ANIVIO_PROVIDER_PYTHON").orElse("python3").get(),
+        script.absolutePath,
+        providerKeyHeader.get().asFile.absolutePath,
+    )
+}
+tasks.matching { it.name.startsWith("cinteropProvidersec") }.configureEach {
+    dependsOn(generateProviderKeyShares)
+}
 val windowsPlayerBridgeOutput = layout.buildDirectory.file("native/windows/player_bridge.dll")
 val windowsPlayerBridgeImportLib = layout.buildDirectory.file("native/windows/player_bridge.lib")
 val windowsPlayerBridgePdb = layout.buildDirectory.file("native/windows/player_bridge.pdb")
@@ -1337,6 +1373,13 @@ kotlin {
                     compilerOpts("-I${project.projectDir}/src/nativeInterop/cinterop")
                 }
                 if (iosDistribution == "full") {
+                    create("providersec") {
+                        defFile(project.file("src/nativeInterop/cinterop/providersec.def"))
+                        compilerOpts(
+                            "-I${rootProject.file("native/provider-crypto").absolutePath}",
+                            "-I${providerKeyHeader.get().asFile.parent}",
+                        )
+                    }
                     check(nuvioEngineSliceDirectory.resolve("libCNuvioEngine.a").isFile) {
                         "Build the local Nuvio Engine Apple XCFramework before compiling iOS Full."
                     }
@@ -1347,7 +1390,7 @@ kotlin {
                     }
                 }
                 configureEach {
-                    extraOpts("-Xccall-mode", "direct")
+                    extraOpts("-Xccall-mode", if (name == "providersec") "both" else "direct")
                 }
             }
 
@@ -1440,6 +1483,7 @@ kotlin {
                 },
             )
             resources.srcDir(desktopSentryResourceDir)
+            if (isWindowsHost) resources.srcDir(windowsProviderResources)
             dependencies {
                 implementation(compose.desktop.currentOs)
                 if (!isWindowsHost) {
