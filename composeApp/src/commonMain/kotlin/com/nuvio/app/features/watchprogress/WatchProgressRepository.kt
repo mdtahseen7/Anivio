@@ -241,6 +241,10 @@ object WatchProgressRepository {
 
     private val _uiState = MutableStateFlow(WatchProgressUiState())
     val uiState: StateFlow<WatchProgressUiState> = _uiState.asStateFlow()
+    internal data class UploadQueue(val profileId: Int, val pendingCount: Int)
+
+    private val _uploadQueue = MutableStateFlow<UploadQueue?>(null)
+    internal val uploadQueue = _uploadQueue.asStateFlow()
 
     private var hasLoaded = false
     private var hasLoadedNuvioRemoteProgress = false
@@ -361,6 +365,7 @@ object WatchProgressRepository {
         remoteWriteDeduplicator.clear()
         TrackingProviderRegistry.progressProviders().forEach(TrackingProgressProvider::clearLocalState)
         _uiState.value = WatchProgressUiState()
+        _uploadQueue.value = null
     }
 
     private fun loadFromDisk(profileId: Int) {
@@ -1473,6 +1478,7 @@ object WatchProgressRepository {
     }
 
     private fun publish() {
+        publishPendingUploadCount()
         val entries = currentEntries()
         val sortedEntries = entries.sortedByDescending { it.lastUpdatedEpochMs }
         val providerSnapshot = activeProgressProvider()?.snapshot()
@@ -1485,6 +1491,7 @@ object WatchProgressRepository {
     }
 
     private fun persist() {
+        publishPendingUploadCount()
         if (IncognitoModeRepository.enabled.value) return
         WatchProgressStorage.savePayload(
             currentProfileId,
@@ -1496,6 +1503,12 @@ object WatchProgressRepository {
                 dirtyProgressKeys = dirtyProgressKeysSnapshot(),
             ),
         )
+    }
+
+    private fun publishPendingUploadCount() {
+        synchronized(entriesLock) {
+            _uploadQueue.value = if (hasLoaded) UploadQueue(currentProfileId, dirtyProgressKeys.size) else null
+        }
     }
 
     private fun recordSuccessfulPush(

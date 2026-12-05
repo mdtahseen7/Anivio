@@ -67,6 +67,10 @@ internal fun BoxScope.PlayerPlaybackOverlays(
     onPlayNextEpisode: () -> Unit,
     onDismissNextEpisode: () -> Unit,
     errorMessage: String?,
+    isFindingRecoverySource: Boolean,
+    recoverySourceUnavailable: Boolean,
+    onRetryPlayback: () -> Unit,
+    onTryNextServer: () -> Unit,
     onDismissError: () -> Unit,
 ) {
     AnimatedVisibility(
@@ -164,6 +168,10 @@ internal fun BoxScope.PlayerPlaybackOverlays(
     if (errorMessage != null) {
         ErrorModal(
             message = errorMessage,
+            isFindingRecoverySource = isFindingRecoverySource,
+            recoverySourceUnavailable = recoverySourceUnavailable,
+            onRetry = onRetryPlayback,
+            onTryNextServer = onTryNextServer,
             onDismiss = onDismissError,
         )
     }

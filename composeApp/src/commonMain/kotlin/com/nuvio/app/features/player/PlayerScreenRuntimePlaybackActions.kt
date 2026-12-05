@@ -3,6 +3,7 @@ package com.nuvio.app.features.player
 import com.nuvio.app.core.anilist.AniZipClient
 import com.nuvio.app.core.anilist.imdbId
 import com.nuvio.app.features.anilist.parseAniListMediaId
+import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.tmdb.TmdbService
 import com.nuvio.app.features.tracking.TrackingMediaReference
 import com.nuvio.app.features.tracking.TrackingScrobbleAction
@@ -29,10 +30,40 @@ internal val PlayerScreenRuntime.activePlaybackKey: PlaybackKey
         seasonNumber = activeSeasonNumber,
         episodeNumber = activeEpisodeNumber,
         playbackEngine = playbackEngineOverride,
+        retryAttempt = playbackRetryAttempt,
     )
 
 internal val AndroidPlaybackEngine.switchTarget: AndroidPlaybackEngine
     get() = if (this == AndroidPlaybackEngine.Libmpv) AndroidPlaybackEngine.ExoPlayer else AndroidPlaybackEngine.Libmpv
+
+internal fun PlayerScreenRuntime.captureSameEpisodeResumePosition() {
+    val snapshot = playbackSnapshot
+    val canResumeFromStart = errorMessage == null && initialSeekApplied && initialLoadCompleted &&
+        snapshot.durationMs > 0L && !snapshot.isLoading
+    if (snapshot.positionMs > 0L || canResumeFromStart) {
+        activeInitialPositionMs = snapshot.positionMs.coerceAtLeast(0L)
+        activeInitialProgressFraction = null
+    }
+}
+
+internal fun PlayerScreenRuntime.retryCurrentPlayback() {
+    if (isFindingRecoverySource || errorMessage == null) return
+    flushWatchProgress()
+    captureSameEpisodeResumePosition()
+    if (activeTorrentInfoHash != null) {
+        P2pStreamingEngine.stopStream()
+        p2pResolvedSourceUrl = null
+    }
+    playerController = null
+    playerControllerSourceUrl = null
+    playbackSnapshot = PlayerPlaybackSnapshot()
+    initialSeekApplied = false
+    initialLoadCompleted = false
+    errorMessage = null
+    recoverySourceUnavailable = false
+    shouldPlay = true
+    playbackRetryAttempt++
+}
 
 internal fun PlayerScreenRuntime.switchPlaybackEngine() {
     val currentEngine = playerController?.playbackEngine ?: playbackEngineOverride
@@ -40,8 +71,7 @@ internal fun PlayerScreenRuntime.switchPlaybackEngine() {
         ?: AndroidPlaybackEngine.ExoPlayer
     val target = currentEngine.switchTarget
     flushWatchProgress()
-    activeInitialPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
-    activeInitialProgressFraction = null
+    captureSameEpisodeResumePosition()
     // Drop the old controller first so seek/track effects can't fire
     // against it while the new engine starts up. The new surface is
     // recreated by key(playbackKey) and reports ready via

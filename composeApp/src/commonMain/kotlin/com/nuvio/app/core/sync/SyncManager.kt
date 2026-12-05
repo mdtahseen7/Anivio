@@ -11,7 +11,9 @@ import com.nuvio.app.features.home.HomeCatalogSettingsSyncService
 import com.nuvio.app.features.library.LibrarySourceMode
 import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.plugins.PluginRepository
+import com.nuvio.app.features.profiles.NuvioProfile
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.profiles.ProfileStorage
 import com.nuvio.app.features.tracking.TrackingProviderRegistry
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tracking.WatchProgressSource
@@ -28,6 +30,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -69,6 +74,11 @@ internal data class ProfileSyncResult(
     val succeeded: Boolean
         get() = failedSteps.isEmpty()
 }
+
+internal data class ProfileSyncReport(
+    val lastSuccessfulSyncEpochMs: Long?,
+    val lastAttemptIncomplete: Boolean,
+)
 
 internal data class ProfilePullFreshness(
     val profileId: Int? = null,
@@ -199,7 +209,8 @@ internal enum class ProfileSyncRequestKind {
 
 internal class ProfileSyncRequestGate {
     private val lock = SynchronizedObject()
-    private var activeProfileId: Int? = null
+    private val activeProfileId = MutableStateFlow<Int?>(null)
+    val syncingProfileId = activeProfileId.asStateFlow()
     private var activeKind: ProfileSyncRequestKind? = null
     private var activeJob: Job? = null
 
@@ -213,7 +224,7 @@ internal class ProfileSyncRequestGate {
         var previousJob: Job? = null
         val result = synchronized(lock) {
             val active = activeJob?.takeUnless(Job::isCompleted)
-            if (active != null && activeProfileId == profileId) {
+            if (active != null && activeProfileId.value == profileId) {
                 val activeRequestKind = activeKind
                 if (activeRequestKind == ProfileSyncRequestKind.Full || kind == ProfileSyncRequestKind.Activity) {
                     return ProfileSyncRequestResult.Coalesced
@@ -230,14 +241,14 @@ internal class ProfileSyncRequestGate {
             newJob = scope.launch(start = CoroutineStart.LAZY) {
                 block()
             }
-            activeProfileId = profileId
+            activeProfileId.value = profileId
             activeKind = kind
             activeJob = newJob
             newJob.invokeOnCompletion {
                 synchronized(lock) {
                     if (activeJob === newJob) {
                         activeJob = null
-                        activeProfileId = null
+                        activeProfileId.value = null
                         activeKind = null
                     }
                 }
@@ -253,7 +264,7 @@ internal class ProfileSyncRequestGate {
     suspend fun awaitFullPull(profileId: Int) {
         val job = synchronized(lock) {
             activeJob?.takeIf {
-                activeProfileId == profileId && activeKind == ProfileSyncRequestKind.Full
+                activeProfileId.value == profileId && activeKind == ProfileSyncRequestKind.Full
             }
         }
         job?.join()
@@ -263,7 +274,7 @@ internal class ProfileSyncRequestGate {
         val job = synchronized(lock) {
             activeJob.also {
                 activeJob = null
-                activeProfileId = null
+                activeProfileId.value = null
                 activeKind = null
             }
         }
@@ -274,6 +285,20 @@ internal class ProfileSyncRequestGate {
 object SyncManager {
     private val log = Logger.withTag("SyncManager")
     private val syncRequestGate = ProfileSyncRequestGate()
+    internal val syncingProfileId = syncRequestGate.syncingProfileId
+    private val _profileSyncReports = MutableStateFlow<Map<String, ProfileSyncReport>>(emptyMap())
+    internal val profileSyncReports = _profileSyncReports.asStateFlow()
+
+    internal fun profileSyncKey(userId: String, profile: NuvioProfile): String =
+        "$userId:${profile.profileIndex}:${profile.id}"
+
+    internal fun lastProfileSyncEpochMs(userId: String, profile: NuvioProfile): Long? {
+        val prefix = "${profileSyncKey(userId, profile)}:"
+        return ProfileStorage.loadLastSync(profile.profileIndex)
+            ?.takeIf { it.startsWith(prefix) }
+            ?.removePrefix(prefix)
+            ?.toLongOrNull()
+    }
     private val accountScopeLock = SynchronizedObject()
     private var accountScopeJob: Job = SupervisorJob()
     private var accountScope = CoroutineScope(accountScopeJob + Dispatchers.Default)
@@ -335,6 +360,7 @@ object SyncManager {
                 foregroundPullProfileId = null
                 activityPullFreshness = ProfilePullFreshness()
                 fullPullFreshness = ProfilePullFreshness()
+                _profileSyncReports.value = emptyMap()
             }
         }
         foregroundJob?.cancel()
@@ -429,18 +455,7 @@ object SyncManager {
             } finally {
                 WatchProgressSourceCoordinator.resumeAutomaticTransitions()
             }
-            synchronized(pullStateLock) {
-                activityPullFreshness = activityPullFreshness.recordIfSuccessful(
-                    profileId = profileId,
-                    completedAtEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
-                    result = syncResult,
-                )
-                fullPullFreshness = fullPullFreshness.recordIfSuccessful(
-                    profileId = profileId,
-                    completedAtEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
-                    result = syncResult,
-                )
-            }
+            recordPullResult(profileId, currentAuthState.userId, syncResult, fullPull = true)
             if (!syncResult.succeeded) {
                 log.w {
                     "Full profile sync incomplete profile=$profileId reason=$reason " +
@@ -499,13 +514,7 @@ object SyncManager {
                     log.e(error) { "Activity sync step failed profile=$profileId step=$step" }
                 },
             )
-            synchronized(pullStateLock) {
-                activityPullFreshness = activityPullFreshness.recordIfSuccessful(
-                    profileId = profileId,
-                    completedAtEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
-                    result = syncResult,
-                )
-            }
+            recordPullResult(profileId, currentAuthState.userId, syncResult, fullPull = false)
             if (!syncResult.succeeded) {
                 log.w {
                     "Activity sync incomplete profile=$profileId reason=$reason failedSteps=${syncResult.failedSteps}"
@@ -516,6 +525,36 @@ object SyncManager {
 
         if (result == ProfileSyncRequestResult.Coalesced) {
             log.d { "Activity sync coalesced profile=$profileId reason=$reason" }
+        }
+    }
+
+    private suspend fun recordPullResult(
+        profileId: Int,
+        userId: String,
+        result: ProfileSyncResult,
+        fullPull: Boolean,
+    ) {
+        val context = currentCoroutineContext()
+        synchronized(pullStateLock) {
+            val auth = AuthRepository.state.value as? AuthState.Authenticated
+            if (!context.isActive || auth == null || auth.userId != userId || auth.isAnonymous) return
+            val completedAt = EpisodeReleaseDatePlatform.nowEpochMs()
+            activityPullFreshness = activityPullFreshness.recordIfSuccessful(profileId, completedAt, result)
+            if (fullPull) {
+                fullPullFreshness = fullPullFreshness.recordIfSuccessful(profileId, completedAt, result)
+            }
+            val profile = ProfileRepository.state.value.profiles.firstOrNull { it.profileIndex == profileId } ?: return
+            val key = profileSyncKey(userId, profile)
+            val lastSuccessful = if (result.succeeded) {
+                ProfileStorage.saveLastSync(profileId, "$key:$completedAt")
+                completedAt
+            } else {
+                lastProfileSyncEpochMs(userId, profile)
+            }
+            _profileSyncReports.value += key to ProfileSyncReport(
+                lastSuccessfulSyncEpochMs = lastSuccessful,
+                lastAttemptIncomplete = !result.succeeded,
+            )
         }
     }
 

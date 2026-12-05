@@ -90,6 +90,7 @@ internal data class PlaybackKey(
     val seasonNumber: Int?,
     val episodeNumber: Int?,
     val playbackEngine: AndroidPlaybackEngine? = null,
+    val retryAttempt: Int = 0,
 )
 
 enum class AndroidLibmpvVideoOutput(

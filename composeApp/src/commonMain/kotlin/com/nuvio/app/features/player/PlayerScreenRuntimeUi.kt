@@ -213,6 +213,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 },
                 onError = { message ->
                     if (!active.value || playbackKey != activePlaybackKey) return@PlatformPlayerSurface
+                    if (message != null && errorMessage == null) captureSameEpisodeResumePosition()
                     if (message != null && tryRefreshCredentialedSourceAfterError(message)) {
                         return@PlatformPlayerSurface
                     }
@@ -288,7 +289,7 @@ private fun p2pConnectingPhaseLabel(phase: String): String = when (phase) {
 
 private fun PlayerScreenRuntime.currentInitialPositionRequestKey(): String? {
     val positionMs = activeInitialPositionMs.takeIf { it > 0L } ?: return null
-    return "$activePlaybackIdentity:${activeVideoId.orEmpty()}:$positionMs"
+    return "$activePlaybackIdentity:${activeVideoId.orEmpty()}:$positionMs:$playbackRetryAttempt"
 }
 
 @Composable
@@ -503,7 +504,11 @@ private fun BoxScope.RenderPlaybackOverlays(
             nextEpisodeAutoPlaySourceName = null
             nextEpisodeAutoPlayCountdown = null
         },
-        errorMessage = errorMessage,
+            errorMessage = errorMessage,
+            isFindingRecoverySource = isFindingRecoverySource,
+            recoverySourceUnavailable = recoverySourceUnavailable,
+            onRetryPlayback = { retryCurrentPlayback() },
+            onTryNextServer = { tryNextPlaybackServer() },
             onDismissError = {
                 flushWatchProgress()
                 args.onBack()

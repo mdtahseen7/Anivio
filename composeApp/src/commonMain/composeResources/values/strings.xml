@@ -756,6 +756,17 @@
     <string name="settings_account_status">Status</string>
     <string name="settings_account_status_anonymous">Anonymous</string>
     <string name="settings_account_status_signed_in">Signed in</string>
+    <string name="settings_account_sync">Cloud sync</string>
+    <string name="settings_account_sync_in_progress">Syncing this profile…</string>
+    <string name="settings_account_sync_incomplete">The last sync didn’t finish.</string>
+    <string name="settings_account_sync_last">Last sync</string>
+    <string name="settings_account_sync_last_value">%1$s at %2$s</string>
+    <string name="settings_account_sync_no_completion">No sync recorded</string>
+    <string name="settings_account_sync_pending">Pending progress uploads</string>
+    <string name="settings_account_sync_pending_loading">Checking…</string>
+    <string name="settings_account_sync_profile_loading">Loading profile…</string>
+    <string name="settings_account_sync_sign_in">Sign in to sync your profile across devices.</string>
+    <string name="settings_account_sync_waiting_for_connection">Waiting for connection</string>
     <string name="settings_appearance_amoled_black">AMOLED Black</string>
     <string name="settings_appearance_amoled_description">Use pure black backgrounds for OLED screens.</string>
     <string name="settings_appearance_app_icon">App Icon</string>
@@ -2389,6 +2400,9 @@
     <string name="player_addon_subtitle_display_format">%1$s (%2$s)</string>
     <string name="player_error_mpv_unavailable">MPV player engine not available. Please rebuild the app.</string>
     <string name="player_error_unable_to_play_stream">Unable to play this stream.</string>
+    <string name="player_error_try_next_server">Try next server</string>
+    <string name="player_error_finding_next_server">Looking for another server…</string>
+    <string name="player_error_no_alternate_server">No other server is available.</string>
     <string name="plugins_badge_disabled">Plugins disabled</string>
     <string name="plugins_badge_enabled">Plugins enabled</string>
     <string name="plugins_badge_providers">%1$d providers</string>

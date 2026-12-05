@@ -139,6 +139,9 @@ internal class PlayerScreenRuntime(
     var playerController by mutableStateOf<PlayerEngineController?>(null)
     var playerControllerSourceUrl by mutableStateOf<String?>(null)
     var errorMessage by mutableStateOf<String?>(null)
+    var playbackRetryAttempt by mutableStateOf(0)
+    var isFindingRecoverySource by mutableStateOf(false)
+    var recoverySourceUnavailable by mutableStateOf(false)
     var automaticallySwitchedSource: String? = null
     var showSwitchEngineConfirm by mutableStateOf(false)
     var playbackEngineOverride by mutableStateOf<AndroidPlaybackEngine?>(null)
