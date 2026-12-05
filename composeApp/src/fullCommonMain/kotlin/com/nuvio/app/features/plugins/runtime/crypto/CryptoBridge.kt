@@ -18,9 +18,15 @@ import com.nuvio.app.features.plugins.pluginAesDecrypt
 import com.nuvio.app.features.plugins.pluginAesEncrypt
 import com.nuvio.app.features.plugins.pluginSign
 import com.nuvio.app.features.plugins.pluginVerify
+import com.nuvio.app.features.plugins.unsealProviderValue
 
-internal class CryptoBridge : HostModule {
+internal class CryptoBridge(private val allowProviderUnseal: Boolean = false) : HostModule {
     override fun register(runtime: QuickJs) {
+        if (allowProviderUnseal) {
+            runtime.function("__anivio_unseal") { args ->
+                (args.getOrNull(0) as? String)?.let(::unsealProviderValue).orEmpty()
+            }
+        }
         // Hex transport keeps binary data stable across the QuickJS/native bridge.
         runtime.function("__crypto_get_random_values_hex") { args ->
             val length = (args.getOrNull(0) as? Number)?.toInt() ?: 0

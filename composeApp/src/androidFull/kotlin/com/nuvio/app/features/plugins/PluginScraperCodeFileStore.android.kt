@@ -18,6 +18,12 @@ internal class PluginScraperCodeFileStore(
         runCatching { file.readText() }.getOrNull()
     }
 
+    fun remove(profileId: Int, scraperId: String) = synchronized(lock) {
+        val file = scraperCodeFile(profileId, scraperId)
+        file.delete()
+        file.resolveSibling("${file.name}.backup").delete()
+    }
+
     fun save(
         profileId: Int,
         scraperId: String,

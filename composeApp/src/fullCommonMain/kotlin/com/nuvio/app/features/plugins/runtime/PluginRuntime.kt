@@ -4,6 +4,7 @@ import com.nuvio.app.features.plugins.PluginRuntimeResult
 import com.nuvio.app.features.plugins.MangaPluginChapter
 import com.nuvio.app.features.plugins.MangaPluginPage
 import com.nuvio.app.features.plugins.PluginStorage
+import com.nuvio.app.features.plugins.prepareProviderCode
 import com.nuvio.app.features.plugins.runtime.crypto.CryptoBridge
 import com.nuvio.app.features.plugins.runtime.dom.DomBridge
 import com.nuvio.app.features.plugins.runtime.host.HostApiRegistry
@@ -107,6 +108,8 @@ internal object PluginRuntime {
 
             try {
                 jsRuntime.use {
+                    val prepared = prepareProviderCode(code)
+                    if (prepared.authenticated) CryptoBridge(allowProviderUnseal = true).register(this)
                     val polyfillCode = JsBindings.buildPolyfillCode(
                         scraperIdJson = JsonPrimitive(scraperId).toString(),
                         settingsJson = "{}"
@@ -117,7 +120,7 @@ internal object PluginRuntime {
                         var module = { exports: {} };
                         var exports = module.exports;
                         (function() {
-                            $code
+                            ${prepared.source}
                         })();
                     """.trimIndent()
                     evaluate<Any?>(wrappedCode)
@@ -162,6 +165,7 @@ internal object PluginRuntime {
         scraperId: String,
         scraperSettings: Map<String, JsonElement>,
     ): List<PluginRuntimeResult> {
+        val prepared = prepareProviderCode(code)
         val jsRuntime = JsRuntime()
         val deferred = CompletableDeferred<String>()
 
@@ -170,7 +174,7 @@ internal object PluginRuntime {
             addModule(HostFunctions(scraperId) { deferred.complete(it) })
             addModule(FetchBridge())
             addModule(UrlBridge())
-            addModule(CryptoBridge())
+            addModule(CryptoBridge(allowProviderUnseal = prepared.authenticated))
             addModule(WasmBridge())
             addModule(domBridge)
         }
@@ -190,7 +194,7 @@ internal object PluginRuntime {
                     var module = { exports: {} };
                     var exports = module.exports;
                     (function() {
-                        $code
+                        ${prepared.source}
                     })();
                 """.trimIndent()
                 evaluate<Any?>(wrappedCode)
@@ -300,18 +304,19 @@ internal object PluginRuntime {
     private suspend fun executeMangaCallRaw(
         code: String, scraperId: String, settingsJson: String, functionName: String, firstArg: String, secondArg: String,
     ): String {
+        val prepared = prepareProviderCode(code)
         val runtime = JsRuntime()
         val deferred = CompletableDeferred<String>()
         val domBridge = DomBridge()
         val registry = HostApiRegistry().apply {
             addModule(HostFunctions(scraperId) { deferred.complete(it) })
-            addModule(FetchBridge()); addModule(UrlBridge()); addModule(CryptoBridge()); addModule(WasmBridge()); addModule(domBridge)
+            addModule(FetchBridge()); addModule(UrlBridge()); addModule(CryptoBridge(allowProviderUnseal = prepared.authenticated)); addModule(WasmBridge()); addModule(domBridge)
         }
         try {
             runtime.use {
                 registry.registerAll(this)
                 evaluate<Any?>(JsBindings.buildPolyfillCode(JsonPrimitive(scraperId).toString(), settingsJson))
-                evaluate<Any?>("var module = { exports: {} }; var exports = module.exports; (function() { $code })();")
+                evaluate<Any?>("var module = { exports: {} }; var exports = module.exports; (function() {\n${prepared.source}\n})();")
                 evaluate<Any?>("""
                     (async function() {
                       try {

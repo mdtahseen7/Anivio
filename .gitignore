@@ -41,3 +41,5 @@ brag-output/
 graphify-out/
 app_logo_wordmark_original_backup.png
 __pycache__/
+.anivio-keys.json
+provider_keys_generated.h

@@ -1,0 +1,4 @@
+language = C
+headers = anivio_provider_keys.h
+headerFilter = anivio_provider_keys.h
+package = com.nuvio.app.features.plugins.securityinterop

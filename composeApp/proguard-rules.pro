@@ -62,3 +62,6 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+-keep class com.nuvio.app.features.plugins.ProviderKeyNative {
+    public static native long readWord(int, int);
+}

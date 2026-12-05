@@ -60,6 +60,7 @@ val hasReleaseKeystore = releaseKeystore != null && releaseStorePassword != null
 
 android {
     namespace = "com.nuvio.android"
+    ndkVersion = "28.2.13676358"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
     compileSdkMinor = libs.versions.android.compileSdkMinor.get().toInt()
 
@@ -89,6 +90,14 @@ android {
         }
         create("playstore") {
             dimension = "distribution"
+            externalNativeBuild.cmake.arguments.add("-DANIVIO_PROVIDER_CRYPTO=OFF")
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = rootProject.file("native/provider-crypto/CMakeLists.txt")
+            version = "3.22.1"
         }
     }
 

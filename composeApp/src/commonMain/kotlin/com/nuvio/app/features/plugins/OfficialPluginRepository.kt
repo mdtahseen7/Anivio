@@ -9,7 +9,8 @@ internal enum class OfficialPluginRepository(
     Manga("Anivio Manga Providers", "Anivio-Manga-Providers", true);
 
     val githubUrl = "https://github.com/mdtahseen7/$repositoryName"
-    val manifestUrl = "https://raw.githubusercontent.com/mdtahseen7/$repositoryName/main/manifest.json"
+    val legacyManifestUrl = "https://raw.githubusercontent.com/mdtahseen7/$repositoryName/main/manifest.json"
+    val manifestUrl = if (manga) legacyManifestUrl else "https://anivio.eu.cc/plugins/v2/manifest.json"
 }
 
 private val matureProviderLabel = Regex("""adult|hentai|nsfw|18\+""", RegexOption.IGNORE_CASE)
@@ -18,10 +19,23 @@ internal fun PluginManifestScraper.isSuitableForOfficialCatalog(): Boolean =
     listOf(id, name, description.orEmpty()).none(matureProviderLabel::containsMatchIn)
 
 internal fun officialPluginRepositoryFor(url: String): OfficialPluginRepository? {
-    val trimmed = url.trim().trimEnd('/')
+    val trimmed = url.trim().substringBefore('#').substringBefore('?').trimEnd('/')
     val repositoryUrl = trimmed.removePrefix("https://").removePrefix("http://").removeSuffix(".git")
     return OfficialPluginRepository.entries.firstOrNull { entry ->
         trimmed.equals(entry.manifestUrl, ignoreCase = true) ||
+            trimmed.equals(entry.legacyManifestUrl, ignoreCase = true) ||
             repositoryUrl.equals(entry.githubUrl.removePrefix("https://"), ignoreCase = true)
     }
+}
+
+internal fun canonicalOfficialAnimeManifest(url: String): String =
+    if (officialPluginRepositoryFor(url) == OfficialPluginRepository.Anime) OfficialPluginRepository.Anime.manifestUrl else url
+
+internal fun canonicalOfficialAnimeScraperId(
+    id: String,
+    repositoryUrl: String = OfficialPluginRepository.Anime.legacyManifestUrl,
+): String {
+    val canonical = canonicalOfficialAnimeManifest(repositoryUrl)
+    if (canonical == repositoryUrl || !id.startsWith("$repositoryUrl:", ignoreCase = true)) return id
+    return "$canonical:${id.substring(repositoryUrl.length + 1)}"
 }

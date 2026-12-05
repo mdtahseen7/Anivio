@@ -61,6 +61,11 @@ int CCKeyDerivationPBKDF(
 );
 
 typedef int32_t CCCryptorStatus;
+CCCryptorStatus CCCryptorGCMOneshotDecrypt(
+    uint32_t alg, const void *key, size_t keyLength,
+    const void *iv, size_t ivLength, const void *aad, size_t aadLength,
+    const void *dataIn, size_t dataInLength, void *dataOut, const void *tag, size_t tagLength
+);
 enum {
     kCCSuccess = 0,
     kCCParamError = -4300,

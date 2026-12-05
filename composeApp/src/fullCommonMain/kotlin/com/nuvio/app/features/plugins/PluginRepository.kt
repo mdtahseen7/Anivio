@@ -13,6 +13,7 @@ import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -343,7 +344,7 @@ actual object PluginRepository {
             }
             scope.launch {
                 val result = runCatching {
-                    httpGetText(scraperCodeUrl(current.repositoryUrl, current.filename))
+                    fetchProviderCode(current.repositoryUrl, current.filename)
                 }
                 val code = result.getOrNull()?.takeIf { it.isNotBlank() }
                 if (code == null) {
@@ -503,11 +504,14 @@ actual object PluginRepository {
         val backup = runCatching { json.decodeFromString<PluginSetupBackup>(payload) }.getOrNull() ?: return false
         if (backup.version != 1) return false
         initialize()
-        val backupRepos = backup.repositories.map { it.manifestUrl }.toSet()
-        val enabledById = backup.scrapers.associate { it.id to it.enabled }
-        val orderById = backup.scrapers.associate { it.id to it.order }
+        val backupRepositories = backup.repositories.map {
+            it.copy(manifestUrl = canonicalOfficialAnimeManifest(it.manifestUrl))
+        }.distinctBy { it.manifestUrl }
+        val backupRepos = backupRepositories.map { it.manifestUrl }.toSet()
+        val enabledById = backup.scrapers.associate { canonicalOfficialAnimeScraperId(it.id) to it.enabled }
+        val orderById = backup.scrapers.associate { canonicalOfficialAnimeScraperId(it.id) to it.order }
         _uiState.update { state ->
-            val repositories = backup.repositories.map { requested ->
+            val repositories = backupRepositories.map { requested ->
                 state.repositories.firstOrNull { it.manifestUrl == requested.manifestUrl }
                     ?: PluginRepositoryItem(
                         manifestUrl = requested.manifestUrl,
@@ -528,7 +532,7 @@ actual object PluginRepository {
             )
         }
         persist()
-        backup.repositories.forEach { refreshRepositoryInternal(it.manifestUrl, pushAfterRefresh = false, ensureInitialized = false) }
+        backupRepositories.forEach { refreshRepositoryInternal(it.manifestUrl, pushAfterRefresh = false, ensureInitialized = false) }
         return true
     }
 
@@ -536,7 +540,7 @@ actual object PluginRepository {
         initialize()
         if (!_uiState.value.pluginsEnabled) return emptyList()
         return _uiState.value.scrapers.filter { scraper ->
-            scraper.enabled && !scraper.manga && scraper.supportsType(type)
+            scraper.enabled && scraper.code.isNotBlank() && !scraper.manga && scraper.supportsType(type)
         }
     }
 
@@ -634,7 +638,15 @@ actual object PluginRepository {
                     val shouldLoadCode = previous?.code?.isNotBlank() == true || previous?.enabled == true
                     runCatching {
                         val code = if (shouldLoadCode) {
-                            httpGetText(scraperCodeUrl(manifestUrl, info.filename))
+                            try {
+                                fetchProviderCode(manifestUrl, info.filename)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                if (manifestUrl != OfficialPluginRepository.Anime.manifestUrl || previous == null) throw error
+                                // A failed download must not discard a migrated provider's settings or saved order.
+                                previous.code
+                            }
                         } else {
                             ""
                         }
@@ -709,12 +721,22 @@ actual object PluginRepository {
         return "$baseUrl/${filename.trimStart('/')}"
     }
 
+    private suspend fun fetchProviderCode(manifestUrl: String, filename: String): String {
+        val code = httpGetText(scraperCodeUrl(manifestUrl, filename))
+        if (manifestUrl == OfficialPluginRepository.Anime.manifestUrl) {
+            check(code.startsWith(PROVIDER_ENVELOPE_PREFIX)) { "The official provider download was not encrypted." }
+        }
+        return code
+    }
+
     private fun shouldRefreshRepository(
         repository: PluginRepositoryItem,
         scrapers: List<PluginScraper>,
         nowEpochMs: Long,
     ): Boolean = isPluginRepositoryRefreshDue(repository.lastUpdated, nowEpochMs) ||
-        scrapers.count { scraper -> scraper.repositoryUrl == repository.manifestUrl } < repository.scraperCount
+        scrapers.count { scraper -> scraper.repositoryUrl == repository.manifestUrl } < repository.scraperCount ||
+        (repository.manifestUrl == OfficialPluginRepository.Anime.manifestUrl &&
+            scrapers.any { it.repositoryUrl == repository.manifestUrl && it.enabled && it.code.isBlank() })
 
     private fun markRefreshing(manifestUrl: String) {
         _uiState.update { state ->
@@ -832,12 +854,26 @@ actual object PluginRepository {
         var requiresMigration = false
         val scrapers = stored?.scrapers
             ?.mapNotNull { storedScraper ->
-                storedScraper.restorePluginScraper { scraperId ->
+                val officialUrl = canonicalOfficialAnimeManifest(storedScraper.repositoryUrl)
+                val canonicalId = canonicalOfficialAnimeScraperId(storedScraper.id, storedScraper.repositoryUrl)
+                if (canonicalId != storedScraper.id || officialUrl != storedScraper.repositoryUrl) {
+                    requiresMigration = true
+                    PluginStorage.loadScraperSettings(storedScraper.id)?.let { settings ->
+                        if (PluginStorage.loadScraperSettings(canonicalId) == null) {
+                            PluginStorage.saveScraperSettings(canonicalId, settings)
+                        }
+                    }
+                    if (canonicalId != storedScraper.id) PluginStorage.removeScraperCode(profileId, storedScraper.id)
+                    storedScraper.copy(id = canonicalId, repositoryUrl = officialUrl, code = null)
+                        .restorePluginScraper { id -> PluginStorage.loadScraperCode(profileId, id).orEmpty() }
+                        ?.scraper
+                } else storedScraper.restorePluginScraper { scraperId ->
                     PluginStorage.loadScraperCode(profileId, scraperId)
                 }?.also { restored ->
                     requiresMigration = requiresMigration || restored.requiresMigration
                 }?.scraper
             }
+            ?.distinctBy { it.id }
             ?: emptyList()
         return LoadedPluginState(
             state = PluginsUiState(
@@ -845,17 +881,21 @@ actual object PluginRepository {
                 groupStreamsByRepository = stored?.groupStreamsByRepository ?: false,
                 repositories = stored?.repositories
                     ?.map {
+                        val manifestUrl = canonicalOfficialAnimeManifest(it.manifestUrl)
+                        val migrated = manifestUrl != it.manifestUrl
+                        requiresMigration = requiresMigration || migrated
                         PluginRepositoryItem(
-                            manifestUrl = it.manifestUrl,
+                            manifestUrl = manifestUrl,
                             name = it.name,
                             description = it.description,
                             version = it.version,
                             scraperCount = it.scraperCount,
-                            lastUpdated = it.lastUpdated,
+                            lastUpdated = if (migrated) 0L else it.lastUpdated,
                             isRefreshing = false,
                             errorMessage = null,
                         )
                     }
+                    ?.distinctBy { it.manifestUrl }
                     ?: emptyList(),
                 scrapers = scrapers,
             ),
@@ -864,7 +904,7 @@ actual object PluginRepository {
     }
 
     private fun dedupeManifestUrls(urls: List<String>): List<String> =
-        urls.map(::ensureManifestSuffix).distinct()
+        urls.map { canonicalOfficialAnimeManifest(it).let(::ensureManifestSuffix) }.distinct()
 
     private fun ensureManifestSuffix(url: String): String {
         val path = url.substringBefore("?").trimEnd('/')

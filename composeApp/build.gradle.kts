@@ -499,6 +499,23 @@ tasks.withType<KotlinCompilationTask<*>>().configureEach {
     dependsOn(generateRuntimeConfigs)
 }
 
+val providerKeyHeader = layout.buildDirectory.file("generated/provider-security/provider_keys_generated.h")
+val generateProviderKeyShares = tasks.register<Exec>("generateProviderKeyShares") {
+    val script = rootProject.file("native/provider-crypto/generate-provider-key-shares.py")
+    inputs.file(script)
+    outputs.file(providerKeyHeader)
+    // The script tracks key changes without using secret values as Gradle inputs.
+    outputs.upToDateWhen { false }
+    commandLine(
+        providers.environmentVariable("ANIVIO_PROVIDER_PYTHON").orElse("python3").get(),
+        script.absolutePath,
+        providerKeyHeader.get().asFile.absolutePath,
+    )
+}
+tasks.matching { it.name.startsWith("cinteropProvidersec") }.configureEach {
+    dependsOn(generateProviderKeyShares)
+}
+
 kotlin {
     android {
         namespace = "com.nuvio.app"
@@ -539,6 +556,13 @@ kotlin {
                     compilerOpts("-I${project.projectDir}/src/nativeInterop/cinterop")
                 }
                 if (iosDistribution == "full") {
+                    create("providersec") {
+                        defFile(project.file("src/nativeInterop/cinterop/providersec.def"))
+                        compilerOpts(
+                            "-I${rootProject.file("native/provider-crypto").absolutePath}",
+                            "-I${providerKeyHeader.get().asFile.parent}",
+                        )
+                    }
                     check(nuvioEngineSliceDirectory.resolve("libCNuvioEngine.a").isFile) {
                         "Build the local Nuvio Engine Apple XCFramework before compiling iOS Full."
                     }
@@ -549,7 +573,7 @@ kotlin {
                     }
                 }
                 configureEach {
-                    extraOpts("-Xccall-mode", "direct")
+                    extraOpts("-Xccall-mode", if (name == "providersec") "both" else "direct")
                 }
             }
 

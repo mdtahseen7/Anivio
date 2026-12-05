@@ -69,6 +69,9 @@ jobs:
         run: ./scripts/prepare-ios-dependencies.sh
 
       - name: Build unsigned full ${{ inputs.configuration }} IPA
+        env:
+          ANIVIO_ENVELOPE_KEY_HEX: ${{ secrets.ANIVIO_ENVELOPE_KEY_HEX }}
+          ANIVIO_SEAL_KEY_HEX: ${{ secrets.ANIVIO_SEAL_KEY_HEX }}
         run: |
           (
             while sleep 60; do
