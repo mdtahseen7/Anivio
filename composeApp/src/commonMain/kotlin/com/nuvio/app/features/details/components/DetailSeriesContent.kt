@@ -52,7 +52,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -101,14 +100,7 @@ import kotlin.math.roundToInt
 
 private val log = Logger.withTag("SeriesContent")
 
-/**
- * How much an episode that has not aired yet is faded.
- *
- * Deliberately mild. The card still has to be legible and tappable — long-pressing an unaired episode
- * to mark it, or opening it to read the synopsis, are both reasonable — so this reads as "not yet"
- * rather than "disabled".
- */
-private const val UnreleasedEpisodeAlpha = 0.78f
+private val UnreleasedEpisodeArtworkScrim = Color.Black.copy(alpha = 0.55f)
 private const val EPISODE_RANGE_SIZE = 50
 
 internal data class EpisodeRange(
@@ -841,11 +833,6 @@ private fun EpisodeHorizontalCard(
         modifier = Modifier
             .width(metrics.cardWidth)
             .height(metrics.cardHeight)
-            // Dims the whole card in one place — art, gradient, badges and text together — so an
-            // episode that has not aired reads as inactive rather than just lacking a thumbnail.
-            // Applied before `clip` so it composites the card as a single layer instead of
-            // cross-fading its children against each other.
-            .alpha(if (isUnreleased) UnreleasedEpisodeAlpha else 1f)
             .clip(cardShape)
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
             .nuvioCardDepth(
@@ -875,6 +862,7 @@ private fun EpisodeHorizontalCard(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(if (isUnreleased) UnreleasedEpisodeArtworkScrim else Color.Transparent)
                 .background(
                     Brush.verticalGradient(
                         0f to Color.Transparent,
@@ -1237,9 +1225,8 @@ private fun EpisodeListCard(
         modifier = modifier
             .fillMaxWidth()
             .height(sizing.cardHeight)
-            .alpha(if (isUnreleased) UnreleasedEpisodeAlpha else 1f)
             .clip(cardShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (isUnreleased) 0.2f else 0.45f))
             .border(
                 width = 1.dp,
                 color = Color.White.copy(alpha = 0.1f),
@@ -1278,6 +1265,10 @@ private fun EpisodeListCard(
                             .fillMaxSize()
                             .background(MaterialTheme.colorScheme.surface),
                     )
+                }
+
+                if (isUnreleased) {
+                    Box(Modifier.matchParentSize().background(UnreleasedEpisodeArtworkScrim))
                 }
 
                 EpisodeCodeBadge(
