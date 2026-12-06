@@ -317,7 +317,7 @@ object SyncManager {
         syncProviderCredentials = { profileId -> ProviderCredentialSync.syncFromRemote(profileId) },
         pullLibrary = { profileId -> LibraryRepository.pullFromServer(profileId) },
         refreshActiveWatchSource = { profileId ->
-            val result = WatchProgressSourceCoordinator.refreshActiveSource(profileId = profileId, force = true)
+            val result = WatchProgressSourceCoordinator.refreshActiveSource(profileId, force = true, automatic = true)
             check(result.succeeded) {
                 "Active watch source refresh was incomplete: " +
                     "progress=${result.progressRefreshed} watched=${result.watchedHistoryRefreshed}"

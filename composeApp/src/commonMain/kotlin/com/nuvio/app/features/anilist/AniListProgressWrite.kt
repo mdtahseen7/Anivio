@@ -25,7 +25,7 @@ internal suspend fun advanceAniListProgress(mediaId: Int, progress: Int, manga: 
     AniListListRepository.ensureLoaded()
     fun entry() = (if (manga) AniListListRepository.snapshot().manga else AniListListRepository.snapshot().anime)
         .firstOrNull { it.media?.id == mediaId }
-    if (entry() == null) AniListListRepository.refresh(forceRefresh = false)
+    if (entry() == null) AniListListRepository.refreshForProgressWrite()
     val write = aniListProgressWrite(entry(), progress) ?: return true
     return if (write.status == null) AniListMutations.setProgress(mediaId, write.progress)
         else AniListMutations.setStatusAndProgress(mediaId, write.status, write.progress)

@@ -5,7 +5,9 @@ import com.nuvio.app.core.anilist.AniListMediaListEntry
 import com.nuvio.app.core.anilist.AniListTitle
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class AniListListCacheTest {
 
@@ -60,14 +62,33 @@ class AniListListCacheTest {
     }
 
     @Test
-    fun `empty lists are not treated as a usable cache`() {
+    fun `an empty list restored from disk can satisfy a startup refresh`() {
         val payload = AniListListCache.encodePayload(
             snapshot = AniListListsSnapshot(),
             accountId = ACCOUNT_ID,
             nowEpochMs = NOW,
         )
 
-        assertNull(AniListListCache.decodePayload(payload = payload, accountId = ACCOUNT_ID, nowEpochMs = NOW))
+        val snapshot = requireNotNull(
+            AniListListCache.decodePayload(payload = payload, accountId = ACCOUNT_ID, nowEpochMs = NOW),
+        )
+        assertTrue(snapshot.isEmpty)
+        assertFalse(shouldRefreshAniListLists(false, snapshot.loadedAtEpochMs, null, NOW + 60_000))
+    }
+
+    @Test
+    fun `automatic callers skip fresh snapshots and briefly back off after failures`() {
+        assertFalse(shouldRefreshAniListLists(false, NOW - 4 * 60_000, null, NOW))
+        assertTrue(shouldRefreshAniListLists(false, NOW - 5 * 60_000, null, NOW))
+        assertFalse(shouldRefreshAniListLists(false, null, NOW - 30_000, NOW))
+        assertTrue(shouldRefreshAniListLists(false, null, NOW - 60_000, NOW))
+        assertTrue(shouldRefreshAniListLists(true, NOW, NOW, NOW))
+    }
+
+    @Test
+    fun `an unscoped cache cannot satisfy a signed in account`() {
+        val payload = AniListListCache.encodePayload(AniListListsSnapshot(), accountId = null, nowEpochMs = NOW)
+        assertNull(AniListListCache.decodePayload(payload, ACCOUNT_ID, NOW))
     }
 
     @Test

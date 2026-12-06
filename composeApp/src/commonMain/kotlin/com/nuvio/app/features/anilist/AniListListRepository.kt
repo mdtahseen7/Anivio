@@ -6,7 +6,9 @@ import com.nuvio.app.core.anilist.AniListClient
 import com.nuvio.app.core.anilist.AniListMediaListCollection
 import com.nuvio.app.core.anilist.AniListMediaListEntry
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
-import kotlinx.atomicfu.atomic
+import com.nuvio.app.features.profiles.ProfileRepository
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -32,6 +34,18 @@ internal object AniListListStatus {
 /** AniList's `MediaStatus` value for a still-airing / still-publishing title. */
 internal const val ANILIST_MEDIA_STATUS_RELEASING = "RELEASING"
 
+private const val ANILIST_LIST_FRESHNESS_MS = 5 * 60_000L
+private const val ANILIST_LIST_RETRY_INTERVAL_MS = 60_000L
+
+internal fun shouldRefreshAniListLists(
+    force: Boolean,
+    loadedAtMs: Long?,
+    lastFailureAtMs: Long?,
+    nowMs: Long,
+): Boolean = force ||
+    (loadedAtMs?.let { nowMs - it in 0L until ANILIST_LIST_FRESHNESS_MS } != true &&
+        lastFailureAtMs?.let { nowMs - it in 0L until ANILIST_LIST_RETRY_INTERVAL_MS } != true)
+
 data class AniListListsSnapshot(
     val anime: List<AniListMediaListEntry> = emptyList(),
     val manga: List<AniListMediaListEntry> = emptyList(),
@@ -56,18 +70,29 @@ data class AniListListsUiState(
 object AniListListRepository {
     private val log = Logger.withTag("AniListLists")
     private val refreshMutex = Mutex()
-    private val cacheHydrated = atomic(false)
+    private val stateLock = SynchronizedObject()
+    private var activeConnection: ListConnection? = null
+    private var cacheHydrated = false
+    private var lastFailureAtMs: Long? = null
 
     private val _uiState = MutableStateFlow(AniListListsUiState())
     val uiState: StateFlow<AniListListsUiState> = _uiState.asStateFlow()
 
     fun snapshot(): AniListListsSnapshot = _uiState.value.snapshot
 
-    fun clearLocalState() {
-        // The stored payload is deliberately left alone: this also runs on every cold start, before
-        // the AniList credentials have been read back off disk. `AniListListCache.clear()` on an
-        // explicit disconnect is what drops it.
-        cacheHydrated.value = false
+    fun clearLocalState() = synchronized(stateLock) {
+        resetSnapshot()
+    }
+
+    internal fun onProfileChanged() = synchronized(stateLock) {
+        // The library and progress repositories notify us independently during the same switch.
+        if (activeConnection?.let(::isCurrent) != true) resetSnapshot()
+    }
+
+    private fun resetSnapshot() {
+        activeConnection = null
+        cacheHydrated = false
+        lastFailureAtMs = null
         _uiState.value = AniListListsUiState()
     }
 
@@ -78,51 +103,55 @@ object AniListListRepository {
      * connected.
      */
     suspend fun ensureLoaded() {
-        if (!cacheHydrated.compareAndSet(expect = false, update = true)) return
-        if (AniListAuthRepository.accessTokenOrNull() == null) return
-
-        val accountId = AniListAuthRepository.snapshot().accountId
-        val cached = withContext(Dispatchers.Default) { AniListListCache.load(accountId) } ?: return
-
+        val connection = currentConnection() ?: return
         refreshMutex.withLock {
-            if (_uiState.value.snapshot.isEmpty) {
-                _uiState.value = _uiState.value.copy(snapshot = cached)
-            }
+            hydrate(connection)
         }
     }
 
     /**
-     * Fetches both lists. Returns without touching state when no account is connected, so callers
-     * can invoke this freely.
+     * Shares one cache and refresh lock across library, progress and watched-history reads.
+     * Manual refreshes and post-write reads bypass freshness.
      */
-    suspend fun refresh(forceRefresh: Boolean = false) {
-        val token = AniListAuthRepository.accessTokenOrNull() ?: return
-        // Cached rows first, so a slow, rate-limited or failing refresh leaves something on screen.
-        ensureLoaded()
-        val userId = AniListAuthRepository.snapshot().accountId ?: run {
-            // The viewer lookup is what fills accountId in; without it there is nothing to query.
-            AniListAuthRepository.refreshViewer()
-            AniListAuthRepository.snapshot().accountId ?: return
-        }
+    suspend fun refresh(forceRefresh: Boolean = false) = refresh(forceRefresh, useSnapshotFreshness = !forceRefresh)
 
+    // A write needs to see a newly added list entry or status. Use the client's short response cache here.
+    internal suspend fun refreshForProgressWrite() = refresh(forceRefresh = false, useSnapshotFreshness = false)
+
+    private suspend fun refresh(forceRefresh: Boolean, useSnapshotFreshness: Boolean) {
+        val connection = currentConnection() ?: return
         refreshMutex.withLock {
-            val previous = _uiState.value.snapshot
-            _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
+            hydrate(connection)
+            synchronized(stateLock) {
+                if (!isCurrent(connection)) return
+                val now = EpisodeReleaseDatePlatform.nowEpochMs()
+                if (!shouldRefreshAniListLists(!useSnapshotFreshness, snapshot().loadedAtEpochMs, lastFailureAtMs, now)) {
+                    return
+                }
+                _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
+            }
             try {
+                val userId = AniListAuthRepository.snapshot().accountId ?: run {
+                    AniListAuthRepository.refreshViewer()
+                    if (!isCurrentConnection(connection)) return
+                    hydrate(connection)
+                    AniListAuthRepository.snapshot().accountId ?: run {
+                        updateFor(connection) {
+                            lastFailureAtMs = EpisodeReleaseDatePlatform.nowEpochMs()
+                            it
+                        }
+                        return
+                    }
+                }
                 val snapshot = withContext(Dispatchers.Default) {
                     coroutineScope {
-                        val animeDeferred = async { entries(userId, "ANIME", token, forceRefresh) }
-                        val mangaDeferred = async { entries(userId, "MANGA", token, forceRefresh) }
+                        val animeDeferred = async { entries(userId, "ANIME", connection.token, forceRefresh) }
+                        val mangaDeferred = async { entries(userId, "MANGA", connection.token, forceRefresh) }
                         // Continue Watching and every anime library row read the anime list only, so
                         // publish it the moment it lands instead of holding it behind the manga
                         // request. The previous manga entries stay until the new ones arrive.
                         val anime = animeDeferred.await()
-                        _uiState.value = _uiState.value.copy(
-                            snapshot = previous.copy(
-                                anime = anime,
-                                loadedAtEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
-                            ),
-                        )
+                        updateFor(connection) { it.copy(snapshot = it.snapshot.copy(anime = anime)) }
                         AniListListsSnapshot(
                             anime = anime,
                             manga = mangaDeferred.await(),
@@ -130,19 +159,60 @@ object AniListListRepository {
                         )
                     }
                 }
-                _uiState.value = AniListListsUiState(snapshot = snapshot, isLoading = false)
-                withContext(Dispatchers.Default) { AniListListCache.save(snapshot, userId) }
+                updateFor(connection) {
+                    lastFailureAtMs = null
+                    AniListListsUiState(snapshot = snapshot, isLoading = false)
+                }
+                withContext(Dispatchers.Default) {
+                    if (isCurrentConnection(connection)) AniListListCache.save(snapshot, userId, connection.profileId)
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
                 log.w(error) { "AniList list refresh failed" }
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    errorMessage = error.message,
-                )
+                updateFor(connection) {
+                    lastFailureAtMs = EpisodeReleaseDatePlatform.nowEpochMs()
+                    it.copy(errorMessage = error.message)
+                }
+            } finally {
+                updateFor(connection) { if (it.isLoading) it.copy(isLoading = false) else it }
             }
         }
     }
+
+    private suspend fun hydrate(connection: ListConnection) {
+        if (synchronized(stateLock) { cacheHydrated || !isCurrent(connection) }) return
+        val accountId = AniListAuthRepository.snapshot().accountId ?: return
+        val cached = withContext(Dispatchers.Default) { AniListListCache.load(accountId, connection.profileId) }
+        updateFor(connection) { state ->
+            cacheHydrated = true
+            if (state.snapshot.loadedAtEpochMs == null && cached != null) state.copy(snapshot = cached) else state
+        }
+    }
+
+    private fun currentConnection(): ListConnection? = synchronized(stateLock) {
+        val profileId = ProfileRepository.activeProfileId
+        val token = AniListAuthRepository.accessTokenOrNull() ?: return@synchronized null
+        if (profileId != ProfileRepository.activeProfileId) return@synchronized null
+        activeConnection?.takeIf { it.profileId == profileId && it.token == token }?.let { return@synchronized it }
+        resetSnapshot()
+        ListConnection(profileId, token).also { activeConnection = it }
+    }
+
+    private fun isCurrent(connection: ListConnection): Boolean =
+        connection === activeConnection && connection.profileId == ProfileRepository.activeProfileId &&
+            connection.token == AniListAuthRepository.accessTokenOrNull()
+
+    private fun isCurrentConnection(connection: ListConnection): Boolean =
+        synchronized(stateLock) { isCurrent(connection) }
+
+    private inline fun updateFor(connection: ListConnection, transform: (AniListListsUiState) -> AniListListsUiState) {
+        synchronized(stateLock) {
+            if (isCurrent(connection)) _uiState.value = transform(_uiState.value)
+        }
+    }
+
+    private class ListConnection(val profileId: Int, val token: String)
 
     private suspend fun entries(
         userId: Int,

@@ -564,6 +564,7 @@ internal fun MainAppContent(
                     val result = WatchProgressSourceCoordinator.refreshActiveSource(
                         profileId = profileId,
                         force = true,
+                        automatic = true,
                     )
                     if (result.succeeded) {
                         watchSourceReconnectPending = false

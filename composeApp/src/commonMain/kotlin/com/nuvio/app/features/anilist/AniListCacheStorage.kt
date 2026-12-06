@@ -1,5 +1,7 @@
 package com.nuvio.app.features.anilist
 
+import com.nuvio.app.features.profiles.ProfileRepository
+
 /**
  * Disk slots for everything AniList-derived that is worth keeping between launches: the user's lists
  * ([AniListListCache]), the Continue Watching episode stills ([AniListEpisodeThumbnailCache]) and the
@@ -11,9 +13,9 @@ package com.nuvio.app.features.anilist
 internal expect object AniListCacheStorage {
     fun loadCooldown(): Long
     fun saveCooldown(untilEpochMs: Long)
-    fun loadPayload(key: String): String?
-    fun savePayload(key: String, payload: String)
-    fun removePayload(key: String)
+    fun loadPayload(key: String, profileId: Int = ProfileRepository.activeProfileId): String?
+    fun savePayload(key: String, payload: String, profileId: Int = ProfileRepository.activeProfileId)
+    fun removePayload(key: String, profileId: Int = ProfileRepository.activeProfileId)
 }
 
 internal const val ANILIST_LIST_CACHE_KEY = "anilist_list_cache_payload"

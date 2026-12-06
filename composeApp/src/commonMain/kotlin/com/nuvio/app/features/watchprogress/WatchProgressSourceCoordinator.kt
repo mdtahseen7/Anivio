@@ -255,6 +255,7 @@ object WatchProgressSourceCoordinator {
                             context = context,
                             refreshIfUnchanged = false,
                             forceSnapshot = true,
+                            automatic = true,
                         )
                     }
             }
@@ -293,6 +294,7 @@ object WatchProgressSourceCoordinator {
     suspend fun refreshActiveSource(
         profileId: Int,
         force: Boolean = true,
+        automatic: Boolean = false,
     ): WatchProgressSourceTransitionResult {
         val operationGeneration = synchronized(startLock) { lifecycleGeneration }
         ensureSourceStateLoadedForGeneration(operationGeneration)
@@ -302,6 +304,7 @@ object WatchProgressSourceCoordinator {
                 context = context,
                 refreshIfUnchanged = true,
                 forceSnapshot = force,
+                automatic = automatic,
                 expectedCoordinatorGeneration = operationGeneration,
             )
         } finally {
@@ -370,6 +373,7 @@ object WatchProgressSourceCoordinator {
                                 context = currentContext(profileId),
                                 refreshIfUnchanged = false,
                                 forceSnapshot = true,
+                                automatic = true,
                             )
                         } catch (error: CancellationException) {
                             throw error
@@ -387,6 +391,7 @@ object WatchProgressSourceCoordinator {
         context: WatchProgressSourceContext,
         refreshIfUnchanged: Boolean,
         forceSnapshot: Boolean,
+        automatic: Boolean = false,
         expectedCoordinatorGeneration: Long? = null,
     ): WatchProgressSourceTransitionResult {
         currentCoroutineContext().ensureActive()
@@ -433,7 +438,9 @@ object WatchProgressSourceCoordinator {
                 runner.transition(
                     context = resolvedContext,
                     refreshIfUnchanged = refreshIfUnchanged,
-                    forceSnapshot = forceSnapshot,
+                    // Startup still forces the native sync snapshot. AniList lists have a shared freshness window.
+                    forceSnapshot = forceSnapshot &&
+                        !(automatic && resolvedContext.effectiveSource.providerId == TrackingProviderId.ANILIST),
                     transitionGeneration = transitionToken.runnerGeneration,
                 )
             } catch (error: Throwable) {

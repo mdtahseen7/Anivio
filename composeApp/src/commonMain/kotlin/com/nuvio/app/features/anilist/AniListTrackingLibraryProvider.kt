@@ -1,7 +1,6 @@
 package com.nuvio.app.features.anilist
 
 import com.nuvio.app.core.anilist.AniListMediaListEntry
-import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.library.LibraryItem
 import com.nuvio.app.features.library.LibrarySection
 import com.nuvio.app.features.tracking.TrackingLibraryProvider
@@ -33,9 +32,6 @@ import org.jetbrains.compose.resources.getString
 private const val ANILIST_STATUS_SELECTION_GROUP = "anilist:status"
 
 private const val ANILIST_STATUS_TAB_PREFIX = "anilist:status:"
-
-/** How long a lists snapshot is trusted before an automatic refresh will go to the network again. */
-private const val ANILIST_LIBRARY_FRESHNESS_MS = 5 * 60 * 1000L
 
 internal data class AniListStatusTab(
     val wireStatus: String,
@@ -89,33 +85,16 @@ object AniListTrackingLibraryProvider : TrackingLibraryProvider {
         .distinctUntilChanged()
         .map { }
 
-    // A fresh connection has no cached lists worth keeping, so always go to the network.
-    override val connectionRefreshIntent: TrackingRefreshIntent = TrackingRefreshIntent.INVALIDATED
+    override val connectionRefreshIntent: TrackingRefreshIntent = TrackingRefreshIntent.AUTOMATIC
 
     override fun ensureLoaded() = Unit
 
-    override fun onProfileChanged() = AniListListRepository.clearLocalState()
+    override fun onProfileChanged() = AniListListRepository.onProfileChanged()
 
     override fun clearLocalState() = AniListListRepository.clearLocalState()
 
     override suspend fun refresh(intent: TrackingRefreshIntent) {
-        when (intent) {
-            // LibraryRepository.ensureLoaded() runs on nearly every library read and kicks off an
-            // AUTOMATIC refresh each time, so this has to be freshness-gated. Ungated it becomes a
-            // request storm that also starves user-initiated writes of the repository refresh lock.
-            TrackingRefreshIntent.AUTOMATIC -> if (!isSnapshotFresh()) {
-                AniListListRepository.refresh(forceRefresh = false)
-            }
-
-            TrackingRefreshIntent.USER_INITIATED,
-            TrackingRefreshIntent.INVALIDATED,
-            -> AniListListRepository.refresh(forceRefresh = true)
-        }
-    }
-
-    private fun isSnapshotFresh(): Boolean {
-        val loadedAt = AniListListRepository.snapshot().loadedAtEpochMs ?: return false
-        return EpisodeReleaseDatePlatform.nowEpochMs() - loadedAt < ANILIST_LIBRARY_FRESHNESS_MS
+        AniListListRepository.refresh(forceRefresh = intent != TrackingRefreshIntent.AUTOMATIC)
     }
 
     /**

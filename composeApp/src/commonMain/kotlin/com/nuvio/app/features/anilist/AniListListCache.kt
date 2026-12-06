@@ -45,8 +45,9 @@ internal object AniListListCache {
      * Blocking disk read -- call from a background coroutine. Returns null when there is nothing
      * usable, including when [accountId] does not match the account the payload was written for.
      */
-    fun load(accountId: Int?): AniListListsSnapshot? {
-        val payload = AniListCacheStorage.loadPayload(ANILIST_LIST_CACHE_KEY)?.takeIf { it.isNotBlank() } ?: return null
+    fun load(accountId: Int, profileId: Int): AniListListsSnapshot? {
+        val payload = AniListCacheStorage.loadPayload(ANILIST_LIST_CACHE_KEY, profileId)
+            ?.takeIf { it.isNotBlank() } ?: return null
         return decodePayload(
             payload = payload,
             accountId = accountId,
@@ -55,33 +56,32 @@ internal object AniListListCache {
     }
 
     /** Blocking disk write -- call from a background coroutine. */
-    fun save(snapshot: AniListListsSnapshot, accountId: Int?) {
+    fun save(snapshot: AniListListsSnapshot, accountId: Int, profileId: Int) {
         val payload = encodePayload(
             snapshot = snapshot,
             accountId = accountId,
             nowEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
         )
 
-        runCatching { AniListCacheStorage.savePayload(ANILIST_LIST_CACHE_KEY, payload) }
+        runCatching { AniListCacheStorage.savePayload(ANILIST_LIST_CACHE_KEY, payload, profileId) }
             .onFailure { error -> log.w(error) { "Failed to persist AniList list cache" } }
     }
 
     /** Called when the AniList account is disconnected, so the next connection starts clean. */
-    fun clear() {
-        runCatching { AniListCacheStorage.removePayload(ANILIST_LIST_CACHE_KEY) }
+    fun clear(profileId: Int) {
+        runCatching { AniListCacheStorage.removePayload(ANILIST_LIST_CACHE_KEY, profileId) }
     }
 
     /** Split from [load] so the version, account and age guards are testable without storage. */
-    internal fun decodePayload(payload: String, accountId: Int?, nowEpochMs: Long): AniListListsSnapshot? {
+    internal fun decodePayload(payload: String, accountId: Int, nowEpochMs: Long): AniListListsSnapshot? {
         val stored = runCatching { json.decodeFromString<StoredAniListLists>(payload) }
             .onFailure { error -> log.w(error) { "Discarding unreadable AniList list cache" } }
             .getOrNull()
             ?: return null
 
         if (stored.version != VERSION) return null
-        if (accountId != null && stored.accountId != null && stored.accountId != accountId) return null
-        if (stored.storedAtEpochMs <= 0L || nowEpochMs - stored.storedAtEpochMs > MAX_AGE_MS) return null
-        if (stored.anime.isEmpty() && stored.manga.isEmpty()) return null
+        if (stored.accountId != accountId) return null
+        if (stored.storedAtEpochMs <= 0L || nowEpochMs - stored.storedAtEpochMs !in 0L..MAX_AGE_MS) return null
 
         return AniListListsSnapshot(
             anime = stored.anime,

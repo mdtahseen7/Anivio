@@ -3,6 +3,7 @@ package com.nuvio.app.features.anilist
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.anilist.AniListClient
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingAuthProvider
 import com.nuvio.app.features.tracking.TrackingCapability
 import com.nuvio.app.features.tracking.TrackingProviderDescriptor
@@ -195,17 +196,16 @@ object AniListAuthRepository : TrackingAuthProvider {
 
     fun onDisconnectRequested() {
         ensureLoaded()
+        val profileId = ProfileRepository.activeProfileId
         accessToken = null
         AniListAuthStorage.saveAccessToken(null)
         storedState = AniListStoredAuthState()
         persistMetadata()
         publish(error = null)
+        AniListListRepository.clearLocalState()
+        AniListListCache.clear(profileId)
         AniListStatisticsRepository.clearLocalState()
-        scope.launch {
-            AniListClient.clearCache()
-            // Nobody is signed in any more, so the cached lists must not survive to the next launch.
-            AniListListCache.clear()
-        }
+        scope.launch { AniListClient.clearCache() }
     }
 
     private fun authorizationUrl(state: String): String = buildString {
@@ -256,6 +256,10 @@ object AniListAuthRepository : TrackingAuthProvider {
             return true
         }
 
+        if (accessToken != token) {
+            storedState = AniListStoredAuthState()
+            AniListListRepository.clearLocalState()
+        }
         accessToken = token
         AniListAuthStorage.saveAccessToken(token)
         storedState = storedState
@@ -273,6 +277,7 @@ object AniListAuthRepository : TrackingAuthProvider {
 
     /** Loads (or reloads) the signed-in account's identity for the settings card. */
     suspend fun refreshViewer() {
+        val profileId = ProfileRepository.activeProfileId
         val token = accessTokenOrNull() ?: return
         try {
             val data = AniListClient.query(
@@ -280,6 +285,7 @@ object AniListAuthRepository : TrackingAuthProvider {
                 forceRefresh = true,
                 accessToken = token,
             )
+            if (profileId != ProfileRepository.activeProfileId || token != accessToken) return
             val viewer = data["Viewer"] as? JsonObject
             if (viewer == null) {
                 publish(error = AniListAuthError.VIEWER_LOOKUP_FAILED)
@@ -297,6 +303,7 @@ object AniListAuthRepository : TrackingAuthProvider {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
+            if (profileId != ProfileRepository.activeProfileId || token != accessToken) return
             log.w(error) { "AniList viewer lookup failed" }
             publish(error = AniListAuthError.VIEWER_LOOKUP_FAILED)
         }

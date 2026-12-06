@@ -13,14 +13,14 @@ internal actual object AniListCacheStorage {
         NSUserDefaults.standardUserDefaults.setObject(untilEpochMs.toString(), forKey = cooldownKey)
     }
 
-    actual fun loadPayload(key: String): String? =
-        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(key))
+    actual fun loadPayload(key: String, profileId: Int): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(key, profileId))
 
-    actual fun savePayload(key: String, payload: String) {
-        NSUserDefaults.standardUserDefaults.setObject(payload, forKey = ProfileScopedKey.of(key))
+    actual fun savePayload(key: String, payload: String, profileId: Int) {
+        NSUserDefaults.standardUserDefaults.setObject(payload, forKey = ProfileScopedKey.of(key, profileId))
     }
 
-    actual fun removePayload(key: String) {
-        NSUserDefaults.standardUserDefaults.removeObjectForKey(ProfileScopedKey.of(key))
+    actual fun removePayload(key: String, profileId: Int) {
+        NSUserDefaults.standardUserDefaults.removeObjectForKey(ProfileScopedKey.of(key, profileId))
     }
 }

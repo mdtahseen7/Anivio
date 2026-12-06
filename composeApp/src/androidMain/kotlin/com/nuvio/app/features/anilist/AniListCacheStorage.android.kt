@@ -20,20 +20,20 @@ internal actual object AniListCacheStorage {
         preferences?.edit()?.putLong(cooldownKey, untilEpochMs)?.apply()
     }
 
-    actual fun loadPayload(key: String): String? =
-        preferences?.getString(ProfileScopedKey.of(key), null)
+    actual fun loadPayload(key: String, profileId: Int): String? =
+        preferences?.getString(ProfileScopedKey.of(key, profileId), null)
 
-    actual fun savePayload(key: String, payload: String) {
+    actual fun savePayload(key: String, payload: String, profileId: Int) {
         preferences
             ?.edit()
-            ?.putString(ProfileScopedKey.of(key), payload)
+            ?.putString(ProfileScopedKey.of(key, profileId), payload)
             ?.apply()
     }
 
-    actual fun removePayload(key: String) {
+    actual fun removePayload(key: String, profileId: Int) {
         preferences
             ?.edit()
-            ?.remove(ProfileScopedKey.of(key))
+            ?.remove(ProfileScopedKey.of(key, profileId))
             ?.apply()
     }
 }

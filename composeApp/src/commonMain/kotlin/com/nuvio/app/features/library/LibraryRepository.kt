@@ -152,7 +152,7 @@ object LibraryRepository {
         // AniList credentials are per profile, so the previous profile's rows must not carry over.
         // `isAuthenticated` does not change when both profiles are connected, so nothing else would
         // re-read them.
-        AniListListRepository.clearLocalState()
+        AniListListRepository.onProfileChanged()
         syncScope.launch {
             AniListListRepository.refresh()
             publish()
