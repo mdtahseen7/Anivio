@@ -3,9 +3,11 @@ package com.nuvio.app.features.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -19,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
@@ -43,6 +46,7 @@ import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import com.nuvio.app.core.ui.LocalNuvioBottomNavigationOverlayPadding
 import com.nuvio.app.core.ui.LocalNuvioNavBarScrollState
 import com.nuvio.app.core.ui.NuvioCircularGlassButton
@@ -131,7 +135,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.yield
 import com.nuvio.app.features.home.components.continueWatchingHeroViewportReserveHeight
 import com.nuvio.app.features.home.components.homeSectionHorizontalPaddingForWidth
 import com.nuvio.app.features.home.components.rememberContinueWatchingLayout
@@ -342,28 +345,24 @@ fun HomeScreen(
     var hasUserScrolledContinueWatching by remember(activeProfileId) { mutableStateOf(false) }
     var hasUserScrolledUpcoming by remember(activeProfileId) { mutableStateOf(false) }
 
-    LaunchedEffect(activeProfileId, continueWatchingListState) {
-        snapshotFlow { continueWatchingListState.isScrollInProgress }.collect { isScrolling ->
-            if (isScrolling) hasUserScrolledContinueWatching = true
-        }
-    }
-
-    LaunchedEffect(activeProfileId, upcomingListState) {
-        snapshotFlow { upcomingListState.isScrollInProgress }.collect { isScrolling ->
-            if (isScrolling) hasUserScrolledUpcoming = true
-        }
-    }
-
-    var nextUpItemsBySeries by remember(activeProfileId, effectiveWatchProgressSource) {
+    val showUnairedNextUp = continueWatchingPreferences.showUnairedNextUp
+    val dismissedNextUpKeys = continueWatchingPreferences.dismissedNextUpKeys
+    var nextUpItemsBySeries by remember(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration, showUnairedNextUp, dismissedNextUpKeys) {
         mutableStateOf<Map<String, Pair<Long, ContinueWatchingItem>>>(emptyMap())
     }
-    var processedNextUpContentIds by remember(activeProfileId, effectiveWatchProgressSource) {
-        mutableStateOf<Set<String>>(emptySet())
+    var resolvedNextUpSeeds by remember(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration, showUnairedNextUp, dismissedNextUpKeys) {
+        mutableStateOf<Map<String, CompletedSeriesCandidate>>(emptyMap())
     }
-
-    LaunchedEffect(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration) {
-        nextUpItemsBySeries = emptyMap()
-        processedNextUpContentIds = emptySet()
+    val processedNextUpContentIds = remember(completedSeriesCandidates, resolvedNextUpSeeds) {
+        completedSeriesCandidates.mapNotNullTo(mutableSetOf()) { candidate ->
+            candidate.content.id.takeIf { resolvedNextUpSeeds[it] == candidate }
+        }
+    }
+    var nextUpPages by remember(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration, contentMode) {
+        mutableStateOf(1)
+    }
+    var isResolvingNextUp by remember(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration) {
+        mutableStateOf(false)
     }
 
     val cachedSnapshots = remember(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration) {
@@ -465,6 +464,35 @@ fun HomeScreen(
             }
             cached.resolvedProgressKey() to cached.toContinueWatchingItem()
         }.toMap()
+    }
+    val usableCachedNextUpIds = remember(completedSeriesCandidates, cachedNextUpItems) {
+        completedSeriesCandidates.mapNotNullTo(mutableSetOf()) { candidate ->
+            val cached = cachedNextUpItems[candidate.content.id]?.second
+            candidate.content.id.takeIf {
+                cached != null && cached.nextUpSeedSeasonNumber == candidate.seasonNumber &&
+                    cached.nextUpSeedEpisodeNumber == candidate.episodeNumber && hasUsableHomeNextUpMetadata(cached)
+            }
+        }
+    }
+    val nextUpPlan = remember(completedSeriesCandidates, nextUpPages, usableCachedNextUpIds, processedNextUpContentIds) {
+        planHomeNextUpResolutionCandidates(completedSeriesCandidates, nextUpPages, usableCachedNextUpIds, processedNextUpContentIds)
+    }
+    val canResolveNextUp = contentMode == ContentMode.Anime && continueWatchingPreferences.isVisible
+    val canLoadMoreNextUp = canResolveNextUp && shouldValidateMissingNextUpSeeds && nextUpPlan.hasMore
+    val loadMoreNextUp = rememberUpdatedState<() -> Unit> {
+        if (canLoadMoreNextUp && !isResolvingNextUp) nextUpPages++
+    }
+    LaunchedEffect(activeProfileId, continueWatchingListState) {
+        continueWatchingListState.observeNextUpScroll(
+            onScroll = { hasUserScrolledContinueWatching = true },
+            onNearEnd = { loadMoreNextUp.value() },
+        )
+    }
+    LaunchedEffect(activeProfileId, upcomingListState) {
+        upcomingListState.observeNextUpScroll(
+            onScroll = { hasUserScrolledUpcoming = true },
+            onNearEnd = { loadMoreNextUp.value() },
+        )
     }
 
     val effectivNextUpItems = remember(
@@ -667,239 +695,106 @@ fun HomeScreen(
         metaProviderKey,
         metaProviderReadinessKey,
         networkStatusUiState.condition,
+        nextUpPages,
         nextUpResolutionRetryAttempt,
-        continueWatchingPreferences.showUnairedNextUp,
+        canResolveNextUp,
+        showUnairedNextUp,
         continueWatchingPreferences.upNextFromFurthestEpisode,
-        continueWatchingPreferences.dismissedNextUpKeys,
+        dismissedNextUpKeys,
         watchProgressSeedKey,
         visibleContinueWatchingEntries,
         nextUpWatchedItems,
-        watchedUiState.isLoaded,
-        watchedUiState.hasLoadedRemoteItems,
-        watchProgressUiState.hasLoadedRemoteProgress,
+        shouldValidateMissingNextUpSeeds,
         activeProfileId,
         effectiveWatchProgressSource,
         cwCacheGeneration,
     ) {
-        if (
-            !isHomeNextUpSeedSourceLoaded(
-                providerOwnsCompletedHistory = progressProviderOwnsCompletedHistory,
-                hasLoadedRemoteProgress = watchProgressUiState.hasLoadedRemoteProgress,
-                hasLoadedWatchedItems = watchedUiState.isLoaded,
-                hasLoadedRemoteWatchedItems = watchedUiState.hasLoadedRemoteItems,
-            )
-        ) {
-            return@LaunchedEffect
-        }
+        if (!canResolveNextUp || !shouldValidateMissingNextUpSeeds) return@LaunchedEffect
 
-        if (completedSeriesCandidates.isEmpty()) {
-            nextUpItemsBySeries = emptyMap()
-            processedNextUpContentIds = emptySet()
-            saveContinueWatchingSnapshots(
-                profileId = activeProfileId,
-                source = effectiveWatchProgressSource,
-                cacheGeneration = cwCacheGeneration,
-                nextUpItemsBySeries = emptyMap(),
-                visibleContinueWatchingEntries = visibleContinueWatchingEntries,
-                todayIsoDate = CurrentDateProvider.todayIsoDate(),
-                seedLastWatchedMap = emptyMap(),
-            )
-            return@LaunchedEffect
-        }
+        val candidates = nextUpPlan.candidates
+        val resolvedSeeds = resolvedNextUpSeeds.filterKeys { it in processedNextUpContentIds }.toMutableMap()
+        val resolvedItems = nextUpItemsBySeries.filterKeys(resolvedSeeds::containsKey).toMutableMap()
+        val seedLastWatchedMap = completedSeriesCandidates.associate { it.content.id to it.markedAtEpochMs }
+        isResolvingNextUp = candidates.isNotEmpty()
+        val hadFailures = try {
+            withContext(Dispatchers.Default) {
+                val todayIsoDate = CurrentDateProvider.todayIsoDate()
 
-        withContext(Dispatchers.Default) {
-            val cachedResolvedNextUpItems = completedSeriesCandidates.mapNotNull { candidate ->
-                val cached = cachedNextUpItems[candidate.content.id] ?: return@mapNotNull null
-                val item = cached.second
-                if (
-                    item.nextUpSeedSeasonNumber != candidate.seasonNumber ||
-                    item.nextUpSeedEpisodeNumber != candidate.episodeNumber
-                ) {
-                    return@mapNotNull null
+                suspend fun publishNextUp() {
+                    val items = mergeHomeNextUpItemsWithCache(
+                        resolvedItems = resolvedItems,
+                        cachedItems = cachedNextUpItems,
+                        conclusivelyProcessedContentIds = resolvedSeeds.keys,
+                    )
+                    withContext(Dispatchers.Main) {
+                        nextUpItemsBySeries = resolvedItems.toMap()
+                        resolvedNextUpSeeds = resolvedSeeds.toMap()
+                    }
+                    saveContinueWatchingSnapshots(
+                        profileId = activeProfileId,
+                        source = effectiveWatchProgressSource,
+                        cacheGeneration = cwCacheGeneration,
+                        nextUpItemsBySeries = items,
+                        visibleContinueWatchingEntries = visibleContinueWatchingEntries,
+                        todayIsoDate = todayIsoDate,
+                        seedLastWatchedMap = seedLastWatchedMap,
+                    )
                 }
-                if (!hasUsableHomeNextUpMetadata(item)) {
-                    return@mapNotNull null
-                }
-                candidate.content.id to cached
-            }.toMap()
-            val candidatesToResolve = completedSeriesCandidates.filter { candidate ->
-                candidate.content.id !in cachedResolvedNextUpItems
-            }
-            val resolutionPlan = planHomeNextUpResolutionCandidates(candidatesToResolve)
-            val resolutionCandidates = resolutionPlan.initialCandidates
-            val deferredResolutionCandidates = resolutionPlan.deferredCandidates
-            val seedLastWatchedMap = completedSeriesCandidates.associate { it.content.id to it.markedAtEpochMs }
-            if (candidatesToResolve.isEmpty()) {
-                val cachedResults = mergeHomeNextUpItemsWithCache(
-                    resolvedItems = cachedResolvedNextUpItems,
-                    cachedItems = cachedNextUpItems,
-                    conclusivelyProcessedContentIds = cachedResolvedNextUpItems.keys,
-                )
-                withContext(Dispatchers.Main) {
-                    nextUpItemsBySeries = cachedResults
-                    processedNextUpContentIds = cachedResolvedNextUpItems.keys
-                }
-                saveContinueWatchingSnapshots(
-                    profileId = activeProfileId,
-                    source = effectiveWatchProgressSource,
-                    cacheGeneration = cwCacheGeneration,
-                    nextUpItemsBySeries = cachedResults,
-                    visibleContinueWatchingEntries = visibleContinueWatchingEntries,
-                    todayIsoDate = CurrentDateProvider.todayIsoDate(),
-                    seedLastWatchedMap = seedLastWatchedMap,
-                )
-                return@withContext
-            }
 
-            val todayIsoDate = CurrentDateProvider.todayIsoDate()
-            val semaphore = Semaphore(NEXT_UP_RESOLUTION_CONCURRENCY)
-            val freshResults = mutableMapOf<String, Pair<Long, ContinueWatchingItem>>()
-            val processedFreshContentIds = mutableSetOf<String>()
-
-            suspend fun resolveCandidatesStreaming(
-                candidates: List<CompletedSeriesCandidate>,
-            ) {
-                if (candidates.isEmpty()) return
-
+                var failed = false
                 val results = Channel<HomeNextUpCandidateResolution>(Channel.UNLIMITED)
-                candidates.forEach { completedEntry ->
+                val semaphore = Semaphore(NEXT_UP_RESOLUTION_CONCURRENCY)
+                candidates.forEach { candidate ->
                     launch {
                         val attempt = try {
                             semaphore.withPermit {
                                 resolveHomeNextUpCandidate(
-                                    completedEntry = completedEntry,
+                                    completedEntry = candidate,
                                     watchProgressEntries = watchProgressUiState.entries,
                                     watchedItems = nextUpWatchedItems,
-                                    cachedFallbackItem = cachedNextUpItems[completedEntry.content.id]?.second,
+                                    cachedFallbackItem = cachedNextUpItems[candidate.content.id]?.second,
                                     todayIsoDate = todayIsoDate,
                                     preferFurthestEpisode = continueWatchingPreferences.upNextFromFurthestEpisode,
-                                    showUnairedNextUp = continueWatchingPreferences.showUnairedNextUp,
-                                    dismissedNextUpKeys = continueWatchingPreferences.dismissedNextUpKeys,
+                                    showUnairedNextUp = showUnairedNextUp,
+                                    dismissedNextUpKeys = dismissedNextUpKeys,
                                     providerOwnsCompletedHistory = progressProviderOwnsCompletedHistory,
                                 )
                             }
-                        } catch (error: Throwable) {
-                            if (error is CancellationException) throw error
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (_: Exception) {
                             HomeNextUpResolutionAttempt.transientFailure()
                         }
-                        results.send(
-                            HomeNextUpCandidateResolution(
-                                candidate = completedEntry,
-                                attempt = attempt,
-                            ),
-                        )
+                        results.send(HomeNextUpCandidateResolution(candidate, attempt))
                     }
                 }
 
                 repeat(candidates.size) {
-                    val resolution = results.receive()
-                    if (resolution.attempt.isConclusive) {
-                        processedFreshContentIds += resolution.candidate.content.id
+                    val (candidate, attempt) = results.receive()
+                    if (attempt.isConclusive) {
+                        val id = candidate.content.id
+                        resolvedSeeds[id] = candidate
+                        attempt.resolved?.let { (contentId, item) -> resolvedItems[contentId] = item }
+                        publishNextUp()
+                    } else {
+                        failed = true
                     }
-
-                    var changed = false
-                    resolution.attempt.resolved?.let { (contentId, item) ->
-                        if (cachedResolvedNextUpItems.size + freshResults.size < HomeContinueWatchingMaxRecentProgressItems) {
-                            val previous = freshResults.put(contentId, item)
-                            changed = previous != item
-                        }
-                    }
-
-                    if (changed || resolution.attempt.isConclusive) {
-                        val resolvedResults = cachedResolvedNextUpItems + freshResults
-                        val conclusiveContentIds = cachedResolvedNextUpItems.keys + processedFreshContentIds
-                        val progressiveResults = mergeHomeNextUpItemsWithCache(
-                            resolvedItems = resolvedResults,
-                            cachedItems = cachedNextUpItems,
-                            conclusivelyProcessedContentIds = conclusiveContentIds,
-                        )
-                        withContext(Dispatchers.Main) {
-                            nextUpItemsBySeries = progressiveResults
-                            processedNextUpContentIds = conclusiveContentIds
-                        }
-                        saveContinueWatchingSnapshots(
-                            profileId = activeProfileId,
-                            source = effectiveWatchProgressSource,
-                            cacheGeneration = cwCacheGeneration,
-                            nextUpItemsBySeries = progressiveResults,
-                            visibleContinueWatchingEntries = visibleContinueWatchingEntries,
-                            todayIsoDate = todayIsoDate,
-                            seedLastWatchedMap = seedLastWatchedMap,
-                        )
-                    }
-                    yield()
                 }
                 results.close()
+                if (candidates.isEmpty()) publishNextUp()
+                failed
             }
+        } finally {
+            isResolvingNextUp = false
+        }
 
-            resolveCandidatesStreaming(candidates = resolutionCandidates)
-
-            val resolvedResults = cachedResolvedNextUpItems + freshResults
-            val conclusiveContentIds = cachedResolvedNextUpItems.keys + processedFreshContentIds
-            val results = mergeHomeNextUpItemsWithCache(
-                resolvedItems = resolvedResults,
-                cachedItems = cachedNextUpItems,
-                conclusivelyProcessedContentIds = conclusiveContentIds,
-            )
-            withContext(Dispatchers.Main) {
-                nextUpItemsBySeries = results
-                processedNextUpContentIds = conclusiveContentIds
-            }
-
-            saveContinueWatchingSnapshots(
-                profileId = activeProfileId,
-                source = effectiveWatchProgressSource,
-                cacheGeneration = cwCacheGeneration,
-                nextUpItemsBySeries = results,
-                visibleContinueWatchingEntries = visibleContinueWatchingEntries,
-                todayIsoDate = todayIsoDate,
-                seedLastWatchedMap = seedLastWatchedMap,
-            )
-
-            if (deferredResolutionCandidates.isNotEmpty()) {
-                resolveCandidatesStreaming(
-                    candidates = deferredResolutionCandidates,
-                )
-
-                val deferredResolvedResults = cachedResolvedNextUpItems + freshResults
-                val deferredConclusiveContentIds = cachedResolvedNextUpItems.keys + processedFreshContentIds
-                val deferredResults = mergeHomeNextUpItemsWithCache(
-                    resolvedItems = deferredResolvedResults,
-                    cachedItems = cachedNextUpItems,
-                    conclusivelyProcessedContentIds = deferredConclusiveContentIds,
-                )
-                withContext(Dispatchers.Main) {
-                    nextUpItemsBySeries = deferredResults
-                    processedNextUpContentIds = deferredConclusiveContentIds
-                }
-                saveContinueWatchingSnapshots(
-                    profileId = activeProfileId,
-                    source = effectiveWatchProgressSource,
-                    cacheGeneration = cwCacheGeneration,
-                    nextUpItemsBySeries = deferredResults,
-                    visibleContinueWatchingEntries = visibleContinueWatchingEntries,
-                    todayIsoDate = todayIsoDate,
-                    seedLastWatchedMap = seedLastWatchedMap,
-                )
-            }
-
-            val transientContentIds = candidatesToResolve
-                .asSequence()
-                .map { candidate -> candidate.content.id }
-                .filterNot { contentId -> contentId in processedFreshContentIds }
-                .toList()
-            if (
-                transientContentIds.isNotEmpty() &&
-                nextUpResolutionRetryAttempt < MAX_NEXT_UP_RESOLUTION_RETRIES &&
-                networkStatusUiState.condition == NetworkCondition.Online
-            ) {
-                val retryDelayMs = NEXT_UP_RESOLUTION_RETRY_BASE_DELAY_MS *
-                    (1L shl nextUpResolutionRetryAttempt)
-                delay(retryDelayMs)
-                withContext(Dispatchers.Main) {
-                    nextUpResolutionRetryAttempt += 1
-                }
-            }
+        if (
+            hadFailures &&
+            nextUpResolutionRetryAttempt < MAX_NEXT_UP_RESOLUTION_RETRIES &&
+            networkStatusUiState.condition == NetworkCondition.Online
+        ) {
+            delay(NEXT_UP_RESOLUTION_RETRY_BASE_DELAY_MS * (1L shl nextUpResolutionRetryAttempt))
+            nextUpResolutionRetryAttempt++
         }
     }
 
@@ -1077,6 +972,8 @@ fun HomeScreen(
                         onItemClick = onContinueWatchingClick,
                         onItemLongPress = onContinueWatchingLongPress,
                         disintegrationRequest = continueWatchingDisintegrationRequest,
+                        onLoadMoreNextUp = loadMoreNextUp.value.takeIf { canLoadMoreNextUp },
+                        isResolvingNextUp = isResolvingNextUp,
                     )
                     items(3) {
                         HomeSkeletonRow(
@@ -1086,7 +983,7 @@ fun HomeScreen(
                 }
 
                 homeUiState.sections.isEmpty() && homeUiState.heroItems.isEmpty() &&
-                    (!continueWatchingPreferences.isVisible || !hasContinueWatchingRows) &&
+                    (!continueWatchingPreferences.isVisible || !(hasContinueWatchingRows || canLoadMoreNextUp)) &&
                     !hasRenderableCollectionRows && !hasRenderableDiscoverySections -> {
                     item {
                         if (networkStatusUiState.isOfflineLike) {
@@ -1135,6 +1032,8 @@ fun HomeScreen(
                         onItemClick = onContinueWatchingClick,
                         onItemLongPress = onContinueWatchingLongPress,
                         disintegrationRequest = continueWatchingDisintegrationRequest,
+                        onLoadMoreNextUp = loadMoreNextUp.value.takeIf { canLoadMoreNextUp },
+                        isResolvingNextUp = isResolvingNextUp,
                     )
 
                     keyedEnabledHomeItems.forEach { keyedSettingsItem ->
@@ -1302,6 +1201,8 @@ private fun LazyListScope.homeContinueWatchingSections(
     onItemClick: ((ContinueWatchingItem) -> Unit)?,
     onItemLongPress: ((ContinueWatchingItem) -> Unit)?,
     disintegrationRequest: DisintegrationRequest<String>?,
+    onLoadMoreNextUp: (() -> Unit)?,
+    isResolvingNextUp: Boolean,
 ) {
     if (!preferences.isVisible) return
 
@@ -1343,14 +1244,36 @@ private fun LazyListScope.homeContinueWatchingSections(
             )
         }
     }
+
+    if (onLoadMoreNextUp != null) {
+        item(key = "home_next_up_load_more") {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = sectionPadding),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+            ) {
+                if (continueWatchingItems.isEmpty() && upcomingItems.isEmpty()) {
+                    Text(
+                        text = stringResource(Res.string.compose_settings_page_continue_watching),
+                        modifier = Modifier.weight(1f),
+                        color = MaterialTheme.nuvio.colors.textPrimary,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                }
+                TextButton(onClick = onLoadMoreNextUp, enabled = !isResolvingNextUp) {
+                    Text(stringResource(Res.string.home_next_up_load_more))
+                }
+            }
+        }
+    }
 }
 
 private const val HOME_CATALOG_PREVIEW_LIMIT = 18
 private const val HOME_CONTINUE_WATCHING_SECTION_KEY = "home_continue_watching"
 private const val HOME_UPCOMING_SECTION_KEY = "home_upcoming"
 internal const val HomeContinueWatchingMaxRecentProgressItems = 300
-internal const val HomeNextUpInitialResolutionLimit = 32
-private const val NEXT_UP_RESOLUTION_CONCURRENCY = 4
+internal const val HomeNextUpResolutionPageSize = 6
+private const val NEXT_UP_RESOLUTION_CONCURRENCY = 2
 private const val MAX_NEXT_UP_RESOLUTION_RETRIES = 3
 private const val NEXT_UP_RESOLUTION_RETRY_BASE_DELAY_MS = 1_500L
 
@@ -1358,17 +1281,48 @@ private fun String.isHomeSeriesLikeType(): Boolean =
     trim().lowercase() in setOf("series", "show", "tv", "tvshow")
 
 internal data class HomeNextUpResolutionPlan(
-    val initialCandidates: List<CompletedSeriesCandidate>,
-    val deferredCandidates: List<CompletedSeriesCandidate>,
+    val candidates: List<CompletedSeriesCandidate>,
+    val hasMore: Boolean,
 )
 
 internal fun planHomeNextUpResolutionCandidates(
     candidates: List<CompletedSeriesCandidate>,
-): HomeNextUpResolutionPlan =
-    HomeNextUpResolutionPlan(
-        initialCandidates = candidates.take(HomeNextUpInitialResolutionLimit),
-        deferredCandidates = candidates.drop(HomeNextUpInitialResolutionLimit),
+    requestedPages: Int,
+    cachedContentIds: Set<String>,
+    resolvedContentIds: Set<String>,
+): HomeNextUpResolutionPlan {
+    // A cached card already fills its space in the first page. Only search past it on demand.
+    val initial = candidates.take(HomeNextUpResolutionPageSize).filterNot { it.content.id in cachedContentIds }
+    val remaining = candidates.drop(HomeNextUpResolutionPageSize).filterNot { it.content.id in cachedContentIds }
+    val requestedMore = (requestedPages - 1) * HomeNextUpResolutionPageSize
+    return HomeNextUpResolutionPlan(
+        candidates = (initial + remaining.take(requestedMore)).filterNot { it.content.id in resolvedContentIds },
+        hasMore = remaining.drop(requestedMore).any { it.content.id !in resolvedContentIds },
     )
+}
+
+private suspend fun LazyListState.observeNextUpScroll(
+    onScroll: () -> Unit,
+    onNearEnd: () -> Unit,
+) {
+    var requestedDuringScroll = false
+    snapshotFlow {
+        if (!isScrollInProgress) null else {
+            val lastVisibleIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index
+            canScrollBackward && lastVisibleIndex != null && lastVisibleIndex >= layoutInfo.totalItemsCount - 2
+        }
+    }.collect { nearEnd ->
+        if (nearEnd == null) {
+            requestedDuringScroll = false
+        } else {
+            onScroll()
+            if (nearEnd && !requestedDuringScroll) {
+                requestedDuringScroll = true
+                onNearEnd()
+            }
+        }
+    }
+}
 
 internal fun filterEntriesForContinueWatchingWindow(
     entries: List<WatchProgressEntry>,

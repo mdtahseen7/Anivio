@@ -29,21 +29,46 @@ import kotlin.test.assertTrue
 class HomeScreenTest {
 
     @Test
-    fun `home trakt continue watching candidate limits match TV`() {
+    fun `home continue watching keeps its display limit`() {
         assertEquals(300, HomeContinueWatchingMaxRecentProgressItems)
-        assertEquals(32, HomeNextUpInitialResolutionLimit)
     }
 
     @Test
-    fun `home next up resolution keeps candidates beyond initial limit for background resolution`() {
+    fun `home resolves only the first page of uncached next up candidates on launch`() {
         val candidates = (1..35).map { index -> completedSeriesCandidate(index) }
 
-        val plan = planHomeNextUpResolutionCandidates(candidates)
+        val plan = planHomeNextUpResolutionCandidates(candidates, 1, emptySet(), emptySet())
 
-        assertEquals(HomeNextUpInitialResolutionLimit, plan.initialCandidates.size)
-        assertEquals(3, plan.deferredCandidates.size)
-        assertEquals("show-1", plan.initialCandidates.first().content.id)
-        assertEquals("show-33", plan.deferredCandidates.first().content.id)
+        assertEquals((1..6).map { "show-$it" }, plan.candidates.map { it.content.id })
+        assertTrue(plan.hasMore)
+    }
+
+    @Test
+    fun `cached first page does not trigger requests for offscreen next up cards`() {
+        val candidates = (1..15).map { index -> completedSeriesCandidate(index) }
+        val cached = (1..8).map { "show-$it" }.toSet()
+
+        val initial = planHomeNextUpResolutionCandidates(candidates, 1, cached, emptySet())
+        assertTrue(initial.candidates.isEmpty())
+        assertTrue(initial.hasMore)
+
+        val next = planHomeNextUpResolutionCandidates(candidates, 2, cached, emptySet())
+        assertEquals((9..14).map { "show-$it" }, next.candidates.map { it.content.id })
+        assertTrue(next.hasMore)
+    }
+
+    @Test
+    fun `requesting more next up cards does not resolve previous results again`() {
+        val candidates = (1..10).map { index -> completedSeriesCandidate(index) }
+        val resolved = (1..6).map { "show-$it" }.toSet() - "show-3"
+
+        val retry = planHomeNextUpResolutionCandidates(candidates, 1, emptySet(), resolved)
+        assertEquals(listOf("show-3"), retry.candidates.map { it.content.id })
+        assertTrue(retry.hasMore)
+
+        val next = planHomeNextUpResolutionCandidates(candidates, 2, emptySet(), resolved)
+        assertEquals(listOf("show-3", "show-7", "show-8", "show-9", "show-10"), next.candidates.map { it.content.id })
+        assertFalse(next.hasMore)
     }
 
     @Test

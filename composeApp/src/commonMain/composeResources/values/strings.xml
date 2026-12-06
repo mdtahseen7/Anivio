@@ -739,6 +739,7 @@
     <string name="hero_short_download">Download</string>
     <string name="hero_download_episodes">Download episodes</string>
     <string name="home_view_all">View All</string>
+    <string name="home_next_up_load_more">Load more</string>
     <string name="play_manually">Play manually</string>
     <string name="poster_logo_content_description">%1$s logo</string>
     <string name="settings_account">Account</string>
