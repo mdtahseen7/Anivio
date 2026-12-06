@@ -32,6 +32,7 @@ fun DetailPosterRailSection(
     sourceLabel: String? = null,
     onPosterClick: ((MetaPreview) -> Unit)? = null,
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
+    posterDetailLine: (@Composable (MetaPreview) -> String?)? = null,
 ) {
     if (items.isEmpty()) return
 
@@ -55,6 +56,7 @@ fun DetailPosterRailSection(
                 ),
                 onClick = onPosterClick?.let { { it(item) } },
                 onLongClick = onPosterLongClick?.let { { it(item) } },
+                detailLineOverride = posterDetailLine?.invoke(item),
             )
         }
 

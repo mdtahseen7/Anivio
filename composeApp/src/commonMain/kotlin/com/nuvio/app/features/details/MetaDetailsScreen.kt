@@ -118,7 +118,6 @@ import com.nuvio.app.features.details.components.DetailHero
 import com.nuvio.app.features.details.components.DetailMetaInfo
 import com.nuvio.app.features.details.components.DetailPosterRailSection
 import com.nuvio.app.features.details.components.FranchiseWatchOrderSection
-import com.nuvio.app.features.details.components.TitleReleaseSchedule
 import com.nuvio.app.features.details.components.DetailProductionSection
 import com.nuvio.app.features.details.components.DetailSeriesContent
 import com.nuvio.app.features.details.components.DetailTrailersSection
@@ -1806,7 +1805,7 @@ private fun extractTmdbId(value: String?): Int? {
         ?.toIntOrNull()
 }
 
-private fun MetaDetails.toMetaPreview(): MetaPreview =
+internal fun MetaDetails.toMetaPreview(): MetaPreview =
     MetaPreview(
         id = id,
         type = type,
@@ -2165,13 +2164,10 @@ private fun ConfiguredMetaSections(
                 )
             }
             MetaScreenSectionKey.OVERVIEW -> {
-                Column {
-                    DetailMetaInfo(
-                        meta = meta,
-                        horizontalScrollPadding = horizontalScrollPadding,
-                    )
-                    if (!hasEpisodes) TitleReleaseSchedule(meta)
-                }
+                DetailMetaInfo(
+                    meta = meta,
+                    horizontalScrollPadding = horizontalScrollPadding,
+                )
             }
             MetaScreenSectionKey.PRODUCTION -> {
                 if (hasProductionSection) {
@@ -2203,24 +2199,21 @@ private fun ConfiguredMetaSections(
             }
             MetaScreenSectionKey.EPISODES -> {
                 if (hasEpisodes) {
-                    Column {
-                        DetailSeriesContent(
-                            meta = meta,
-                            showHeader = showHeader,
-                            horizontalScrollPadding = horizontalScrollPadding,
-                            preferredSeasonNumber = preferredEpisodeSeasonNumber,
-                            preferredEpisodeNumber = preferredEpisodeNumber,
-                            episodeCardStyle = settings.episodeCardStyle,
-                            progressByVideoId = progressByVideoId,
-                            watchedKeys = watchedKeys,
-                            episodeRatings = episodeImdbRatings,
-                            blurUnwatchedEpisodes = blurUnwatchedEpisodes,
-                            onEpisodeClick = onEpisodeClick,
-                            onEpisodeLongPress = onEpisodeLongPress,
-                            onSeasonLongPress = onSeasonLongPress,
-                        )
-                        TitleReleaseSchedule(meta)
-                    }
+                    DetailSeriesContent(
+                        meta = meta,
+                        showHeader = showHeader,
+                        horizontalScrollPadding = horizontalScrollPadding,
+                        preferredSeasonNumber = preferredEpisodeSeasonNumber,
+                        preferredEpisodeNumber = preferredEpisodeNumber,
+                        episodeCardStyle = settings.episodeCardStyle,
+                        progressByVideoId = progressByVideoId,
+                        watchedKeys = watchedKeys,
+                        episodeRatings = episodeImdbRatings,
+                        blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                        onEpisodeClick = onEpisodeClick,
+                        onEpisodeLongPress = onEpisodeLongPress,
+                        onSeasonLongPress = onSeasonLongPress,
+                    )
                 }
             }
             MetaScreenSectionKey.DETAILS -> {
@@ -2229,7 +2222,13 @@ private fun ConfiguredMetaSections(
                 }
             }
             MetaScreenSectionKey.RELATED -> {
-                val hasWatchOrder = FranchiseWatchOrderSection(meta, watchedKeys, showHeader, onOpenMeta)
+                val hasWatchOrder = FranchiseWatchOrderSection(
+                    meta = meta,
+                    watchedKeys = watchedKeys,
+                    showHeader = showHeader,
+                    horizontalScrollPadding = horizontalScrollPadding,
+                    onOpenMeta = onOpenMeta,
+                )
                 if (!hasWatchOrder && meta.relatedTitles.isNotEmpty()) {
                     DetailPosterRailSection(
                         title = stringResource(Res.string.meta_section_related_title),

@@ -1756,9 +1756,9 @@
     <string name="franchise_view_full">View full order</string>
     <string name="franchise_order_partial">Showing the confirmed entries for this title.</string>
     <string name="franchise_optional">Optional entries</string>
-    <string name="franchise_watched">Watched</string>
     <string name="franchise_up_next">Up next</string>
     <string name="franchise_current">This title</string>
+    <string name="franchise_current_up_next">This title · Up next</string>
     <string name="franchise_recap">Recap</string>
     <string name="franchise_side_story">Side story</string>
     <string name="franchise_spin_off">Spin-off</string>
@@ -1781,13 +1781,8 @@
     <string name="calendar_time_tba">Time to be announced</string>
     <string name="calendar_episode_range">Episodes %1$d–%2$d</string>
     <string name="calendar_rescheduled">Delayed to %1$s at %2$s</string>
-    <string name="calendar_date_time">%1$s at %2$s</string>
     <string name="calendar_delayed">Delayed. New time to be announced.</string>
     <string name="calendar_aired">Aired</string>
-    <string name="calendar_show_times">Show release times</string>
-    <string name="calendar_hide_times">Hide release times</string>
-    <string name="calendar_next_broadcast">Next broadcast %1$s at %2$s</string>
-    <string name="calendar_title_empty">No upcoming times found for this title.</string>
     <string name="meta_section_production_description">Studios and networks.</string>
     <string name="meta_section_production_title">Production</string>
     <string name="meta_section_trailers_description">Trailer rail and playback shortcuts.</string>

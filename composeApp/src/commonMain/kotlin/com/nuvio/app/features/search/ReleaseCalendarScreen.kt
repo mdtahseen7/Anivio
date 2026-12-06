@@ -1,6 +1,5 @@
 package com.nuvio.app.features.search
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,7 +14,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +50,7 @@ import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.anilist.AniListListRepository
 import com.nuvio.app.features.anilist.AniListListStatus
 import com.nuvio.app.features.anilist.parseAniListMediaId
@@ -178,6 +180,13 @@ internal fun ReleaseCalendarScreen(
     }
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
+    val tokens = MaterialTheme.nuvio
+    val filterColors = FilterChipDefaults.filterChipColors(
+        labelColor = tokens.colors.textPrimary,
+        selectedContainerColor = tokens.colors.focusBackground,
+        selectedLabelColor = tokens.colors.textPrimary,
+    )
+    val actionColors = ButtonDefaults.textButtonColors(contentColor = tokens.colors.textPrimary)
     var openingRoute by remember { mutableStateOf<String?>(null) }
     var unableToOpen by remember { mutableStateOf(false) }
 
@@ -187,11 +196,19 @@ internal fun ReleaseCalendarScreen(
                 CompositionLocalProvider(LocalUseNativeNavigation provides false) {
                     NuvioBackButton(onClick = onBack)
                 }
-                Text(stringResource(Res.string.calendar_title), style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    stringResource(Res.string.calendar_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = tokens.colors.textPrimary,
+                )
             }
         }
         item {
-            Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+            Surface(
+                shape = tokens.shapes.card,
+                color = tokens.colors.surfaceCard,
+                contentColor = tokens.colors.textPrimary,
+            ) {
                 Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(onClick = { offset-- }, enabled = offset > -8) {
@@ -212,10 +229,20 @@ internal fun ReleaseCalendarScreen(
                         }
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = mineOnly, onClick = { mineOnly = !mineOnly }, label = { Text(stringResource(Res.string.calendar_my_shows)) })
+                        FilterChip(
+                            selected = mineOnly,
+                            onClick = { mineOnly = !mineOnly },
+                            label = { Text(stringResource(Res.string.calendar_my_shows)) },
+                            colors = filterColors,
+                        )
                         if (schedule?.fromAnimeSchedule == true) {
                             for ((id, label) in CALENDAR_TRACKS) {
-                                FilterChip(selected = track == id, onClick = { track = id }, label = { Text(stringResource(label)) })
+                                FilterChip(
+                                    selected = track == id,
+                                    onClick = { track = id },
+                                    label = { Text(stringResource(label)) },
+                                    colors = filterColors,
+                                )
                             }
                         }
                     }
@@ -224,22 +251,38 @@ internal fun ReleaseCalendarScreen(
         }
         if (failed) {
             item {
-                Text(stringResource(Res.string.calendar_load_failed))
-                TextButton(onClick = { refresh++ }) { Text(stringResource(Res.string.action_retry)) }
+                Text(stringResource(Res.string.calendar_load_failed), color = tokens.colors.textPrimary)
+                TextButton(onClick = { refresh++ }, colors = actionColors) {
+                    Text(stringResource(Res.string.action_retry))
+                }
             }
         } else if (schedule == null || (findingMatches && visible.isEmpty())) {
             item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { NuvioLoadingIndicator() } }
         } else if (visible.isEmpty()) {
-            item { Text(stringResource(if (mineOnly) Res.string.calendar_my_shows_empty else Res.string.calendar_empty)) }
+            item {
+                Text(
+                    stringResource(if (mineOnly) Res.string.calendar_my_shows_empty else Res.string.calendar_empty),
+                    color = tokens.colors.textSecondary,
+                )
+            }
         }
-        if (unableToOpen) item { Text(stringResource(Res.string.calendar_open_failed)) }
+        if (unableToOpen) item {
+            Text(stringResource(Res.string.calendar_open_failed), color = tokens.colors.textPrimary)
+        }
         if (schedule != null) item {
             if (schedule?.fromAnimeSchedule == true) {
-                TextButton(onClick = { runCatching { uri.openUri("https://animeschedule.net/") } }) {
+                TextButton(
+                    onClick = { runCatching { uri.openUri("https://animeschedule.net/") } },
+                    colors = actionColors,
+                ) {
                     Text(stringResource(Res.string.calendar_animeschedule_credit))
                 }
             } else {
-                Text(stringResource(Res.string.calendar_anilist_broadcasts), style = MaterialTheme.typography.labelMedium)
+                Text(
+                    stringResource(Res.string.calendar_anilist_broadcasts),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = tokens.colors.textMuted,
+                )
             }
         }
         for ((date, day) in days) {
@@ -248,6 +291,7 @@ internal fun ReleaseCalendarScreen(
                     if (date == null) stringResource(Res.string.calendar_time_tba) else formatReleaseDateForDisplay(date.toString()),
                     modifier = Modifier.padding(top = 8.dp),
                     style = MaterialTheme.typography.titleMedium,
+                    color = tokens.colors.textPrimary,
                 )
             }
             items(day, key = { "${it.route}|${it.episode}|${it.airType}|${it.airAtMs}" }) { release ->
@@ -318,18 +362,21 @@ private fun CalendarReleaseRow(
         else -> calendarLocalTime(airAt, zone)
     }
     val meta = listOfNotNull(episodeLabel, calendarTrackLabel(release.airType), time).joinToString(" · ")
+    val tokens = MaterialTheme.nuvio
     Surface(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = tokens.shapes.compactCard,
+        color = tokens.colors.surfaceCard,
+        contentColor = tokens.colors.textPrimary,
     ) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             AsyncImage(release.poster, null, Modifier.size(44.dp, 62.dp).clip(RoundedCornerShape(8.dp)), contentScale = ContentScale.Crop)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(release.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
-                Text(meta, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                Text(meta, color = tokens.colors.textSecondary, style = MaterialTheme.typography.bodySmall)
                 if (!release.delayed && airAt != null && airAt <= now) {
-                    Text(stringResource(Res.string.calendar_aired), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(Res.string.calendar_aired), color = tokens.colors.success, style = MaterialTheme.typography.labelMedium)
                 }
             }
             if (isOpening) NuvioLoadingIndicator(size = 20.dp)
