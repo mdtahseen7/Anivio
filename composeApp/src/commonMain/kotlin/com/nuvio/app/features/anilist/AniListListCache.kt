@@ -9,7 +9,7 @@ import kotlinx.serialization.json.Json
 /**
  * The signed-in user's AniList lists, kept on disk between launches.
  *
- * `MediaListCollection` is two requests and a viewer lookup before the library has a single row, and
+ * `MediaListCollection` is a network request before the library has a single row, and
  * on a cold start none of that has happened yet -- so the library sat on skeletons every time it was
  * opened. Hydrating from here means the rows are on the first frame and the refresh lands behind
  * them; a failed or rate-limited refresh now degrades to slightly stale rows instead of an empty
@@ -87,6 +87,7 @@ internal object AniListListCache {
             anime = stored.anime,
             manga = stored.manga,
             loadedAtEpochMs = stored.storedAtEpochMs,
+            unreadNotificationCount = stored.unreadNotificationCount,
         )
     }
 
@@ -102,6 +103,7 @@ internal object AniListListCache {
             accountId = accountId,
             anime = snapshot.anime.newestFirst(),
             manga = snapshot.manga.newestFirst(),
+            unreadNotificationCount = snapshot.unreadNotificationCount,
         ),
     )
 
@@ -117,4 +119,5 @@ private data class StoredAniListLists(
     val accountId: Int? = null,
     val anime: List<AniListMediaListEntry> = emptyList(),
     val manga: List<AniListMediaListEntry> = emptyList(),
+    val unreadNotificationCount: Int? = null,
 )

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.anilist
 
 import com.nuvio.app.core.anilist.AniListClient
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.details.DantotsuCommentNotification
 import com.nuvio.app.features.details.DantotsuCommentsApi
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
@@ -65,6 +66,7 @@ data class AniListNotificationsUiState(
     /** True once `hasNextPage` came back false — no more pages to load. */
     val hasReachedEnd: Boolean = false,
     val lastReadDantotsuNotificationId: Int? = null,
+    internal val profileId: Int? = null,
 ) {
     fun isNew(item: AniListNotification): Boolean {
         if (item.source == NotificationSource.DANTOTSU) {
@@ -81,11 +83,12 @@ data class AniListNotificationsUiState(
  *
  * Every query carries the stored access token, so the shared client's cache keys are already
  * viewer-scoped. The badge count is the server's `Viewer.unreadNotificationCount`; clearing it
- * uses the documented `Viewer(resetNotificationCount: true)` read (a query, not a mutation).
+ * uses AniList's reset argument on the notifications field.
  */
 object AniListNotificationsRepository {
     private const val PAGE_SIZE = 25
     private const val MAX_ITEMS = 200
+    private const val FEED_CACHE_TTL_MS = 30 * 60_000L
 
     private val log = Logger.withTag("AniListNotifications")
     private val json = Json { ignoreUnknownKeys = true }
@@ -95,38 +98,11 @@ object AniListNotificationsRepository {
 
     private val loadMutex = Mutex()
     private var page = 1
+    private var revalidateAfterMarkRead: String? = null
     private var lastReadDantotsuNotificationId: Int? = null
 
-    /** Home only needs the badge. The feed and comment notifications load when it is opened. */
-    suspend fun refreshBadge() {
-        val token = AniListAuthRepository.accessTokenOrNull()
-        if (token == null) {
-            _uiState.value = AniListNotificationsUiState()
-            return
-        }
-        loadMutex.withLock {
-            try {
-                val data = AniListClient.query(
-                    query = "query { Viewer { id unreadNotificationCount } }",
-                    accessToken = token,
-                )
-                if (AniListAuthRepository.accessTokenOrNull() != token) return@withLock
-                val unread = data["Viewer"]?.jsonObject
-                    ?.get("unreadNotificationCount")?.jsonPrimitive?.intOrNull ?: return@withLock
-                val state = _uiState.value
-                val unreadComments = state.items.count { it.source == NotificationSource.DANTOTSU && state.isNew(it) }
-                _uiState.value = state.copy(isAuthenticated = true, unreadCount = unread + unreadComments)
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                log.d { "AniList badge refresh deferred: ${error::class.simpleName}" }
-            }
-        }
-    }
-
     /**
-     * Opens the feed: resets to page 1, refetches, and refreshes the badge. Cheap enough to run
-     * on every screen open; cached within [AniListClient]'s normal TTL otherwise.
+     * Opens the feed at page 1 using a recent response when available.
      */
     suspend fun refresh() {
         val token = AniListAuthRepository.accessTokenOrNull()
@@ -154,6 +130,7 @@ object AniListNotificationsRepository {
      */
     suspend fun markAllRead(nowEpochSec: Long) {
         val token = AniListAuthRepository.accessTokenOrNull() ?: return
+        val profileId = ProfileRepository.activeProfileId
         val latestCommentNotificationId = _uiState.value.items
             .filter { it.source == NotificationSource.DANTOTSU }
             .mapNotNull { it.sourceNotificationId }
@@ -169,10 +146,12 @@ object AniListNotificationsRepository {
         )
         try {
             AniListClient.query(
-                query = "query { Viewer { id unreadNotificationCount(resetNotificationCount: true) } }",
+                query = "query { Page(page: 1, perPage: 1) { notifications(resetNotificationCount: true) { __typename } } }",
                 forceRefresh = true,
                 accessToken = token,
             )
+            AniListListRepository.updateUnreadNotificationCount(profileId, token, 0)
+            revalidateAfterMarkRead = token
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
@@ -181,6 +160,7 @@ object AniListNotificationsRepository {
     }
 
     private suspend fun loadPage(token: String, targetPage: Int, forceRefresh: Boolean = false) {
+        val profileId = ProfileRepository.activeProfileId
         loadMutex.withLock {
             try {
                 val data = AniListClient.query(
@@ -190,7 +170,8 @@ object AniListNotificationsRepository {
                         put("perPage", PAGE_SIZE)
                     },
                     accessToken = token,
-                    forceRefresh = forceRefresh,
+                    forceRefresh = forceRefresh || (targetPage == 1 && revalidateAfterMarkRead == token),
+                    cacheTtlMs = FEED_CACHE_TTL_MS,
                 )
                 val unread = data["Viewer"]?.jsonObject
                     ?.get("unreadNotificationCount")?.jsonPrimitive?.intOrNull ?: 0
@@ -211,6 +192,10 @@ object AniListNotificationsRepository {
                         notification.sourceNotificationId > (lastReadDantotsuNotificationId ?: 0)
                 }
 
+                if (profileId != ProfileRepository.activeProfileId ||
+                    token != AniListAuthRepository.accessTokenOrNull()
+                ) return@withLock
+                if (targetPage == 1 && revalidateAfterMarkRead == token) revalidateAfterMarkRead = null
                 val existing = _uiState.value.items
                 val merged = (if (targetPage == 1) parsed + commentNotifications else existing + parsed)
                     .distinctBy { "${it.source}:$it.id" }
@@ -227,6 +212,7 @@ object AniListNotificationsRepository {
                     error = null,
                     hasReachedEnd = !hasNext || merged.size >= MAX_ITEMS,
                     lastReadDantotsuNotificationId = lastReadDantotsuNotificationId,
+                    profileId = profileId,
                 )
             } catch (error: CancellationException) {
                 throw error

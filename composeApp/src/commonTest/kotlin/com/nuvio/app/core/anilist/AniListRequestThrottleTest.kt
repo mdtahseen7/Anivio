@@ -4,7 +4,9 @@ import com.nuvio.app.features.addons.RawHttpResponse
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class AniListRequestThrottleTest {
     @Test
@@ -67,9 +69,16 @@ class AniListRequestThrottleTest {
         throttle.awaitSendSlot()
         throttle.record(response(200, "X-RateLimit-Limit" to "2"))
         throttle.awaitSendSlot()
-        assertEquals(start + 500L, time)
+        assertEquals(start + 800L, time)
         throttle.awaitSendSlot()
         assertEquals(start + 60_000L, time)
+    }
+
+    @Test
+    fun `GraphQL errors carry rate limits even if HTTP returns OK`() {
+        assertTrue("""{"data":null,"errors":[{"status":429,"message":"Too Many Requests"}]}""".hasAniListRateLimitError())
+        assertFalse("""{"errors":[{"status":403}]}""".hasAniListRateLimitError())
+        assertFalse("""{"data":{"status":429}}""".hasAniListRateLimitError())
     }
 
     private fun response(status: Int, vararg headers: Pair<String, String>) =

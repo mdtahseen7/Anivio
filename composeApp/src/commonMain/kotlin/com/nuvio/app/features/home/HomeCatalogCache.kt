@@ -10,10 +10,18 @@ internal fun isHomeRowFresh(
     recencyBased: Boolean,
     fetchedAtMs: Long?,
     nowMs: Long,
+    catalogId: String? = null,
 ): Boolean {
     if (fetchedAtMs == null || fetchedAtMs <= 0L) return false
-    val maxAgeHours = if (source == HomeCatalogSource.ANILIST && !recencyBased) 8L else 1L
-    return nowMs - fetchedAtMs in 0L..(maxAgeHours * 60 * 60 * 1_000)
+    val maxAgeHours = when {
+        source == HomeCatalogSource.DAILY_RANKING -> 3L
+        source != HomeCatalogSource.ANILIST -> 1L
+        catalogId == "trending" -> 3L
+        catalogId == "upcoming" -> 6L
+        recencyBased -> 1L
+        else -> 24L
+    }
+    return nowMs - fetchedAtMs in 0L until (maxAgeHours * 60 * 60 * 1_000)
 }
 
 /**
@@ -43,7 +51,7 @@ internal object HomeCatalogCache {
      * be up to seven days out of date on the first frame, and stale-while-revalidate means the user
      * reads them before the refresh lands. Better to show that row's skeleton and wait.
      */
-    private const val VOLATILE_MAX_AGE_MS = 60L * 60 * 1000
+    private const val VOLATILE_MAX_AGE_MS = 3 * 60L * 60 * 1000
 
     private const val MAX_ROWS = 48
 
@@ -111,11 +119,11 @@ internal object HomeCatalogCache {
 
         return HomeCatalogCacheSnapshot(
             rows = stored.rows
-                .filter { row -> row.cacheKey.isNotBlank() && row.items.isNotEmpty() }
+                .filter { row -> row.cacheKey.isNotBlank() }
                 .mapNotNull { row ->
                     val fetchedAt = row.fetchedAtEpochMs ?: stored.storedAtEpochMs
                     val maxAge = if (row.isVolatile) VOLATILE_MAX_AGE_MS else MAX_AGE_MS
-                    if (nowEpochMs - fetchedAt !in 0L..maxAge) return@mapNotNull null
+                    if (nowEpochMs - fetchedAt !in 0L until maxAge) return@mapNotNull null
                     row.cacheKey to HomeCatalogCachedRow(
                         items = row.items,
                         availableItemCount = row.availableItemCount,
@@ -142,7 +150,9 @@ internal object HomeCatalogCache {
     ): String? {
         val rows = sections.entries
             .asSequence()
-            .filter { (cacheKey, section) -> cacheKey.isNotBlank() && section.items.isNotEmpty() }
+            .filter { (cacheKey, section) ->
+                cacheKey.isNotBlank() && (section.items.isNotEmpty() || cacheKey in fetchedAtByKey)
+            }
             .take(MAX_ROWS)
             .map { (cacheKey, section) ->
                 StoredHomeCatalogRow(

@@ -438,9 +438,11 @@ object WatchProgressSourceCoordinator {
                 runner.transition(
                     context = resolvedContext,
                     refreshIfUnchanged = refreshIfUnchanged,
-                    // Startup still forces the native sync snapshot. AniList lists have a shared freshness window.
-                    forceSnapshot = forceSnapshot &&
-                        !(automatic && resolvedContext.effectiveSource.providerId == TrackingProviderId.ANILIST),
+                    // Native sync resumes from its persisted cursor. AniList applies its own freshness window.
+                    forceSnapshot = forceSnapshot && (!automatic || when (resolvedContext.effectiveSource.providerId) {
+                        null, TrackingProviderId.ANILIST -> false
+                        else -> true
+                    }),
                     transitionGeneration = transitionToken.runnerGeneration,
                 )
             } catch (error: Throwable) {

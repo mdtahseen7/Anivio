@@ -10,7 +10,7 @@ import kotlinx.coroutines.sync.withLock
 
 private const val WINDOW_MS = 60_000L
 private const val MAX_REQUESTS_PER_WINDOW = 25
-private const val REQUEST_SPACING_MS = 500L
+private const val REQUEST_SPACING_MS = 800L
 
 internal class AniListRequestThrottle(
     private val nowMs: () -> Long,

@@ -100,9 +100,9 @@ class HomeCatalogCacheTest {
             ),
         )
 
-        val threeHoursLater = NOW + 3L * 60 * 60 * 1000
+        val fourHoursLater = NOW + 4L * 60 * 60 * 1000
         val snapshot = requireNotNull(
-            HomeCatalogCache.decodePayload(payload = payload, nowEpochMs = threeHoursLater),
+            HomeCatalogCache.decodePayload(payload = payload, nowEpochMs = fourHoursLater),
         )
 
         // The snapshot as a whole is well inside its week, so the ordinary row survives.
@@ -114,14 +114,32 @@ class HomeCatalogCacheTest {
     fun `returning after six hours only expires recency rows`() {
         val sixHoursLater = NOW + 6 * 60 * 60 * 1_000L
         assertTrue(isHomeRowFresh(HomeCatalogSource.ANILIST, false, NOW, sixHoursLater))
+        val eightHoursLater = NOW + 8 * 60 * 60_000L
+        assertTrue(isHomeRowFresh(HomeCatalogSource.ANILIST, false, NOW, eightHoursLater, "popular"))
+        assertEquals(false, isHomeRowFresh(HomeCatalogSource.ANILIST, false, NOW, eightHoursLater, "upcoming"))
+        assertTrue(isHomeRowFresh(HomeCatalogSource.ANILIST, true, NOW, NOW + 2 * 60 * 60_000L, "trending"))
         assertEquals(false, isHomeRowFresh(HomeCatalogSource.ANILIST, true, NOW, sixHoursLater))
         assertEquals(false, isHomeRowFresh(HomeCatalogSource.ANILIST, false, null, sixHoursLater))
         assertEquals(false, isHomeRowFresh(HomeCatalogSource.ADDON, false, NOW, sixHoursLater))
     }
 
     @Test
+    fun `a successfully fetched empty row remains cached across launches`() {
+        val key = "anilist:upcoming|v1"
+        val payload = requireNotNull(HomeCatalogCache.encodePayload(
+            sections = mapOf(key to section(items = emptyList())),
+            heroArtwork = emptyMap(),
+            nowEpochMs = NOW,
+            fetchedAtByKey = mapOf(key to NOW),
+        ))
+        val restored = requireNotNull(HomeCatalogCache.decodePayload(payload, NOW + 1_000)).rows.getValue(key)
+        assertTrue(restored.items.isEmpty())
+        assertEquals(NOW, restored.fetchedAtEpochMs)
+    }
+
+    @Test
     fun `saving artwork later does not renew the fetched time of a row`() {
-        val later = NOW + 2 * 60 * 60 * 1_000L
+        val later = NOW + 4 * 60 * 60 * 1_000L
         val payload = requireNotNull(HomeCatalogCache.encodePayload(
             sections = mapOf(
                 "popular" to section(items = listOf(preview("anilist:1"))),

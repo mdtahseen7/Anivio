@@ -11,8 +11,6 @@ import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,6 +18,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
 
 /** AniList's `MediaListStatus` values, as the app cares about them. */
 internal object AniListListStatus {
@@ -34,8 +34,9 @@ internal object AniListListStatus {
 /** AniList's `MediaStatus` value for a still-airing / still-publishing title. */
 internal const val ANILIST_MEDIA_STATUS_RELEASING = "RELEASING"
 
-private const val ANILIST_LIST_FRESHNESS_MS = 5 * 60_000L
+private const val ANILIST_LIST_FRESHNESS_MS = 30 * 60_000L
 private const val ANILIST_LIST_RETRY_INTERVAL_MS = 60_000L
+private const val ANILIST_LIST_RESPONSE_MAX_BYTES = 8 * 1024 * 1024
 
 internal fun shouldRefreshAniListLists(
     force: Boolean,
@@ -50,6 +51,7 @@ data class AniListListsSnapshot(
     val anime: List<AniListMediaListEntry> = emptyList(),
     val manga: List<AniListMediaListEntry> = emptyList(),
     val loadedAtEpochMs: Long? = null,
+    val unreadNotificationCount: Int? = null,
 ) {
     val isEmpty: Boolean get() = anime.isEmpty() && manga.isEmpty()
 }
@@ -61,11 +63,7 @@ data class AniListListsUiState(
 )
 
 /**
- * Reads the signed-in user's AniList anime and manga lists.
- *
- * `MediaListCollection` returns every status in one request per media type, so a full refresh is two
- * requests total — which matters against AniList's 30/minute cap. Entries are kept raw here; turning
- * them into library sections is [aniListLibraryProjection]'s job.
+ * Reads both lists and the unread badge in one request shared by Library, Continue Watching, and Home.
  */
 object AniListListRepository {
     private val log = Logger.withTag("AniListLists")
@@ -144,20 +142,7 @@ object AniListListRepository {
                     }
                 }
                 val snapshot = withContext(Dispatchers.Default) {
-                    coroutineScope {
-                        val animeDeferred = async { entries(userId, "ANIME", connection.token, forceRefresh) }
-                        val mangaDeferred = async { entries(userId, "MANGA", connection.token, forceRefresh) }
-                        // Continue Watching and every anime library row read the anime list only, so
-                        // publish it the moment it lands instead of holding it behind the manga
-                        // request. The previous manga entries stay until the new ones arrive.
-                        val anime = animeDeferred.await()
-                        updateFor(connection) { it.copy(snapshot = it.snapshot.copy(anime = anime)) }
-                        AniListListsSnapshot(
-                            anime = anime,
-                            manga = mangaDeferred.await(),
-                            loadedAtEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
-                        )
-                    }
+                    fetchSnapshot(userId, connection.token, forceRefresh)
                 }
                 updateFor(connection) {
                     lastFailureAtMs = null
@@ -214,49 +199,56 @@ object AniListListRepository {
 
     private class ListConnection(val profileId: Int, val token: String)
 
-    private suspend fun entries(
-        userId: Int,
-        mediaType: String,
-        token: String,
-        forceRefresh: Boolean,
-    ): List<AniListMediaListEntry> {
-        val query = """
-            query {
-                MediaListCollection(userId: $userId, type: $mediaType) {
-                    lists {
-                        name
-                        status
-                        entries {
-                            id
-                            status
-                            progress
-                            progressVolumes
-                            score
-                            updatedAt
-                            media { $ANILIST_LIST_MEDIA_FIELDS }
-                        }
-                    }
-                }
+    internal suspend fun updateUnreadNotificationCount(profileId: Int, token: String, unread: Int) {
+        val connection = currentConnection()?.takeIf { it.profileId == profileId && it.token == token } ?: return
+        refreshMutex.withLock {
+            hydrate(connection)
+            if (snapshot().unreadNotificationCount == unread) return@withLock
+            updateFor(connection) { it.copy(snapshot = it.snapshot.copy(unreadNotificationCount = unread.coerceAtLeast(0))) }
+            val accountId = AniListAuthRepository.snapshot().accountId ?: return@withLock
+            val updated = snapshot()
+            if (updated.loadedAtEpochMs != null && isCurrentConnection(connection)) {
+                withContext(Dispatchers.Default) { AniListListCache.save(updated, accountId, profileId) }
             }
-        """.trimIndent()
+        }
+    }
 
-        val data = AniListClient.query(
-            query = query,
+    private suspend fun fetchSnapshot(userId: Int, token: String, forceRefresh: Boolean): AniListListsSnapshot {
+        val payload = AniListClient.query(
+            query = buildAniListSnapshotQuery(userId),
             forceRefresh = forceRefresh,
             accessToken = token,
-            // This is the user's own progress, and it feeds Continue Watching. Ten minutes of it was
-            // enough for an episode marked watched elsewhere — or in this app a moment ago — to keep
-            // showing the old position.
             cacheTtlMs = AniListClient.VOLATILE_CACHE_TTL_MS,
+            maxResponseBytes = ANILIST_LIST_RESPONSE_MAX_BYTES,
         )
-        val collectionObject = data["MediaListCollection"] as? JsonObject ?: return emptyList()
-        val collection = AniListClient.json.decodeFromJsonElement(
-            AniListMediaListCollection.serializer(),
-            collectionObject,
-        )
+        return decodeAniListSnapshot(payload, EpisodeReleaseDatePlatform.nowEpochMs())
+    }
+}
 
-        // AniList splits entries into named custom lists, so the same entry can appear more than
-        // once; the entry id is the stable identity.
+internal fun buildAniListSnapshotQuery(userId: Int): String {
+    val fields = """
+        lists {
+            name
+            status
+            entries {
+                id status progress progressVolumes score updatedAt
+                media { $ANILIST_LIST_MEDIA_FIELDS }
+            }
+        }
+    """.trimIndent()
+    return """
+        query AnivioLists {
+            anime: MediaListCollection(userId: $userId, type: ANIME) { $fields }
+            manga: MediaListCollection(userId: $userId, type: MANGA) { $fields }
+            Viewer { unreadNotificationCount }
+        }
+    """.trimIndent()
+}
+
+internal fun decodeAniListSnapshot(payload: JsonObject, nowMs: Long): AniListListsSnapshot {
+    fun entries(alias: String): List<AniListMediaListEntry> {
+        val data = payload[alias] as? JsonObject ?: error("AniList did not return the $alias list")
+        val collection = AniListClient.json.decodeFromJsonElement(AniListMediaListCollection.serializer(), data)
         return collection.lists
             .flatMap { group ->
                 group.entries.map { entry ->
@@ -264,6 +256,13 @@ object AniListListRepository {
                 }
             }
             .filter { it.media != null }
-            .distinctBy { entry -> entry.id ?: entry.media?.id }
+            .distinctBy { it.id ?: it.media?.id }
     }
+    val viewer = payload["Viewer"] as? JsonObject
+    return AniListListsSnapshot(
+        anime = entries("anime"),
+        manga = entries("manga"),
+        loadedAtEpochMs = nowMs,
+        unreadNotificationCount = viewer?.get("unreadNotificationCount")?.jsonPrimitive?.intOrNull,
+    )
 }

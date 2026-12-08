@@ -250,6 +250,7 @@ internal fun HomeContinueWatchingSection(
     onItemClick: ((ContinueWatchingItem) -> Unit)? = null,
     onItemLongPress: ((ContinueWatchingItem) -> Unit)? = null,
     disintegrationRequest: DisintegrationRequest<String>? = null,
+    headerAction: (@Composable () -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
 
@@ -268,6 +269,7 @@ internal fun HomeContinueWatchingSection(
             onItemClick = onItemClick,
             onItemLongPress = onItemLongPress,
             disintegrationRequest = disintegrationRequest,
+            headerAction = headerAction,
         )
     } else {
         BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -285,6 +287,7 @@ internal fun HomeContinueWatchingSection(
                 onItemClick = onItemClick,
                 onItemLongPress = onItemLongPress,
                 disintegrationRequest = disintegrationRequest,
+                headerAction = headerAction,
             )
         }
     }
@@ -305,6 +308,7 @@ private fun HomeContinueWatchingSectionContent(
     onItemClick: ((ContinueWatchingItem) -> Unit)?,
     onItemLongPress: ((ContinueWatchingItem) -> Unit)?,
     disintegrationRequest: DisintegrationRequest<String>?,
+    headerAction: (@Composable () -> Unit)?,
 ) {
     key(dataSourceKey) {
         val disintegration = remember {
@@ -324,6 +328,7 @@ private fun HomeContinueWatchingSectionContent(
             key = { entry -> entry.key },
             animatePlacement = true,
             state = listState,
+            headerAction = headerAction,
         ) { entry ->
             val item = entry.item
             val onClick = if (entry.exiting) null else onItemClick?.let { { it(item) } }

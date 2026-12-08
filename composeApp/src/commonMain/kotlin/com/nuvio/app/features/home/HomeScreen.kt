@@ -63,9 +63,10 @@ import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.anilist.AniListAuthRepository
 import com.nuvio.app.features.anilist.AniListEpisodeThumbnails
-import com.nuvio.app.features.anilist.AniListNotificationsRepository
 import com.nuvio.app.features.anilist.withAniListEpisodeThumbnails
 import com.nuvio.app.features.anilist.AniListListRepository
+import com.nuvio.app.features.anilist.AniListNotificationsRepository
+import com.nuvio.app.features.anilist.NotificationSource
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.anilist.aniListContinueWatchingItems
 import com.nuvio.app.features.cloud.CloudLibraryContentType
@@ -143,6 +144,8 @@ import com.nuvio.app.features.home.components.continueWatchingHeroViewportReserv
 import com.nuvio.app.features.home.components.homeSectionHorizontalPaddingForWidth
 import com.nuvio.app.features.home.components.rememberContinueWatchingLayout
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -677,20 +680,9 @@ fun HomeScreen(
         HomeRepository.refresh(enabledAddons)
     }
 
-    // Collections start empty and fill once on load. Without this guard the effect below
-    // force-refreshed home on every cold start for anyone with a collection folder,
-    // blowing straight past the fresh-cache skip in HomeRepository.refresh. Only a real
-    // edit after load may force; the initial load is served by the normal refresh path.
-    var previousCollections by remember { mutableStateOf(collections) }
     LaunchedEffect(collections, enabledAddons) {
         HomeCatalogSettingsRepository.syncCollections(collections)
         HomeRepository.applyCurrentSettings()
-        val hadLoadedCollections = previousCollections.isNotEmpty()
-        val collectionsChanged = previousCollections != collections
-        previousCollections = collections
-        if (hadLoadedCollections && collectionsChanged && collections.any { it.folders.isNotEmpty() }) {
-            HomeRepository.refresh(enabledAddons, force = true)
-        }
     }
 
     LaunchedEffect(
@@ -1120,12 +1112,16 @@ fun HomeScreen(
 
         // Rendered last so it floats on top of NuvioScreen's content (top-left, home only).
         if (showNotificationsBell) {
-            val bellNotificationsUiState by AniListNotificationsRepository.uiState
-                .collectAsStateWithLifecycle()
-            LaunchedEffect(Unit) {
-                delay(12_000L)
-                AniListNotificationsRepository.refreshBadge()
-            }
+            val unreadBadge = remember {
+                AniListListRepository.uiState.map { it.snapshot.unreadNotificationCount ?: 0 }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(initialValue = 0)
+            val hasUnreadComments = remember(activeProfileId) {
+                AniListNotificationsRepository.uiState.map { state ->
+                    state.profileId == activeProfileId && state.items.any { item ->
+                        item.source == NotificationSource.DANTOTSU && state.isNew(item)
+                    }
+                }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(initialValue = false)
             Box(modifier = topBarModifier) {
                 NuvioCircularGlassButton(
                     onClick = onNotificationsClick!!,
@@ -1142,7 +1138,7 @@ fun HomeScreen(
                             tint = Color.White,
                             modifier = Modifier.size(24.dp),
                         )
-                        if (bellNotificationsUiState.unreadCount > 0) {
+                        if (unreadBadge.value > 0 || hasUnreadComments.value) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
@@ -1223,6 +1219,12 @@ private fun LazyListScope.homeContinueWatchingSections(
 ) {
     if (!preferences.isVisible) return
 
+    val loadNextUpAction: (@Composable () -> Unit)? = onLoadMoreNextUp?.let { loadMore ->
+        { TextButton(onClick = loadMore, enabled = !isResolvingNextUp) {
+            Text(stringResource(Res.string.home_next_up_load_more))
+        } }
+    }
+
     if (continueWatchingItems.isNotEmpty()) {
         item(key = HOME_CONTINUE_WATCHING_SECTION_KEY) {
             HomeContinueWatchingSection(
@@ -1238,6 +1240,7 @@ private fun LazyListScope.homeContinueWatchingSections(
                 onItemClick = onItemClick,
                 onItemLongPress = onItemLongPress,
                 disintegrationRequest = disintegrationRequest,
+                headerAction = loadNextUpAction,
             )
         }
     }
@@ -1258,6 +1261,7 @@ private fun LazyListScope.homeContinueWatchingSections(
                 onItemClick = onItemClick,
                 onItemLongPress = onItemLongPress,
                 disintegrationRequest = disintegrationRequest,
+                headerAction = loadNextUpAction.takeIf { continueWatchingItems.isEmpty() },
             )
         }
     }
@@ -1276,24 +1280,18 @@ private fun LazyListScope.homeContinueWatchingSections(
         }
     }
 
-    if (onLoadMoreNextUp != null) {
-        item(key = "home_next_up_load_more") {
+    if (continueWatchingItems.isEmpty() && upcomingItems.isEmpty() && loadNextUpAction != null) {
+        item(key = HOME_CONTINUE_WATCHING_SECTION_KEY) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = sectionPadding),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End,
             ) {
-                if (continueWatchingItems.isEmpty() && upcomingItems.isEmpty()) {
-                    Text(
-                        text = stringResource(Res.string.compose_settings_page_continue_watching),
-                        modifier = Modifier.weight(1f),
-                        color = MaterialTheme.nuvio.colors.textPrimary,
-                        style = MaterialTheme.typography.titleLarge,
-                    )
-                }
-                TextButton(onClick = onLoadMoreNextUp, enabled = !isResolvingNextUp) {
-                    Text(stringResource(Res.string.home_next_up_load_more))
-                }
+                Text(
+                    text = stringResource(Res.string.compose_settings_page_continue_watching),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                loadNextUpAction()
             }
         }
     }

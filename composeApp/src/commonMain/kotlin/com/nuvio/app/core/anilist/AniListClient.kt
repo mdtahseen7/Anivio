@@ -22,6 +22,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -42,6 +44,7 @@ object AniListClient {
     /** Also the eviction age: no reader is served an entry older than this. */
     const val DEFAULT_CACHE_TTL_MS = 10 * 60 * 1000L
     private const val CACHE_TTL_MS = DEFAULT_CACHE_TTL_MS
+    private const val MAX_CACHE_AGE_MS = 30 * 60_000L
 
     /**
      * TTL for the queries whose whole point is being current: the recently-released airing feed and
@@ -67,7 +70,7 @@ object AniListClient {
     private val cache = linkedMapOf<String, CachedResponse>()
     private val inflightMutex = Mutex()
     private val inflight = mutableMapOf<String, InflightQuery>()
-    private val requestSemaphore = Semaphore(2)
+    private val requestSemaphore = Semaphore(1)
     private val throttle = AniListRequestThrottle(
         nowMs = ::nowMs,
         loadCooldown = AniListCacheStorage::loadCooldown,
@@ -83,6 +86,7 @@ object AniListClient {
         accessToken: String? = null,
         /** Override for time-sensitive queries; see [VOLATILE_CACHE_TTL_MS]. */
         cacheTtlMs: Long = CACHE_TTL_MS,
+        maxResponseBytes: Int = MAX_RESPONSE_BYTES,
     ): JsonObject {
         // The token is keyed by hash, not value, so a viewer-scoped response never serves another
         // account and the secret itself stays out of the cache keys.
@@ -95,7 +99,8 @@ object AniListClient {
         val request = inflightMutex.withLock {
             val active = inflight[cacheKey] ?: InflightQuery(
                 requestScope.async(start = CoroutineStart.LAZY) {
-                    execute(query, variables, accessToken).also { writeToCache(cacheKey, it) }
+                    if (!forceRefresh) readFromCache(cacheKey, cacheTtlMs)?.let { return@async it }
+                    execute(query, variables, accessToken, maxResponseBytes).also { writeToCache(cacheKey, it) }
                 },
             ).also { inflight[cacheKey] = it }
             active.waiters++
@@ -137,6 +142,7 @@ object AniListClient {
         query: String,
         variables: JsonObject,
         accessToken: String?,
+        maxResponseBytes: Int = MAX_RESPONSE_BYTES,
     ): JsonObject {
         val body = buildJsonObject {
             put("query", query)
@@ -171,8 +177,15 @@ object AniListClient {
                     accessToken?.takeIf { it.isNotBlank() }?.let { put("Authorization", "Bearer $it") }
                 },
                 body = body,
-                maxResponseBodyBytes = MAX_RESPONSE_BYTES,
-                ).also { withContext(NonCancellable) { throttle.record(it) } }
+                maxResponseBodyBytes = maxResponseBytes,
+                ).let { result ->
+                    val normalized = if (result.status in 200..299 && "\"errors\"" in result.body &&
+                        result.body.hasAniListRateLimitError()) {
+                        result.copy(status = 429)
+                    } else result
+                    withContext(NonCancellable) { throttle.record(normalized) }
+                    normalized
+                }
             }
 
             when {
@@ -275,7 +288,7 @@ object AniListClient {
     private suspend fun readFromCache(cacheKey: String, ttlMs: Long): JsonObject? = cacheMutex.withLock {
         val entry = cache[cacheKey] ?: return@withLock null
         val age = nowMs() - entry.storedAtMs
-        if (age > CACHE_TTL_MS) {
+        if (age !in 0..MAX_CACHE_AGE_MS) {
             cache.remove(cacheKey)
             return@withLock null
         }
@@ -296,3 +309,10 @@ object AniListClient {
 
     private data class CachedResponse(val data: JsonObject, val storedAtMs: Long)
 }
+
+internal fun String.hasAniListRateLimitError(): Boolean = runCatching {
+    Json.parseToJsonElement(this).jsonObject["errors"]?.jsonArray.orEmpty().any { item ->
+        val error = item as? JsonObject ?: return@any false
+        (error["status"] as? JsonPrimitive)?.intOrNull == 429
+    }
+}.getOrDefault(false)

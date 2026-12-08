@@ -5,6 +5,8 @@ import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.anime.PublicAnimeSource
 import com.nuvio.app.features.anilist.AniListHeroArtwork
+import com.nuvio.app.core.anilist.AniListRateLimitedException
+import com.nuvio.app.core.anilist.AniListUnavailableException
 import com.nuvio.app.features.anilist.AniListCatalogSource
 import com.nuvio.app.features.content.ContentMode
 import com.nuvio.app.features.content.ContentModeRepository
@@ -58,6 +60,8 @@ object HomeRepository {
     private var currentDefinitions: List<HomeCatalogDefinition> = emptyList()
     private var cachedSections: Map<String, HomeCatalogSection> = emptyMap()
     private var fetchedAtByKey: Map<String, Long> = emptyMap()
+    private var failedAtByKey: Map<String, Long> = emptyMap()
+    private var volatileCacheKeys: Set<String> = emptySet()
     private var cachedCollectionHeroItems: List<MetaPreview> = emptyList()
     private var collectionHeroJob: Job? = null
     private var heroArtworkJob: Job? = null
@@ -74,7 +78,11 @@ object HomeRepository {
         // Keep the other mode's rows in memory too: toggling Anime <-> Manga must find
         // warm rows instead of re-fetching them on every switch.
         val idleMode = if (ContentModeRepository.mode.value == ContentMode.Manga) ContentMode.Anime else ContentMode.Manga
-        requestCacheKeys += buildAllHomeCatalogDefinitions(activeAddons, idleMode).map(HomeCatalogDefinition::cacheKey)
+        val allDefinitions = requests + buildAllHomeCatalogDefinitions(activeAddons, idleMode)
+        requestCacheKeys += allDefinitions.map(HomeCatalogDefinition::cacheKey)
+        volatileCacheKeys = allDefinitions.filter(HomeCatalogDefinition::isRecencyBased)
+            .mapTo(mutableSetOf(), HomeCatalogDefinition::cacheKey)
+        failedAtByKey = failedAtByKey.filterKeys(requestCacheKeys::contains)
         cachedSections = cachedSections.filterKeys(requestCacheKeys::contains)
         fetchedAtByKey = fetchedAtByKey.filterKeys(requestCacheKeys::contains)
         val requestKey = requests.joinToString(separator = "|", transform = HomeCatalogDefinition::cacheKey)
@@ -115,12 +123,12 @@ object HomeRepository {
         activeJob = scope.launch {
             // Paint last session's rows first: the network refresh below then happens behind
             // content the user can already read instead of behind skeletons.
-            hydrateFromCache(requestKey = requestKey)
+            hydrateFromCache(requestKey = requestKey, definitions = allDefinitions)
             if (activeRequestKey != requestKey) return@launch
             val now = EpisodeReleaseDatePlatform.nowEpochMs()
             val rowsToRefresh = if (force) requests else requests.filterNot { row ->
-                cachedSections[row.cacheKey]?.items?.isNotEmpty() == true &&
-                    isHomeRowFresh(row.source, row.isRecencyBased, fetchedAtByKey[row.cacheKey], now)
+                isHomeRowFresh(row.source, row.isRecencyBased, fetchedAtByKey[row.cacheKey], now, row.catalogId) ||
+                    failedAtByKey[row.cacheKey]?.let { now - it in 0L until 60_000L } == true
             }
             if (rowsToRefresh.isEmpty()) {
                 activeRequestKey = null
@@ -142,10 +150,9 @@ object HomeRepository {
             )
             // One aliased GraphQL call for every AniList row, so a refresh costs one request
             // against AniList's 30/minute budget instead of one per row.
-            val aniListPages = fetchAniListHomePages(
-                definitions = prioritizedRequests,
-                forceRefresh = force,
-            )
+            val homePages = fetchAniListHomePages(prioritizedRequests, force)
+            val aniListPages = homePages.getOrElse { emptyMap() }
+            val aniListError = homePages.exceptionOrNull()
             val loadedSections = linkedMapOf<String, HomeCatalogSection>().apply {
                 putAll(cachedSections)
             }
@@ -157,6 +164,9 @@ object HomeRepository {
                 val results = batch.map { request ->
                     async {
                         request to runCatching {
+                            if (request.source != HomeCatalogSource.ADDON &&
+                                (aniListError is AniListRateLimitedException || aniListError is AniListUnavailableException)
+                            ) throw aniListError
                             request.toSection(
                                 forceRefresh = force,
                                 aniListPages = aniListPages,
@@ -172,6 +182,11 @@ object HomeRepository {
                 }.forEach { (cacheKey, section) ->
                     loadedSections[cacheKey] = section
                     fetchedAtByKey = fetchedAtByKey + (cacheKey to EpisodeReleaseDatePlatform.nowEpochMs())
+                }
+                val attemptedAt = EpisodeReleaseDatePlatform.nowEpochMs()
+                results.forEach { (definition, result) ->
+                    failedAtByKey = if (result.isFailure) failedAtByKey + (definition.cacheKey to attemptedAt)
+                        else failedAtByKey - definition.cacheKey
                 }
                 if (firstErrorMessage == null) {
                     firstErrorMessage = results.firstNotNullOfOrNull { (_, result) ->
@@ -229,6 +244,8 @@ object HomeRepository {
         currentDefinitions = emptyList()
         cachedSections = emptyMap()
         fetchedAtByKey = emptyMap()
+        failedAtByKey = emptyMap()
+        volatileCacheKeys = emptySet()
         cachedCollectionHeroItems = emptyList()
         collectionHeroJob?.cancel()
         collectionHeroJob = null
@@ -247,7 +264,7 @@ object HomeRepository {
      * Rows already in memory are left alone, and a cached row whose definition is gone — uninstalled
      * addon, changed manifest — has no matching cache key, so it cannot come back.
      */
-    private fun hydrateFromCache(requestKey: String): HomeCatalogCacheSnapshot? {
+    private fun hydrateFromCache(requestKey: String, definitions: List<HomeCatalogDefinition>): HomeCatalogCacheSnapshot? {
         if (hydratedFromCache) return null
         hydratedFromCache = true
 
@@ -255,10 +272,9 @@ object HomeRepository {
         AniListHeroArtwork.hydrate(snapshot.heroArtwork)
         AniListHeroArtwork.hydrateAttempts(snapshot.attemptedArtwork)
 
-        val restored = currentDefinitions.mapNotNull { definition ->
+        val restored = definitions.mapNotNull { definition ->
             if (cachedSections.containsKey(definition.cacheKey)) return@mapNotNull null
-            val row = snapshot.rows[definition.cacheKey]?.takeIf { it.items.isNotEmpty() }
-                ?: return@mapNotNull null
+            val row = snapshot.rows[definition.cacheKey] ?: return@mapNotNull null
             fetchedAtByKey = fetchedAtByKey + (definition.cacheKey to row.fetchedAtEpochMs)
             definition.cacheKey to definition.toSection(row)
         }
@@ -284,9 +300,7 @@ object HomeRepository {
             fetchedAtByKey = fetchedAtByKey,
             // Recorded per row rather than inferred at read time: the cache holds only keys and items,
             // and a key cannot say whether the row it belongs to is about recency.
-            volatileCacheKeys = currentDefinitions
-                .filter(HomeCatalogDefinition::isRecencyBased)
-                .mapTo(mutableSetOf(), HomeCatalogDefinition::cacheKey),
+            volatileCacheKeys = volatileCacheKeys,
         )
     }
 
@@ -489,25 +503,27 @@ object HomeRepository {
     private suspend fun fetchAniListHomePages(
         definitions: List<HomeCatalogDefinition>,
         forceRefresh: Boolean,
-    ): Map<String, CatalogPage> {
-        val catalogIds = definitions
-            .filter { it.source == HomeCatalogSource.ANILIST }
-            .map(HomeCatalogDefinition::catalogId)
-        if (catalogIds.isEmpty()) return emptyMap()
+    ): Result<Map<String, CatalogPage>> {
+        val catalogIds = definitions.mapNotNull { definition ->
+            when (definition.source) {
+                HomeCatalogSource.ANILIST -> definition.catalogId
+                HomeCatalogSource.DAILY_RANKING -> "trending"
+                HomeCatalogSource.ADDON -> null
+            }
+        }.distinct()
+        if (catalogIds.isEmpty()) return Result.success(emptyMap())
 
         return try {
-            if (ContentModeRepository.mode.value == ContentMode.Manga) {
+            val pages = if (ContentModeRepository.mode.value == ContentMode.Manga) {
                 AniListCatalogSource.resolveHomeRows(catalogIds, HOME_CATALOG_PREVIEW_FETCH_LIMIT, forceRefresh)
-            } else PublicAnimeSource.homeRows(
-                catalogIds = catalogIds,
-                maxItems = HOME_CATALOG_PREVIEW_FETCH_LIMIT,
-                forceRefresh = forceRefresh,
-            )
+            } else {
+                PublicAnimeSource.homeRows(catalogIds, HOME_CATALOG_PREVIEW_FETCH_LIMIT, forceRefresh)
+            }
+            Result.success(pages)
         } catch (error: CancellationException) {
             throw error
-        } catch (_: Throwable) {
-            // Not fatal — toSection() retries each row individually and surfaces the error there.
-            emptyMap()
+        } catch (error: Throwable) {
+            Result.failure(error)
         }
     }
 
