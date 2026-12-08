@@ -1,5 +1,7 @@
 package com.nuvio.app.features.anivio
 
+import com.nuvio.app.features.anime.AnimeEpisodeIds
+
 import com.nuvio.app.core.anivio.AnivioClient
 import com.nuvio.app.core.anivio.AnivioEpisode
 import com.nuvio.app.core.anivio.AnivioMedia
@@ -117,6 +119,7 @@ object AnivioMetaSource {
             moreLikeThis = moreLikeThis,
             moreLikeThisSource = MoreLikeThisSource.ANIVIO.takeIf { moreLikeThis.isNotEmpty() },
             relatedTitles = relatedTitles,
+            animeEpisodeIds = AnimeEpisodeIds(aniListId = this.id, malId = idMal),
             videos = buildAnivioEpisodeVideos(
                 id = id,
                 type = type,

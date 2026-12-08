@@ -74,6 +74,7 @@ import com.nuvio.app.core.ui.NuvioProgressBar
 import com.nuvio.app.core.ui.nuvioCardDepth
 import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.core.ui.posterCardClickable
+import com.nuvio.app.features.anime.rememberAnimeEpisodeAnnotations
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaEpisodeCardStyle
 import com.nuvio.app.features.details.MetaVideo
@@ -354,9 +355,19 @@ fun DetailSeriesContent(
                         }
                     }
                     val selectedRange = episodeRanges.firstOrNull { it.firstEpisode == selectedRangeStart }
-                    val displayedEpisodes = selectedRange?.let { range ->
-                        seasonEpisodes.filter { episode -> episode.episode?.let { it in range } == true }
-                    } ?: seasonEpisodes
+                    val visibleEpisodes = remember(seasonEpisodes, selectedRange) {
+                        selectedRange?.let { range ->
+                            seasonEpisodes.filter { episode -> episode.episode?.let { it in range } == true }
+                        } ?: seasonEpisodes
+                    }
+                    val ids = meta.animeEpisodeIds
+                    val numbers = remember(ids, visibleEpisodes) {
+                        visibleEpisodes.mapNotNull { ids?.episodeNumber(it) }
+                    }
+                    val annotations = rememberAnimeEpisodeAnnotations(ids, numbers)
+                    val displayedEpisodes = remember(visibleEpisodes, ids, annotations) {
+                        visibleEpisodes.map { annotations.annotate(ids, it) }
+                    }
                     if (episodeRanges.isNotEmpty() && selectedRange != null) {
                         EpisodeRangeChipRow(
                             ranges = episodeRanges,
@@ -896,14 +907,17 @@ private fun EpisodeHorizontalCard(
                 ),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            EpisodeCodeBadge(
-                text = video.episodeBadge(),
-                textSize = metrics.badgeTextSize,
-                radius = metrics.badgeRadius,
-                horizontalPadding = metrics.badgeHorizontalPadding,
-                verticalPadding = metrics.badgeVerticalPadding,
-                backgroundAlpha = 0.42f,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                EpisodeCodeBadge(
+                    text = video.episodeBadge(),
+                    textSize = metrics.badgeTextSize,
+                    radius = metrics.badgeRadius,
+                    horizontalPadding = metrics.badgeHorizontalPadding,
+                    verticalPadding = metrics.badgeVerticalPadding,
+                    backgroundAlpha = 0.65f,
+                )
+                if (!isUnreleased) EpisodeAnnotationBadges(video)
+            }
 
             Text(
                 text = video.title,
@@ -1160,6 +1174,26 @@ private fun EpisodeCodeBadge(
 }
 
 @Composable
+internal fun EpisodeAnnotationBadges(video: MetaVideo, modifier: Modifier = Modifier) {
+    if (!video.isFiller && video.hasDub != true && video.hasSub != true) return
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (video.isFiller) EpisodeAnnotationBadge(stringResource(Res.string.details_episode_filler))
+        if (video.hasSub == true) EpisodeAnnotationBadge(stringResource(Res.string.details_episode_sub))
+        if (video.hasDub == true) EpisodeAnnotationBadge(stringResource(Res.string.details_episode_dub))
+    }
+}
+
+@Composable
+private fun EpisodeAnnotationBadge(text: String) = EpisodeCodeBadge(
+    text = text,
+    textSize = 10.sp,
+    radius = 5.dp,
+    horizontalPadding = 5.dp,
+    verticalPadding = 3.dp,
+    backgroundAlpha = 0.78f,
+)
+
+@Composable
 private fun ImdbEpisodeRatingBadge(
     rating: String,
     logoWidth: Dp,
@@ -1286,6 +1320,7 @@ private fun EpisodeListCard(
                 if (isUnreleased) {
                     UpcomingEpisodeBadge(Modifier.align(Alignment.BottomStart).padding(8.dp))
                 } else {
+                    EpisodeAnnotationBadges(video, Modifier.align(Alignment.BottomStart).padding(8.dp))
                     NuvioAnimatedWatchedBadge(
                         isVisible = isWatched,
                         modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),

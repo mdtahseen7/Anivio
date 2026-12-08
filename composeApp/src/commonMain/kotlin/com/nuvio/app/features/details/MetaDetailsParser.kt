@@ -237,6 +237,8 @@ internal object MetaDetailsParser {
                 runtime = video.int("runtime"),
                 rating = video.string("rating")?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 },
                 streams = video.embeddedStreams(),
+                hasDub = video.boolean("hasDub") ?: video.boolean("isDub"),
+                hasSub = video.boolean("hasSub") ?: video.boolean("isSub"),
             )
         }
 

@@ -2740,5 +2740,10 @@
     <string name="settings_playback_night_mode_exoplayer">Raises quiet audio during PCM playback in ExoPlayer.</string>
     <string name="home_show_premieres">Show premieres</string>
     <string name="home_show_premieres_description">Show first episodes for anime you plan to watch next to Continue Watching.</string>
+    <string name="details_episode_filler">Filler</string>
+    <string name="details_episode_dub">Dub</string>
+    <string name="details_episode_sub">Sub</string>
+    <string name="settings_playback_skip_filler_episodes">Skip filler episodes</string>
+    <string name="settings_playback_skip_filler_episodes_description">Skip confirmed filler when playing the next episode. You can still select filler from the episode list.</string>
 </resources>
 

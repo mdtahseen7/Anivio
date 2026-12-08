@@ -644,6 +644,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         isSeries = isSeries,
         showEpisodesPanel = showEpisodesPanel,
         allEpisodes = playerMetaVideos,
+        animeEpisodeIds = playerAnimeEpisodeIds,
         parentMetaType = parentMetaType,
         parentMetaId = parentMetaId,
         activeSeasonNumber = activeSeasonNumber,

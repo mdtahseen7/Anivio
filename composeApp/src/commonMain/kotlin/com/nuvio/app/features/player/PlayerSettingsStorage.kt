@@ -25,6 +25,8 @@ internal expect object PlayerSettingsStorage {
     fun saveVideoEnhancement(value: String)
     fun loadExoChaptersEnabled(): Boolean?
     fun saveExoChaptersEnabled(value: Boolean)
+    fun loadSkipFillerEpisodes(): Boolean?
+    fun saveSkipFillerEpisodes(value: Boolean)
     fun loadPreloadNextEpisode(): Boolean?
     fun savePreloadNextEpisode(value: Boolean)
     fun loadDataSaverEnabled(): Boolean?

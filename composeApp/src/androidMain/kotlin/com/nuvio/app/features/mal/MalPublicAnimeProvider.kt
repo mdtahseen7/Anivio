@@ -1,5 +1,7 @@
 package com.nuvio.app.features.mal
 
+import com.nuvio.app.features.anime.AnimeEpisodeIds
+
 import com.nuvio.app.core.anilist.AniZipClient
 import com.nuvio.app.core.anilist.artworkUrl
 import com.nuvio.app.core.anilist.clearLogoUrl
@@ -242,6 +244,7 @@ object MalPublicAnimeProvider : PublicAnimeFallbackProvider {
             genres = genres.map { it.name },
             productionCompanies = studios.map { MetaCompany(it.name) },
             links = listOf(MetaLink("MyAnimeList", "external", "https://myanimelist.net/anime/$id")),
+            animeEpisodeIds = AnimeEpisodeIds(aniListId = parseAniListMediaId(canonicalId), malId = id),
             videos = episodes,
         )
     }

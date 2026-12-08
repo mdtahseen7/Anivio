@@ -10,10 +10,13 @@ import com.nuvio.app.core.anilist.AniListMediaDetail
 import com.nuvio.app.core.anilist.AniListStaffEdge
 import com.nuvio.app.core.anilist.AniZipClient
 import com.nuvio.app.core.anilist.AniZipResponse
+import com.nuvio.app.core.anilist.anilistId
 import com.nuvio.app.core.anilist.FanartClient
 import com.nuvio.app.core.anilist.clearLogoUrl
 import com.nuvio.app.core.anilist.fanartUrl
 import com.nuvio.app.core.anilist.imdbId
+import com.nuvio.app.core.anilist.malId
+import com.nuvio.app.features.anime.AnimeEpisodeIds
 import com.nuvio.app.core.anilist.KitsuEpisode
 import com.nuvio.app.core.anilist.TvdbArtwork
 import com.nuvio.app.core.anilist.TvdbClient
@@ -426,6 +429,10 @@ object AniListMetaSource {
             franchiseRelations = franchiseRelations(),
             animeReviews = aniListReviews(),
             hasScheduledVideos = nextAiringEpisode != null,
+            animeEpisodeIds = AnimeEpisodeIds(
+                aniListId = id,
+                malId = idMal ?: aniZip?.takeIf { it.anilistId()?.toIntOrNull() == id }?.malId()?.toIntOrNull(),
+            ),
             trailers = trailerOrNull(),
             links = externalLinks.mapNotNull { link ->
                 val url = link.url?.takeIf { it.isNotBlank() } ?: return@mapNotNull null

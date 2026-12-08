@@ -4,10 +4,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.network.NetworkStatusRepository
+import com.nuvio.app.features.anime.AnimeEpisodeAnnotationsRepository
+import com.nuvio.app.features.anime.fillerPageForEpisode
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.isReleasedBy
 import com.nuvio.app.features.discord.DiscordAuth
 import com.nuvio.app.features.discord.DiscordWatchingActivity
 import com.nuvio.app.features.p2p.P2pSettingsRepository
@@ -23,6 +30,7 @@ import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.hasLikelyExpiringPlaybackCredentials
 import com.nuvio.app.features.tracking.TrackingScrobbleAction
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
+import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import com.nuvio.app.features.watching.application.WatchingState
 import kotlinx.coroutines.CancellationException
@@ -63,15 +71,20 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     }
 
     LaunchedEffect(parentMetaType, parentMetaId) {
-        playerMetaVideos = MetaDetailsRepository.peek(parentMetaType, parentMetaId)?.videos ?: emptyList()
+        val cached = MetaDetailsRepository.peek(parentMetaType, parentMetaId)
+        playerAnimeEpisodeIds = cached?.animeEpisodeIds
+        playerMetaVideos = cached?.videos.orEmpty()
         if (playerMetaVideos.isEmpty()) {
-            playerMetaVideos = MetaDetailsRepository.fetch(parentMetaType, parentMetaId)?.videos ?: emptyList()
+            val loaded = MetaDetailsRepository.fetch(parentMetaType, parentMetaId)
+            playerAnimeEpisodeIds = loaded?.animeEpisodeIds
+            playerMetaVideos = loaded?.videos.orEmpty()
         }
     }
 
     LaunchedEffect(metaUiState.meta, parentMetaType, parentMetaId) {
         val currentMeta = metaUiState.meta ?: return@LaunchedEffect
         if (currentMeta.type == parentMetaType && currentMeta.id == parentMetaId) {
+            playerAnimeEpisodeIds = currentMeta.animeEpisodeIds
             playerMetaVideos = currentMeta.videos
         }
     }
@@ -529,14 +542,47 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         }
     }
 
+    val skipFiller = playerSettingsUiState.skipFillerEpisodes
+    val animeIds = playerAnimeEpisodeIds
+    val networkStatus by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
+    val allowFillerRequests = !playerSettingsUiState.dataSaverEnabled && !networkStatus.isOfflineLike
+    val upcomingFillerCandidates = remember(skipFiller, animeIds, playerMetaVideos, activeSeasonNumber, activeEpisodeNumber) {
+        if (!skipFiller || animeIds?.malId == null) emptyList()
+        else PlayerNextEpisodeRules.episodesAfter(playerMetaVideos, activeSeasonNumber, activeEpisodeNumber)
+            .takeWhile { it.isReleasedBy(CurrentDateProvider.todayIsoDate()) && animeIds.episodeNumber(it) != null }
+    }
+    val confirmedFillerIds by key(animeIds, upcomingFillerCandidates, allowFillerRequests) {
+        produceState<Set<String>?>(null) {
+            val confirmed = mutableSetOf<String>()
+            if (animeIds != null) {
+                val pages = upcomingFillerCandidates.groupBy { fillerPageForEpisode(checkNotNull(animeIds.episodeNumber(it))) }
+                for (page in pages.values.take(3)) {
+                    val numbers = page.mapNotNull(animeIds::episodeNumber)
+                    val filler = AnimeEpisodeAnnotationsRepository.fillerEpisodes(animeIds.malId, numbers, allowFillerRequests)
+                    for (video in page) {
+                        if (animeIds.episodeNumber(video) !in filler && !video.isFiller) break
+                        confirmed.add(video.id)
+                    }
+                    if (page.any { it.id !in confirmed }) break
+                }
+            }
+            value = confirmed
+        }
+    }
+
     LaunchedEffect(
         playerMetaVideos,
         activeSeasonNumber,
         activeEpisodeNumber,
+        skipFiller,
+        upcomingFillerCandidates.isNotEmpty(),
+        confirmedFillerIds,
         watchProgressUiState.entries,
         watchedUiState.watchedKeys,
     ) {
-        if (!isSeries || playerMetaVideos.isEmpty()) {
+        if (!isSeries || playerMetaVideos.isEmpty() ||
+            (upcomingFillerCandidates.isNotEmpty() && confirmedFillerIds == null)
+        ) {
             nextEpisodeInfo = null
             return@LaunchedEffect
         }
@@ -546,6 +592,8 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
             videos = playerMetaVideos,
             currentSeason = curSeason,
             currentEpisode = curEpisode,
+            skipFillerEpisodes = skipFiller,
+            confirmedFillerIds = confirmedFillerIds.orEmpty(),
         )
         val nextSeason = nextVideo?.season
         val nextEpisode = nextVideo?.episode

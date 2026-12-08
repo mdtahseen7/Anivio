@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.anime.AnimeEpisodeIds
+
 import androidx.compose.runtime.Composable
 import com.nuvio.app.features.details.MetaDetailsUiState
 import com.nuvio.app.features.details.MetaVideo
@@ -64,6 +66,7 @@ internal fun PlayerScreenModalHosts(
     isSeries: Boolean,
     showEpisodesPanel: Boolean,
     allEpisodes: List<MetaVideo>,
+    animeEpisodeIds: AnimeEpisodeIds?,
     parentMetaType: String,
     parentMetaId: String,
     activeSeasonNumber: Int?,
@@ -184,6 +187,7 @@ internal fun PlayerScreenModalHosts(
         PlayerEpisodesPanel(
             visible = showEpisodesPanel,
             episodes = allEpisodes,
+            animeEpisodeIds = animeEpisodeIds,
             parentMetaType = parentMetaType,
             parentMetaId = parentMetaId,
             currentSeason = activeSeasonNumber,

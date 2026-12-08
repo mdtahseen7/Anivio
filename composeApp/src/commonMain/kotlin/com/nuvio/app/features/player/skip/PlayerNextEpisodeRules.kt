@@ -1,6 +1,8 @@
 package com.nuvio.app.features.player.skip
 
 import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.details.isReleasedBy
+import com.nuvio.app.features.watchprogress.CurrentDateProvider
 
 object PlayerNextEpisodeRules {
 
@@ -8,8 +10,19 @@ object PlayerNextEpisodeRules {
         videos: List<MetaVideo>,
         currentSeason: Int?,
         currentEpisode: Int?,
-    ): MetaVideo? {
-        if (currentSeason == null || currentEpisode == null) return null
+        skipFillerEpisodes: Boolean = false,
+        confirmedFillerIds: Set<String> = emptySet(),
+    ): MetaVideo? = episodesAfter(videos, currentSeason, currentEpisode).firstOrNull { episode ->
+        !skipFillerEpisodes || !(episode.isFiller || episode.id in confirmedFillerIds) ||
+            !episode.isReleasedBy(CurrentDateProvider.todayIsoDate())
+    }
+
+    internal fun episodesAfter(
+        videos: List<MetaVideo>,
+        currentSeason: Int?,
+        currentEpisode: Int?,
+    ): List<MetaVideo> {
+        if (currentSeason == null || currentEpisode == null) return emptyList()
         val sortedEpisodes = videos
             .filter { it.season != null && it.episode != null }
             .sortedWith(
@@ -20,8 +33,8 @@ object PlayerNextEpisodeRules {
         val currentIndex = sortedEpisodes.indexOfFirst {
             it.season == currentSeason && it.episode == currentEpisode
         }
-        if (currentIndex < 0) return null
-        return sortedEpisodes.getOrNull(currentIndex + 1)
+        if (currentIndex < 0) return emptyList()
+        return sortedEpisodes.subList(currentIndex + 1, sortedEpisodes.size)
     }
 
     fun shouldShowNextEpisodeCard(

@@ -1,5 +1,6 @@
 package com.nuvio.app.features.details
 
+import com.nuvio.app.features.anime.AnimeEpisodeIds
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.streams.StreamItem
 import kotlinx.serialization.Serializable
@@ -46,6 +47,7 @@ data class MetaDetails(
     val trailers: List<MetaTrailer> = emptyList(),
     val links: List<MetaLink> = emptyList(),
     val videos: List<MetaVideo> = emptyList(),
+    val animeEpisodeIds: AnimeEpisodeIds? = null,
 )
 
 data class MangaInfo(
@@ -138,6 +140,9 @@ data class MetaVideo(
     val streams: List<StreamItem> = emptyList(),
     /** Franchise season used by UI labels. [season] remains the playback and progress coordinate. */
     val displaySeasonNumber: Int? = null,
+    val isFiller: Boolean = false,
+    val hasDub: Boolean? = null,
+    val hasSub: Boolean? = null,
 ) {
     val seasonForDisplay: Int? get() = displaySeasonNumber ?: season
 }

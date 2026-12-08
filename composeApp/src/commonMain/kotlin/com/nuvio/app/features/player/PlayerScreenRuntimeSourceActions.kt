@@ -494,7 +494,9 @@ internal fun PlayerScreenRuntime.openSourcesPanel() {
 internal fun PlayerScreenRuntime.openEpisodesPanel() {
     if (playerMetaVideos.isEmpty()) {
         scope.launch {
-            playerMetaVideos = MetaDetailsRepository.fetch(parentMetaType, parentMetaId)?.videos ?: emptyList()
+            val meta = MetaDetailsRepository.fetch(parentMetaType, parentMetaId)
+            playerAnimeEpisodeIds = meta?.animeEpisodeIds
+            playerMetaVideos = meta?.videos.orEmpty()
         }
     }
     showEpisodesPanel = true

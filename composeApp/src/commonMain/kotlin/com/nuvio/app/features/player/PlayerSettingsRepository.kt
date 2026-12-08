@@ -79,6 +79,7 @@ data class PlayerSettingsUiState(
     val videoEnhancement: VideoEnhancement = VideoEnhancement.Off,
     val enhancementResolution: EnhancementResolution = EnhancementResolution.Native2k,
     val preloadNextEpisode: Boolean = true,
+    val skipFillerEpisodes: Boolean = false,
     val dataSaverEnabled: Boolean = false,
     val preferSameServer: Boolean = true,
     val defaultServerKey: String = "",
@@ -178,6 +179,7 @@ object PlayerSettingsRepository {
     private var videoEnhancement = VideoEnhancement.Off
     private var enhancementResolution = EnhancementResolution.Native2k
     private var preloadNextEpisode: Boolean = true
+    private var skipFillerEpisodes = false
     private var dataSaverEnabled: Boolean = false
     private var preferSameServer: Boolean = true
     private var defaultServerKey: String = ""
@@ -275,6 +277,7 @@ object PlayerSettingsRepository {
         videoEnhancement = VideoEnhancement.Off
         enhancementResolution = EnhancementResolution.Native2k
         preloadNextEpisode = true
+        skipFillerEpisodes = false
         dataSaverEnabled = false
         preferSameServer = true
         defaultServerKey = ""
@@ -365,6 +368,7 @@ object PlayerSettingsRepository {
         videoEnhancement = VideoEnhancement.fromStorage(PlayerSettingsStorage.loadVideoEnhancement())
         enhancementResolution = EnhancementResolution.fromStorage(PlayerSettingsStorage.loadEnhancementResolution())
         preloadNextEpisode = PlayerSettingsStorage.loadPreloadNextEpisode() ?: true
+        skipFillerEpisodes = PlayerSettingsStorage.loadSkipFillerEpisodes() ?: false
         dataSaverEnabled = PlayerSettingsStorage.loadDataSaverEnabled() ?: false
         preferSameServer = PlayerSettingsStorage.loadPreferSameServer() ?: true
         defaultServerKey = PlayerSettingsStorage.loadDefaultServerKey() ?: ""
@@ -1189,6 +1193,14 @@ object PlayerSettingsRepository {
         publish()
     }
 
+    fun setSkipFillerEpisodes(value: Boolean) {
+        ensureLoaded()
+        if (skipFillerEpisodes == value) return
+        skipFillerEpisodes = value
+        PlayerSettingsStorage.saveSkipFillerEpisodes(value)
+        publish()
+    }
+
     fun setPreloadNextEpisode(value: Boolean) {
         ensureLoaded()
         preloadNextEpisode = value
@@ -1284,6 +1296,7 @@ object PlayerSettingsRepository {
             videoEnhancement = videoEnhancement,
             enhancementResolution = enhancementResolution,
             preloadNextEpisode = preloadNextEpisode,
+            skipFillerEpisodes = skipFillerEpisodes,
             dataSaverEnabled = dataSaverEnabled,
             preferSameServer = preferSameServer,
             defaultServerKey = defaultServerKey,

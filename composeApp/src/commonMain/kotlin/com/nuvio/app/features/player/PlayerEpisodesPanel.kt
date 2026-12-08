@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -48,14 +49,19 @@ import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.ui.NuvioAnimatedWatchedBadge
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.anime.AnimeEpisodeIds
+import com.nuvio.app.features.anime.rememberAnimeEpisodeAnnotations
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.details.components.EpisodeAnnotationBadges
+import com.nuvio.app.features.details.isReleasedBy
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamCard
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.streams.isSelectableForPlayback
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
+import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import com.nuvio.app.features.watching.application.WatchingState
 import nuvio.composeapp.generated.resources.Res
@@ -93,6 +99,7 @@ fun PlayerEpisodesPanel(
     onBackToEpisodes: () -> Unit,
     onReloadEpisodeStreams: () -> Unit,
     onDismiss: () -> Unit,
+    animeEpisodeIds: AnimeEpisodeIds? = null,
     modifier: Modifier = Modifier,
 ) {
     PlayerSidePanel(
@@ -132,6 +139,7 @@ fun PlayerEpisodesPanel(
             } else {
                 EpisodesListPanelContent(
                     episodes = episodes,
+                    animeEpisodeIds = animeEpisodeIds,
                     parentMetaType = parentMetaType,
                     parentMetaId = parentMetaId,
                     currentSeason = currentSeason,
@@ -157,6 +165,7 @@ data class EpisodeStreamsPanelState(
 @Composable
 private fun EpisodesListPanelContent(
     episodes: List<MetaVideo>,
+    animeEpisodeIds: AnimeEpisodeIds?,
     parentMetaType: String,
     parentMetaId: String,
     currentSeason: Int?,
@@ -191,6 +200,14 @@ private fun EpisodesListPanelContent(
     }
     val seasonListState = rememberLazyListState()
     val episodeListState = rememberLazyListState()
+    val visibleEpisodeNumbers by remember(episodeListState, seasonEpisodes, animeEpisodeIds) {
+        derivedStateOf {
+            episodeListState.layoutInfo.visibleItemsInfo.mapNotNull { item ->
+                seasonEpisodes.getOrNull(item.index)?.let { animeEpisodeIds?.episodeNumber(it) }
+            }
+        }
+    }
+    val annotations = rememberAnimeEpisodeAnnotations(animeEpisodeIds, visibleEpisodeNumbers)
     var positionedSeasonRow by remember(availableSeasons) { mutableStateOf(false) }
     var positionedEpisodeList by remember(selectedSeason) { mutableStateOf(false) }
 
@@ -286,7 +303,7 @@ private fun EpisodesListPanelContent(
                             episode = episode,
                         )
                     EpisodeRow(
-                        episode = episode,
+                        episode = annotations.annotate(animeEpisodeIds, episode),
                         isCurrent = isCurrent,
                         isWatched = isWatched,
                         blurUnwatchedEpisodes = blurUnwatchedEpisodes,
@@ -421,6 +438,7 @@ private fun EpisodeRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (episode.isReleasedBy(CurrentDateProvider.todayIsoDate())) EpisodeAnnotationBadges(episode)
             episode.released?.takeIf { it.isNotBlank() }?.let { released ->
                 Text(
                     text = formatReleaseDateForDisplay(released),

@@ -1202,6 +1202,14 @@ private fun PlaybackSettingsSection(
                     isTablet = isTablet,
                     onCheckedChange = PlayerSettingsRepository::setStreamAutoPlayNextEpisodeEnabled,
                 )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_playback_skip_filler_episodes),
+                    description = stringResource(Res.string.settings_playback_skip_filler_episodes_description),
+                    checked = autoPlayPlayerSettings.skipFillerEpisodes,
+                    isTablet = isTablet,
+                    onCheckedChange = PlayerSettingsRepository::setSkipFillerEpisodes,
+                )
                 if (autoPlayPlayerSettings.streamAutoPlayNextEpisodeEnabled) {
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(

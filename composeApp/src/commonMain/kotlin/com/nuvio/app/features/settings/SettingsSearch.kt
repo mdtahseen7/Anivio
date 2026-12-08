@@ -995,6 +995,7 @@ internal fun settingsSearchEntries(
         Triple("Audio processing", "Audio delay amplification downmix output channels center mix", SettingsPage.PlaybackLanguages),
         Triple("Player interface", "Switch engine on error detailed loading status pause overlay chapter markers", SettingsPage.PlaybackPlayer),
         Triple("Preload next episode", "Make current server default same server autoplay", SettingsPage.PlaybackUpNext),
+        Triple("Skip filler episodes", "Ignore filler when playing next", SettingsPage.PlaybackUpNext),
         Triple("Recent searches", "Enable disable search history privacy", SettingsPage.ContentDiscovery),
         Triple("Supporters & Contributors", "Community credits GitHub Nuvio", SettingsPage.SupportersContributors),
         Triple("Update channel", "Stable beta preview releases", SettingsPage.AboutSettings),
