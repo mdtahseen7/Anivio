@@ -51,6 +51,9 @@ import com.nuvio.app.core.ui.LocalNuvioBottomNavigationOverlayPadding
 import com.nuvio.app.core.ui.LocalNuvioNavBarScrollState
 import com.nuvio.app.core.ui.NuvioCircularGlassButton
 import com.nuvio.app.core.ui.NuvioScreen
+import com.nuvio.app.core.ui.NuvioShelfSection
+import com.nuvio.app.features.home.components.HomePosterCard
+import androidx.compose.foundation.layout.PaddingValues
 import com.nuvio.app.core.ui.NuvioNetworkOfflineCard
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.rememberHeroStretchState
@@ -96,6 +99,7 @@ import com.nuvio.app.features.watched.watchedItemKey
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.features.watchprogress.CachedInProgressItem
 import com.nuvio.app.features.watchprogress.CachedNextUpItem
+import com.nuvio.app.features.watchprogress.ContinueWatchingClickAction
 import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
@@ -172,7 +176,6 @@ fun HomeScreen(
     val addonsUiState by AddonRepository.uiState.collectAsStateWithLifecycle()
     val contentMode by ContentModeRepository.mode.collectAsStateWithLifecycle()
     val homeUiState by HomeRepository.uiState.collectAsStateWithLifecycle()
-    val homeHeroState = rememberHomeHeroState(homeUiState.heroItems)
     val homeSettingsUiState by remember {
         HomeCatalogSettingsRepository.snapshot()
         HomeCatalogSettingsRepository.uiState
@@ -798,6 +801,10 @@ fun HomeScreen(
         }
     }
 
+    val libraryPremieres = if (contentMode == ContentMode.Anime &&
+        continueWatchingPreferences.isVisible && continueWatchingPreferences.showPremieres
+    ) rememberHomeLibraryPremieres(activeProfileId) else emptyList()
+
     val showHeroSlot = homeSettingsUiState.heroEnabled
     val isResolvingHeroSources = enabledAddons.any { it.isRefreshing } || homeUiState.isLoading
     val showHeroSkeleton = showHeroSlot &&
@@ -916,6 +923,7 @@ fun HomeScreen(
         NuvioScreen(
             modifier = Modifier
                 .fillMaxSize()
+                .homeFeedTestTag()
                 .then(heroStretchModifier)
                 .then(
                     LocalNuvioNavBarScrollState.current?.let { navState ->
@@ -935,17 +943,20 @@ fun HomeScreen(
                             mobileBelowSectionHeightHint = mobileHeroBelowSectionHeightHint,
                         )
 
-                        homeUiState.heroItems.isNotEmpty() -> HomeHeroSection(
-                            items = homeHeroState.items,
-                            modifier = Modifier,
-                            viewportHeight = maxHeight,
-                            mobileBelowSectionHeightHint = mobileHeroBelowSectionHeightHint,
-                            listState = homeListState,
-                            stretchPx = { heroStretchState.stretchPx },
-                            showImdbRating = homeHeroState.showImdbRating,
-                            showMdbListRatings = homeHeroState.showMdbListRatings,
-                            onItemClick = onPosterClick,
-                        )
+                        homeUiState.heroItems.isNotEmpty() -> {
+                            val homeHeroState = rememberHomeHeroState(homeUiState.heroItems)
+                            HomeHeroSection(
+                                items = homeHeroState.items,
+                                modifier = Modifier,
+                                viewportHeight = maxHeight,
+                                mobileBelowSectionHeightHint = mobileHeroBelowSectionHeightHint,
+                                listState = homeListState,
+                                stretchPx = { heroStretchState.stretchPx },
+                                showImdbRating = homeHeroState.showImdbRating,
+                                showMdbListRatings = homeHeroState.showMdbListRatings,
+                                onItemClick = onPosterClick,
+                            )
+                        }
 
                         else -> HomeHeroReservedSpace(
                             modifier = Modifier,
@@ -974,6 +985,8 @@ fun HomeScreen(
                         disintegrationRequest = continueWatchingDisintegrationRequest,
                         onLoadMoreNextUp = loadMoreNextUp.value.takeIf { canLoadMoreNextUp },
                         isResolvingNextUp = isResolvingNextUp,
+                        premieres = libraryPremieres,
+                        onPremiereClick = onPosterClick,
                     )
                     items(3) {
                         HomeSkeletonRow(
@@ -983,7 +996,7 @@ fun HomeScreen(
                 }
 
                 homeUiState.sections.isEmpty() && homeUiState.heroItems.isEmpty() &&
-                    (!continueWatchingPreferences.isVisible || !(hasContinueWatchingRows || canLoadMoreNextUp)) &&
+                    (!continueWatchingPreferences.isVisible || !(hasContinueWatchingRows || canLoadMoreNextUp || libraryPremieres.isNotEmpty())) &&
                     !hasRenderableCollectionRows && !hasRenderableDiscoverySections -> {
                     item {
                         if (networkStatusUiState.isOfflineLike) {
@@ -1034,6 +1047,8 @@ fun HomeScreen(
                         disintegrationRequest = continueWatchingDisintegrationRequest,
                         onLoadMoreNextUp = loadMoreNextUp.value.takeIf { canLoadMoreNextUp },
                         isResolvingNextUp = isResolvingNextUp,
+                        premieres = libraryPremieres,
+                        onPremiereClick = onPosterClick,
                     )
 
                     keyedEnabledHomeItems.forEach { keyedSettingsItem ->
@@ -1202,6 +1217,8 @@ private fun LazyListScope.homeContinueWatchingSections(
     onItemLongPress: ((ContinueWatchingItem) -> Unit)?,
     disintegrationRequest: DisintegrationRequest<String>?,
     onLoadMoreNextUp: (() -> Unit)?,
+    premieres: List<MetaPreview>,
+    onPremiereClick: ((MetaPreview) -> Unit)?,
     isResolvingNextUp: Boolean,
 ) {
     if (!preferences.isVisible) return
@@ -1242,6 +1259,20 @@ private fun LazyListScope.homeContinueWatchingSections(
                 onItemLongPress = onItemLongPress,
                 disintegrationRequest = disintegrationRequest,
             )
+        }
+    }
+
+    if (premieres.isNotEmpty()) {
+        item(key = "home_library_premieres") {
+            NuvioShelfSection(
+                title = stringResource(Res.string.home_premieres),
+                entries = premieres,
+                headerHorizontalPadding = sectionPadding,
+                rowContentPadding = PaddingValues(horizontal = sectionPadding),
+                key = MetaPreview::id,
+            ) { item ->
+                HomePosterCard(item = item, onClick = onPremiereClick?.let { open -> { open(item) } })
+            }
         }
     }
 
@@ -1692,10 +1723,7 @@ internal fun splitUpcomingItems(
         return items to emptyList()
     }
 
-    val (upcoming, main) = items.partition { item ->
-        item.isNextUp && parseReleaseDateToEpochMs(item.released)
-            ?.let { releaseEpochMs -> releaseEpochMs > nowEpochMs } == true
-    }
+    val (upcoming, main) = items.partition { item -> item.isUpcoming(nowEpochMs) }
     val sortedUpcoming = upcoming.sortedWith { first, second ->
         val firstRelease = parseReleaseDateToEpochMs(first.released)
         val secondRelease = parseReleaseDateToEpochMs(second.released)
@@ -1707,6 +1735,19 @@ internal fun splitUpcomingItems(
         }
     }
     return main to sortedUpcoming
+}
+
+internal fun ContinueWatchingItem.isUpcoming(nowEpochMs: Long = WatchProgressClock.nowEpochMs()): Boolean =
+    isNextUp && parseReleaseDateToEpochMs(released)
+        ?.let { releaseEpochMs -> releaseEpochMs > nowEpochMs } == true
+
+internal fun ContinueWatchingClickAction.opensDetails(
+    item: ContinueWatchingItem,
+    nowEpochMs: Long = WatchProgressClock.nowEpochMs(),
+): Boolean = when (this) {
+    ContinueWatchingClickAction.STREAM, ContinueWatchingClickAction.SOURCE_PICKER -> false
+    ContinueWatchingClickAction.DETAILS -> true
+    ContinueWatchingClickAction.DETAILS_FOR_UPCOMING -> item.isUpcoming(nowEpochMs)
 }
 
 private fun applyStreamingStyleSort(

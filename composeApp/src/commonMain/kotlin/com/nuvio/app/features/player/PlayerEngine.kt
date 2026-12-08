@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
 interface PlayerEngineController {
+    val rendersAssNatively: Boolean get() = false
     fun configureAudio(settings: PlayerSettingsUiState) {}
     val playbackEngine: AndroidPlaybackEngine? get() = null
     fun play()

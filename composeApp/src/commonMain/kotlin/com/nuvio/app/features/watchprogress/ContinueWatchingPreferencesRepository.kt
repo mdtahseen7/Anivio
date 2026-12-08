@@ -33,6 +33,10 @@ private data class StoredContinueWatchingPreferences(
     val showResumePromptOnLaunch: Boolean = true,
     @SerialName("sort_mode")
     val sortMode: ContinueWatchingSortMode = ContinueWatchingSortMode.DEFAULT,
+    @SerialName("show_premieres")
+    val showPremieres: Boolean = false,
+    @SerialName("click_action")
+    val clickAction: ContinueWatchingClickAction = ContinueWatchingClickAction.STREAM,
 )
 
 object ContinueWatchingPreferencesRepository {
@@ -110,6 +114,8 @@ object ContinueWatchingPreferencesRepository {
                 dismissedNextUpContentIds = stored.dismissedNextUpContentIds,
                 showResumePromptOnLaunch = stored.showResumePromptOnLaunch,
                 sortMode = stored.sortMode,
+                clickAction = stored.clickAction,
+                showPremieres = stored.showPremieres,
             )
         } else {
             ContinueWatchingPreferencesUiState()
@@ -186,6 +192,20 @@ object ContinueWatchingPreferencesRepository {
         persist()
     }
 
+    fun setShowPremieres(enabled: Boolean) {
+        ensureLoaded()
+        if (_uiState.value.showPremieres == enabled) return
+        _uiState.value = _uiState.value.copy(showPremieres = enabled)
+        persist()
+    }
+
+    fun setClickAction(action: ContinueWatchingClickAction) {
+        ensureLoaded()
+        if (_uiState.value.clickAction == action) return
+        _uiState.value = _uiState.value.copy(clickAction = action)
+        persist()
+    }
+
     fun removeDismissedNextUpKeysForContent(contentId: String) {
         ensureLoaded()
         val normalizedContentId = contentId.trim()
@@ -222,6 +242,8 @@ object ContinueWatchingPreferencesRepository {
                     dismissedNextUpContentIds = _uiState.value.dismissedNextUpContentIds,
                     showResumePromptOnLaunch = _uiState.value.showResumePromptOnLaunch,
                     sortMode = _uiState.value.sortMode,
+                    clickAction = _uiState.value.clickAction,
+                    showPremieres = _uiState.value.showPremieres,
                 ),
             ),
         )

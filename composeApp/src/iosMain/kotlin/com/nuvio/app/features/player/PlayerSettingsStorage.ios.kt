@@ -17,6 +17,14 @@ import kotlinx.serialization.json.put
 import platform.Foundation.NSUserDefaults
 
 actual object PlayerSettingsStorage {
+    actual fun loadStillWatchingEnabled(): Boolean? = loadBoolean("still_watching_enabled")
+    actual fun saveStillWatchingEnabled(value: Boolean) = saveBoolean("still_watching_enabled", value)
+    actual fun loadStillWatchingEpisodeThreshold(): Int? = loadInt("still_watching_episode_threshold")
+    actual fun saveStillWatchingEpisodeThreshold(value: Int) = saveInt("still_watching_episode_threshold", value)
+    actual fun loadNightMode(): String? = loadString("audio_night_mode")
+    actual fun saveNightMode(value: String) = saveString("audio_night_mode", value)
+    actual fun loadAssSubtitleStyle(): String? = loadString("ass_subtitle_style")
+    actual fun saveAssSubtitleStyle(value: String) = saveString("ass_subtitle_style", value)
     actual fun loadAudioDelayForDevice(key: String): Int? = loadInt("audio_device_delay:$key")
     actual fun saveAudioDelayForDevice(key: String, value: Int) = saveInt("audio_device_delay:$key", value)
     private const val autoSwitchPlaybackEngineOnErrorKey = "auto_switch_playback_engine_on_error"

@@ -18,6 +18,28 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 actual object PlayerSettingsStorage {
+    actual fun loadStillWatchingEnabled(): Boolean? = preferences?.let {
+        val key = ProfileScopedKey.of("still_watching_enabled")
+        if (it.contains(key)) it.getBoolean(key, false) else null
+    }
+    actual fun saveStillWatchingEnabled(value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of("still_watching_enabled"), value)?.apply()
+    }
+    actual fun loadStillWatchingEpisodeThreshold(): Int? = preferences?.let {
+        val key = ProfileScopedKey.of("still_watching_episode_threshold")
+        if (it.contains(key)) it.getInt(key, DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD) else null
+    }
+    actual fun saveStillWatchingEpisodeThreshold(value: Int) {
+        preferences?.edit()?.putInt(ProfileScopedKey.of("still_watching_episode_threshold"), value)?.apply()
+    }
+    actual fun loadNightMode(): String? = preferences?.getString(ProfileScopedKey.of("audio_night_mode"), null)
+    actual fun saveNightMode(value: String) {
+        preferences?.edit()?.putString(ProfileScopedKey.of("audio_night_mode"), value)?.apply()
+    }
+    actual fun loadAssSubtitleStyle(): String? = preferences?.getString(ProfileScopedKey.of("ass_subtitle_style"), null)
+    actual fun saveAssSubtitleStyle(value: String) {
+        preferences?.edit()?.putString(ProfileScopedKey.of("ass_subtitle_style"), value)?.apply()
+    }
     actual fun loadAudioDelayForDevice(key: String): Int? = preferences?.let {
         val scoped = ProfileScopedKey.of("audio_device_delay:$key")
         if (it.contains(scoped)) it.getInt(scoped, 0) else null

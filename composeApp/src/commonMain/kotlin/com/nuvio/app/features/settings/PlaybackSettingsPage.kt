@@ -1202,6 +1202,28 @@ private fun PlaybackSettingsSection(
                     isTablet = isTablet,
                     onCheckedChange = PlayerSettingsRepository::setStreamAutoPlayNextEpisodeEnabled,
                 )
+                if (autoPlayPlayerSettings.streamAutoPlayNextEpisodeEnabled) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_playback_still_watching),
+                        description = stringResource(Res.string.settings_playback_still_watching_description),
+                        checked = autoPlayPlayerSettings.stillWatchingEnabled,
+                        isTablet = isTablet,
+                        onCheckedChange = PlayerSettingsRepository::setStillWatchingEnabled,
+                    )
+                    if (autoPlayPlayerSettings.stillWatchingEnabled) {
+                        Text(stringResource(Res.string.settings_playback_still_watching_threshold) +
+                            ": ${autoPlayPlayerSettings.stillWatchingEpisodeThreshold}",
+                            modifier = Modifier.padding(horizontal = 16.dp))
+                        Slider(
+                            value = autoPlayPlayerSettings.stillWatchingEpisodeThreshold.toFloat(),
+                            onValueChange = { PlayerSettingsRepository.setStillWatchingEpisodeThreshold(it.toInt()) },
+                            valueRange = 2f..6f,
+                            steps = 3,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+                }
                 if (autoPlayPlayerSettings.streamAutoPlayNextEpisodeEnabled &&
                     autoPlayPlayerSettings.streamAutoPlayMode == StreamAutoPlayMode.MANUAL) {
                     SettingsGroupDivider(isTablet = isTablet)

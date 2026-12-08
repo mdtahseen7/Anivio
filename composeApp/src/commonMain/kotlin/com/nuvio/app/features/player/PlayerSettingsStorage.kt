@@ -3,6 +3,14 @@ package com.nuvio.app.features.player
 import kotlinx.serialization.json.JsonObject
 
 internal expect object PlayerSettingsStorage {
+    fun loadStillWatchingEnabled(): Boolean?
+    fun saveStillWatchingEnabled(value: Boolean)
+    fun loadStillWatchingEpisodeThreshold(): Int?
+    fun saveStillWatchingEpisodeThreshold(value: Int)
+    fun loadNightMode(): String?
+    fun saveNightMode(value: String)
+    fun loadAssSubtitleStyle(): String?
+    fun saveAssSubtitleStyle(value: String)
     fun loadAudioDelayForDevice(key: String): Int?
     fun saveAudioDelayForDevice(key: String, value: Int)
     fun loadAutoSwitchPlaybackEngineOnError(): Boolean?

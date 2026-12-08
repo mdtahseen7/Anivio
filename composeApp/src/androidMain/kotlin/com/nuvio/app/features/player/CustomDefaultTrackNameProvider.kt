@@ -34,6 +34,9 @@ class CustomDefaultTrackNameProvider(resources: Resources) : DefaultTrackNamePro
         return trackName
     }
 
+    fun getSubtitleTrackName(format: Format): String =
+        format.label?.takeIf { it.isNotBlank() } ?: super.getTrackName(format)
+
     companion object {
         fun formatNameFromMime(mimeType: String?): String? {
             if (mimeType == null) return null

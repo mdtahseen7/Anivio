@@ -988,6 +988,8 @@ private fun ExoPlayerSurface(
                     Log.d(TAG, "clearExternalSubtitleAndSelect: done, pending=$trackIndex position=$currentPosition")
                 }
 
+                override val rendersAssNatively: Boolean get() = useLibass
+
                 override fun applySubtitleStyle(style: SubtitleStyleState) {
                     currentSubtitleStyle = style
                     playerViewRef?.applySubtitleStyle(style, pipSubtitleScale)
@@ -1563,6 +1565,7 @@ private class NuvioLibmpvView(
                 }
             }
             override val playbackEngine = AndroidPlaybackEngine.Libmpv
+            override val rendersAssNatively: Boolean get() = true
             override fun play() {
                 if (context.canStartVideoPlayback()) setPaused(false)
             }
@@ -1618,6 +1621,7 @@ private class NuvioLibmpvView(
                         language = track.language,
                         isSelected = track.isSelected,
                         isForced = track.isForced,
+                        formatBadge = track.formatBadge,
                     )
                 }
 
@@ -1687,7 +1691,7 @@ private class NuvioLibmpvView(
 
             override fun applySubtitleStyle(style: SubtitleStyleState) {
                 executeMpv {
-                    mpv.setPropertyString("sub-ass-override", "no")
+                    mpv.setPropertyString("sub-ass-override", if (style.overrideEmbeddedStyles) "force" else "no")
                     mpv.setPropertyString("sub-color", style.textColor.toMpvColor())
                     mpv.setPropertyString("sub-back-color", style.backgroundColor.toMpvColor())
                     mpv.setPropertyString("sub-outline-color", style.outlineColor.toMpvColor())
@@ -1783,6 +1787,7 @@ private class NuvioLibmpvView(
                     label = label,
                     language = language,
                     isSelected = node.nodeBoolean("selected") ?: false,
+                    formatBadge = subtitleFormatBadgeForCodec(node.nodeString("codec")),
                     isForced = inferForcedSubtitleTrack(
                         label = label,
                         language = language,
@@ -1803,6 +1808,7 @@ private fun Format.hdrFormats(): List<String> = buildList {
 }
 
 private data class LibmpvTrack(
+    val formatBadge: SubtitleFormatBadge? = null,
     val id: Int,
     val label: String,
     val language: String?,
@@ -2200,6 +2206,13 @@ private fun ExoPlayer.extractSubtitleTracks(context: Context): List<SubtitleTrac
                 label = trackNameProvider.getTrackName(format),
                 language = format.language,
                 isSelected = group.isSelected,
+                formatBadge = when (format.sampleMimeType) {
+                    MimeTypes.TEXT_SSA -> SubtitleFormatBadge.ASS
+                    MimeTypes.APPLICATION_PGS -> SubtitleFormatBadge.PGS
+                    MimeTypes.APPLICATION_VOBSUB -> SubtitleFormatBadge.VOBSUB
+                    MimeTypes.APPLICATION_DVBSUBS -> SubtitleFormatBadge.DVB
+                    else -> subtitleFormatBadgeForCodec(format.codecs)
+                },
                 isForced = inferForcedSubtitleTrack(
                     label = format.label,
                     language = format.language,
@@ -2316,7 +2329,9 @@ private class SubtitleOffsetRenderersFactory(
         androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
             .setEnableFloatOutput(false)
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-            .setAudioProcessors(arrayOf(PlaybackAudioProcessor()))
+            .setAudioProcessors(
+                arrayOf(PlaybackAudioProcessor(), NightModeAudioProcessor { PlayerSettingsRepository.uiState.value.nightMode }),
+            )
             .build()
     override fun buildTextRenderers(
         context: Context,

@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -57,6 +59,7 @@ import com.nuvio.app.features.anilist.parseAniListMediaId
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.library.LibrarySourceMode
+import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
 import com.nuvio.app.features.streams.runCatchingUnlessCancelled
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watching.application.WatchingState
@@ -108,6 +111,7 @@ internal fun ReleaseCalendarScreen(
     LaunchedEffect(Unit) {
         LibraryRepository.ensureLoaded()
         WatchProgressRepository.ensureLoaded()
+        EpisodeReleaseNotificationsRepository.ensureLoaded()
         while (true) {
             now = EpisodeReleaseDatePlatform.nowEpochMs()
             delay(30_000)
@@ -126,6 +130,7 @@ internal fun ReleaseCalendarScreen(
     val aniList by AniListListRepository.uiState.collectAsStateWithLifecycle()
     val watchProgress by WatchProgressRepository.uiState.collectAsStateWithLifecycle()
     val watched by WatchedRepository.uiState.collectAsStateWithLifecycle()
+    val notificationState by EpisodeReleaseNotificationsRepository.uiState.collectAsStateWithLifecycle()
     val fullyWatched by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val tracked = remember(library, aniList.snapshot, watchProgress.entries, watched.watchedKeys, fullyWatched) {
         buildList {
@@ -295,7 +300,28 @@ internal fun ReleaseCalendarScreen(
                 )
             }
             items(day, key = { "${it.route}|${it.episode}|${it.airType}|${it.airAtMs}" }) { release ->
-                CalendarReleaseRow(release, zone, now, openingRoute == release.route) {
+                val preview = release.preview(matches[release.route])
+                val subscribed = remember(preview?.type, preview?.id, notificationState.subscribedShowKeys) {
+                    preview?.let { EpisodeReleaseNotificationsRepository.isSubscribed(it.type, it.id) } == true
+                }
+                CalendarReleaseRow(
+                    release = release,
+                    zone = zone,
+                    now = now,
+                    isOpening = openingRoute == release.route,
+                    subscribed = subscribed,
+                    onReminderClick = preview?.takeIf { it.type == "series" && (release.airAtMs ?: 0L) > now }?.let { title ->
+                        {
+                            EpisodeReleaseNotificationsRepository.setSubscribed(
+                                contentType = title.type,
+                                contentId = title.id,
+                                subscribed = !subscribed,
+                                title = title.name,
+                                posterUrl = title.poster,
+                            )
+                        }
+                    },
+                ) {
                     if (openingRoute != null) return@CalendarReleaseRow
                     unableToOpen = false
                     scope.launch {
@@ -342,6 +368,8 @@ private fun CalendarReleaseRow(
     zone: TimeZone,
     now: Long,
     isOpening: Boolean,
+    subscribed: Boolean,
+    onReminderClick: (() -> Unit)?,
     onClick: () -> Unit,
 ) {
     val episodeLabel = when {
@@ -380,6 +408,17 @@ private fun CalendarReleaseRow(
                 }
             }
             if (isOpening) NuvioLoadingIndicator(size = 20.dp)
+            if (onReminderClick != null) {
+                IconButton(onClick = onReminderClick) {
+                    Icon(
+                        imageVector = if (subscribed) Icons.Rounded.NotificationsOff else Icons.Rounded.Notifications,
+                        contentDescription = stringResource(
+                            if (subscribed) Res.string.calendar_remove_release_reminder else Res.string.details_notify_new_episodes,
+                        ),
+                        tint = tokens.colors.textPrimary,
+                    )
+                }
+            }
         }
     }
 }

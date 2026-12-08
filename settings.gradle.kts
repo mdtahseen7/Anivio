@@ -30,3 +30,6 @@ dependencyResolutionManagement {
 
 include(":composeApp")
 include(":androidApp")
+if (providers.gradleProperty("anivioProfileTools").orNull == "true") {
+    include(":baselineprofile")
+}

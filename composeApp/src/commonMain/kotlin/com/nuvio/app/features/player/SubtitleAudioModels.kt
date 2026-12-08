@@ -8,6 +8,8 @@ import nuvio.composeapp.generated.resources.compose_player_track_number
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
+enum class NightMode { OFF, LIGHT, MEDIUM, STRONG }
+
 data class AudioTrack(
     val index: Int,
     val id: String,
@@ -23,7 +25,27 @@ data class SubtitleTrack(
     val language: String? = null,
     val isSelected: Boolean = false,
     val isForced: Boolean = false,
+    val formatBadge: SubtitleFormatBadge? = null,
 )
+
+enum class SubtitleFormatBadge(val label: String) {
+    ASS("ASS"),
+    PGS("PGS"),
+    VOBSUB("VobSub"),
+    DVB("DVB"),
+}
+
+internal fun subtitleFormatBadgeForCodec(codec: String?): SubtitleFormatBadge? =
+    when (codec?.trim()?.lowercase()) {
+        "ass", "ssa" -> SubtitleFormatBadge.ASS
+        "hdmv_pgs_subtitle", "pgssub" -> SubtitleFormatBadge.PGS
+        "dvd_subtitle", "dvdsub" -> SubtitleFormatBadge.VOBSUB
+        "dvb_subtitle", "dvbsub" -> SubtitleFormatBadge.DVB
+        else -> null
+    }
+
+internal val AddonSubtitle.formatBadge: SubtitleFormatBadge?
+    get() = subtitleFormatBadgeForCodec(url.substringBefore('?').substringBefore('#').substringAfterLast('.', ""))
 
 data class AddonSubtitle(
     val id: String,

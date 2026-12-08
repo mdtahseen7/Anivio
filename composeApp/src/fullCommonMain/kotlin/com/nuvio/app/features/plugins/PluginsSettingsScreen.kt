@@ -467,7 +467,9 @@ fun PluginsSettingsPageContent(
                                         results = testResults[scraper.id],
                                         detailsExpanded = expandedScraperId == scraper.id,
                                         onToggleDetails = {
-                                            expandedScraperId = if (expandedScraperId == scraper.id) null else scraper.id
+                                            if (!isDragging) {
+                                                expandedScraperId = if (expandedScraperId == scraper.id) null else scraper.id
+                                            }
                                         },
                                         isTesting = testingScraperId == scraper.id,
                                         testEnabled = !scraper.manga && scraper.enabled && scraper.code.isNotBlank(),

@@ -59,6 +59,7 @@ interface NuvioPlayerBridge {
     fun getSubtitleTrackLabel(at: Int): String
     fun getSubtitleTrackLang(at: Int): String
     fun isSubtitleTrackSelected(at: Int): Boolean
+    fun getSubtitleTrackCodec(at: Int): String
     fun selectAudioTrack(trackId: Int)
     fun selectSubtitleTrack(trackId: Int)
     fun setSubtitleUrl(url: String)
@@ -75,6 +76,7 @@ interface NuvioPlayerBridge {
         fontSize: Float,
         subPos: Int,
         stripSdh: Boolean,
+        overrideEmbeddedStyles: Boolean,
     )
     fun getIsLoading(): Boolean
     fun getIsPlaying(): Boolean

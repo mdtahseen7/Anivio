@@ -33,10 +33,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.home.components.ContinueWatchingStylePreview
+import com.nuvio.app.features.watchprogress.ContinueWatchingClickAction
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingSectionStyle
 import com.nuvio.app.features.watchprogress.ContinueWatchingSortMode
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.home_show_premieres
+import nuvio.composeapp.generated.resources.home_show_premieres_description
+import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_sources
+import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_sources_desc
+import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_description
+import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_details
+import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_details_desc
+import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_details_upcoming
+import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_details_upcoming_desc
+import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_stream
+import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_stream_desc
+import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_title
 import nuvio.composeapp.generated.resources.settings_continue_watching_resume_prompt_description
 import nuvio.composeapp.generated.resources.settings_continue_watching_resume_prompt_title
 import nuvio.composeapp.generated.resources.settings_continue_watching_blur_next_up_description
@@ -80,6 +93,8 @@ internal fun LazyListScope.continueWatchingSettingsContent(
     blurNextUp: Boolean,
     showResumePromptOnLaunch: Boolean,
     sortMode: ContinueWatchingSortMode,
+    clickAction: ContinueWatchingClickAction,
+    showPremieres: Boolean,
 ) {
     item {
         SettingsSection(
@@ -110,6 +125,7 @@ internal fun LazyListScope.continueWatchingSettingsContent(
         }
     }
     item {
+        var showClickActionSheet by remember { mutableStateOf(false) }
         SettingsSection(
             title = stringResource(Res.string.settings_continue_watching_section_up_next_behavior),
             isTablet = isTablet,
@@ -140,6 +156,14 @@ internal fun LazyListScope.continueWatchingSettingsContent(
                     isTablet = isTablet,
                     onCheckedChange = ContinueWatchingPreferencesRepository::setShowUnairedNextUp,
                 )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.home_show_premieres),
+                    description = stringResource(Res.string.home_show_premieres_description),
+                    checked = showPremieres,
+                    isTablet = isTablet,
+                    onCheckedChange = ContinueWatchingPreferencesRepository::setShowPremieres,
+                )
                 if (style != ContinueWatchingSectionStyle.Poster && useEpisodeThumbnails) {
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
@@ -150,7 +174,25 @@ internal fun LazyListScope.continueWatchingSettingsContent(
                         onCheckedChange = ContinueWatchingPreferencesRepository::setBlurNextUp,
                     )
                 }
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_continue_watching_click_action_title),
+                    description = stringResource(clickAction.labelRes),
+                    isTablet = isTablet,
+                    onClick = { showClickActionSheet = true },
+                )
             }
+        }
+
+        if (showClickActionSheet) {
+            ContinueWatchingClickActionDialog(
+                currentAction = clickAction,
+                onActionSelected = { action ->
+                    ContinueWatchingPreferencesRepository.setClickAction(action)
+                    showClickActionSheet = false
+                },
+                onDismiss = { showClickActionSheet = false },
+            )
         }
     }
     item {
@@ -311,6 +353,58 @@ private val ContinueWatchingSectionStyle.descriptionRes: StringResource
         ContinueWatchingSectionStyle.Wide -> Res.string.settings_continue_watching_style_wide_description
         ContinueWatchingSectionStyle.Poster -> Res.string.settings_continue_watching_style_poster_description
     }
+
+private val ContinueWatchingClickAction.labelRes: StringResource
+    get() = when (this) {
+        ContinueWatchingClickAction.STREAM -> Res.string.settings_continue_watching_click_action_stream
+        ContinueWatchingClickAction.DETAILS -> Res.string.settings_continue_watching_click_action_details
+        ContinueWatchingClickAction.DETAILS_FOR_UPCOMING -> Res.string.settings_continue_watching_click_action_details_upcoming
+        ContinueWatchingClickAction.SOURCE_PICKER -> Res.string.settings_continue_watching_click_action_sources
+    }
+
+private val ContinueWatchingClickAction.descriptionRes: StringResource
+    get() = when (this) {
+        ContinueWatchingClickAction.STREAM -> Res.string.settings_continue_watching_click_action_stream_desc
+        ContinueWatchingClickAction.DETAILS -> Res.string.settings_continue_watching_click_action_details_desc
+        ContinueWatchingClickAction.DETAILS_FOR_UPCOMING -> Res.string.settings_continue_watching_click_action_details_upcoming_desc
+        ContinueWatchingClickAction.SOURCE_PICKER -> Res.string.settings_continue_watching_click_action_sources_desc
+    }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ContinueWatchingClickActionDialog(
+    currentAction: ContinueWatchingClickAction,
+    onActionSelected: (ContinueWatchingClickAction) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(Res.string.settings_continue_watching_click_action_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                ContinueWatchingClickAction.entries.forEach { action ->
+                    Surface(
+                        modifier = Modifier.fillMaxWidth().clickable { onActionSelected(action) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (action == currentAction) MaterialTheme.colorScheme.surfaceVariant
+                            else MaterialTheme.colorScheme.surface,
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(stringResource(action.labelRes), style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                stringResource(action.descriptionRes),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

@@ -7,7 +7,47 @@ import com.nuvio.app.features.streams.StreamAutoPlaySource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlin.math.abs
+
+@Serializable
+private data class StoredAssStyle(
+    val textColor: String,
+    val backgroundColor: String,
+    val outlineColor: String,
+    val outlineEnabled: Boolean,
+    val outlineWidth: Int,
+    val bold: Boolean,
+    val fontFamily: String,
+    val fontSizeSp: Int,
+    val bottomOffset: Int,
+    val overrideEmbeddedStyles: Boolean,
+)
+
+private fun SubtitleStyleState.encodeAssStyle(): String = Json.encodeToString(
+    StoredAssStyle(
+        textColor.toStorageHexString(), backgroundColor.toStorageHexString(), outlineColor.toStorageHexString(),
+        outlineEnabled, outlineWidth, bold, fontFamily.storageValue, fontSizeSp, bottomOffset, overrideEmbeddedStyles,
+    ),
+)
+
+private fun decodeAssSubtitleStyle(value: String?): SubtitleStyleState {
+    val style = value?.let { runCatching { Json.decodeFromString<StoredAssStyle>(it) }.getOrNull() }
+        ?: return SubtitleStyleState.DEFAULT
+    return SubtitleStyleState(
+        textColor = subtitleColorFromStorage(style.textColor) ?: SubtitleStyleState.DEFAULT.textColor,
+        backgroundColor = subtitleColorFromStorage(style.backgroundColor) ?: SubtitleStyleState.DEFAULT.backgroundColor,
+        outlineColor = subtitleColorFromStorage(style.outlineColor) ?: SubtitleStyleState.DEFAULT.outlineColor,
+        outlineEnabled = style.outlineEnabled,
+        outlineWidth = style.outlineWidth,
+        bold = style.bold,
+        fontFamily = SubtitleFontFamily.fromStorage(style.fontFamily),
+        fontSizeSp = style.fontSizeSp.coerceIn(subtitleFontSizeRangeSp),
+        bottomOffset = style.bottomOffset,
+        overrideEmbeddedStyles = style.overrideEmbeddedStyles,
+    )
+}
 
 val STREAM_AUTO_PLAY_TIMEOUT_VALUES: List<Int> = listOf(
     0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 15, 20, 25, 30, Int.MAX_VALUE
@@ -67,6 +107,7 @@ data class PlayerSettingsUiState(
     val preferredSubtitleLanguage: String = SubtitleLanguageOption.NONE,
     val secondaryPreferredSubtitleLanguage: String? = null,
     val subtitleStyle: SubtitleStyleState = SubtitleStyleState.DEFAULT,
+    val assSubtitleStyle: SubtitleStyleState = SubtitleStyleState.DEFAULT,
     val streamReuseLastLinkEnabled: Boolean = false,
     val streamReuseLastLinkCacheHours: Int = 24,
     val androidPlaybackEngine: AndroidPlaybackEngine = AndroidPlaybackEngine.Auto,
@@ -89,6 +130,9 @@ data class PlayerSettingsUiState(
     val theIntroDbApiKey: String = "",
     val introSubmitEnabled: Boolean = false,
     val seekForwardSeconds: Int = 10,
+    val stillWatchingEnabled: Boolean = false,
+    val stillWatchingEpisodeThreshold: Int = DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD,
+    val nightMode: NightMode = NightMode.OFF,
     val streamAutoPlayNextEpisodeEnabled: Boolean = false,
     val streamAutoPlayNextEpisodeFallbackEnabled: Boolean = true,
     val streamAutoPlayPreferBingeGroup: Boolean = true,
@@ -162,6 +206,7 @@ object PlayerSettingsRepository {
     private var preferredSubtitleLanguage = SubtitleLanguageOption.NONE
     private var secondaryPreferredSubtitleLanguage: String? = null
     private var subtitleStyle = SubtitleStyleState.DEFAULT
+    private var assSubtitleStyle = SubtitleStyleState.DEFAULT
     private var streamReuseLastLinkEnabled = false
     private var streamReuseLastLinkCacheHours = 24
     private var androidPlaybackEngine = AndroidPlaybackEngine.Auto
@@ -184,6 +229,9 @@ object PlayerSettingsRepository {
     private var theIntroDbApiKey = ""
     private var introSubmitEnabled = false
     private var seekForwardSeconds = 10
+    private var stillWatchingEnabled = false
+    private var stillWatchingEpisodeThreshold = DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD
+    private var nightMode = NightMode.OFF
     private var streamAutoPlayNextEpisodeEnabled = false
     private var streamAutoPlayNextEpisodeFallbackEnabled = true
     private var streamAutoPlayPreferBingeGroup = true
@@ -255,6 +303,7 @@ object PlayerSettingsRepository {
         preferredSubtitleLanguage = SubtitleLanguageOption.NONE
         secondaryPreferredSubtitleLanguage = null
         subtitleStyle = SubtitleStyleState.DEFAULT
+        assSubtitleStyle = SubtitleStyleState.DEFAULT
         streamReuseLastLinkEnabled = false
         streamReuseLastLinkCacheHours = 24
         androidPlaybackEngine = AndroidPlaybackEngine.Auto
@@ -277,6 +326,9 @@ object PlayerSettingsRepository {
         theIntroDbApiKey = ""
         introSubmitEnabled = false
         seekForwardSeconds = 10
+        stillWatchingEnabled = false
+        stillWatchingEpisodeThreshold = DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD
+        nightMode = NightMode.OFF
         streamAutoPlayNextEpisodeEnabled = false
         streamAutoPlayNextEpisodeFallbackEnabled = true
         streamAutoPlayPreferBingeGroup = true
@@ -377,6 +429,7 @@ object PlayerSettingsRepository {
             overrideEmbeddedStyles = PlayerSettingsStorage.loadSubtitleOverrideEmbeddedStyles()
                 ?: SubtitleStyleState.DEFAULT.overrideEmbeddedStyles,
         )
+        assSubtitleStyle = decodeAssSubtitleStyle(PlayerSettingsStorage.loadAssSubtitleStyle())
         streamReuseLastLinkEnabled = PlayerSettingsStorage.loadStreamReuseLastLinkEnabled() ?: false
         streamReuseLastLinkCacheHours = PlayerSettingsStorage.loadStreamReuseLastLinkCacheHours() ?: 24
         androidPlaybackEngine = PlayerSettingsStorage.loadAndroidPlaybackEngine()
@@ -426,6 +479,11 @@ object PlayerSettingsRepository {
         theIntroDbApiKey = PlayerSettingsStorage.loadTheIntroDbApiKey() ?: ""
         introSubmitEnabled = PlayerSettingsStorage.loadIntroSubmitEnabled() ?: false
         seekForwardSeconds = (PlayerSettingsStorage.loadSeekForwardSeconds() ?: 10).coerceIn(5, 300)
+        stillWatchingEnabled = PlayerSettingsStorage.loadStillWatchingEnabled() ?: false
+        stillWatchingEpisodeThreshold = PlayerSettingsStorage.loadStillWatchingEpisodeThreshold()
+            ?.coerceIn(MIN_STILL_WATCHING_EPISODE_THRESHOLD, MAX_STILL_WATCHING_EPISODE_THRESHOLD)
+            ?: DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD
+        nightMode = NightMode.entries.firstOrNull { it.name == PlayerSettingsStorage.loadNightMode() } ?: NightMode.OFF
         streamAutoPlayNextEpisodeEnabled = PlayerSettingsStorage.loadStreamAutoPlayNextEpisodeEnabled() ?: false
         streamAutoPlayNextEpisodeFallbackEnabled = PlayerSettingsStorage.loadStreamAutoPlayNextEpisodeFallbackEnabled() ?: true
         streamAutoPlayPreferBingeGroup = PlayerSettingsStorage.loadStreamAutoPlayPreferBingeGroup() ?: true
@@ -628,6 +686,26 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveSubtitleOverrideEmbeddedStyles(normalized.overrideEmbeddedStyles)
     }
 
+    fun setAssSubtitleStyle(style: SubtitleStyleState) {
+        ensureLoaded()
+        setSubtitleStyle(
+            subtitleStyle.copy(
+                stripSdh = style.stripSdh,
+                useForcedSubtitles = style.useForcedSubtitles,
+                showOnlyPreferredLanguages = style.showOnlyPreferredLanguages,
+            ),
+        )
+        val normalized = style.copy(
+            fontSizeSp = style.fontSizeSp.coerceIn(subtitleFontSizeRangeSp),
+            outlineWidth = style.outlineWidth.coerceIn(0, 8),
+            bottomOffset = style.bottomOffset.coerceIn(0, 200),
+        )
+        if (assSubtitleStyle == normalized) return
+        assSubtitleStyle = normalized
+        publish()
+        PlayerSettingsStorage.saveAssSubtitleStyle(normalized.encodeAssStyle())
+    }
+
     fun setStreamReuseLastLinkEnabled(enabled: Boolean) {
         ensureLoaded()
         if (streamReuseLastLinkEnabled == enabled) return
@@ -805,6 +883,31 @@ object PlayerSettingsRepository {
         seekForwardSeconds = normalized
         publish()
         PlayerSettingsStorage.saveSeekForwardSeconds(normalized)
+    }
+
+    fun setStillWatchingEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (stillWatchingEnabled == enabled) return
+        stillWatchingEnabled = enabled
+        PlayerSettingsStorage.saveStillWatchingEnabled(enabled)
+        publish()
+    }
+
+    fun setStillWatchingEpisodeThreshold(episodes: Int) {
+        ensureLoaded()
+        val threshold = episodes.coerceIn(MIN_STILL_WATCHING_EPISODE_THRESHOLD, MAX_STILL_WATCHING_EPISODE_THRESHOLD)
+        if (stillWatchingEpisodeThreshold == threshold) return
+        stillWatchingEpisodeThreshold = threshold
+        PlayerSettingsStorage.saveStillWatchingEpisodeThreshold(threshold)
+        publish()
+    }
+
+    fun setNightMode(mode: NightMode) {
+        ensureLoaded()
+        if (nightMode == mode) return
+        nightMode = mode
+        PlayerSettingsStorage.saveNightMode(mode.name)
+        publish()
     }
 
     fun setStreamAutoPlayNextEpisodeEnabled(enabled: Boolean) {
@@ -1209,6 +1312,11 @@ object PlayerSettingsRepository {
             preferredSubtitleLanguage = preferredSubtitleLanguage,
             secondaryPreferredSubtitleLanguage = secondaryPreferredSubtitleLanguage,
             subtitleStyle = subtitleStyle,
+            assSubtitleStyle = assSubtitleStyle.copy(
+                stripSdh = subtitleStyle.stripSdh,
+                useForcedSubtitles = subtitleStyle.useForcedSubtitles,
+                showOnlyPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages,
+            ),
             streamReuseLastLinkEnabled = streamReuseLastLinkEnabled,
             streamReuseLastLinkCacheHours = streamReuseLastLinkCacheHours,
             androidPlaybackEngine = androidPlaybackEngine,
@@ -1231,6 +1339,9 @@ object PlayerSettingsRepository {
             theIntroDbApiKey = theIntroDbApiKey,
             introSubmitEnabled = introSubmitEnabled,
             seekForwardSeconds = seekForwardSeconds,
+            stillWatchingEnabled = stillWatchingEnabled,
+            stillWatchingEpisodeThreshold = stillWatchingEpisodeThreshold,
+            nightMode = nightMode,
             streamAutoPlayNextEpisodeEnabled = streamAutoPlayNextEpisodeEnabled,
             streamAutoPlayNextEpisodeFallbackEnabled = streamAutoPlayNextEpisodeFallbackEnabled,
             streamAutoPlayPreferBingeGroup = streamAutoPlayPreferBingeGroup,

@@ -58,6 +58,7 @@ import nuvio.composeapp.generated.resources.compose_player_subtitles
 import nuvio.composeapp.generated.resources.settings_playback_option_forced
 import nuvio.composeapp.generated.resources.subtitle_language_unknown
 import org.jetbrains.compose.resources.stringResource
+import nuvio.composeapp.generated.resources.subtitle_customize_ass
 
 @Composable
 fun SubtitleModal(
@@ -84,6 +85,7 @@ fun SubtitleModal(
     onAutoSyncReload: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    supportsAssStyleCustomization: Boolean = false,
 ) {
     val effectiveSelectedAddonSubtitle = selectedAddonSubtitle ?: addonSubtitles.firstOrNull { subtitle ->
         subtitle.id == selectedAddonSubtitleId || subtitle.url == selectedAddonSubtitleId
@@ -294,6 +296,13 @@ fun SubtitleModal(
                                     .heightIn(max = railMaxHeight)
                                     .verticalScroll(rememberScrollState()),
                             ) {
+                                if (supportsAssStyleCustomization) {
+                                    Text(
+                                        text = stringResource(Res.string.subtitle_customize_ass),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.nuvio.colors.textPrimary,
+                                    )
+                                }
                                 SubtitleStylePanel(
                                     style = subtitleStyle,
                                     subtitleDelayMs = subtitleDelayMs,
@@ -396,6 +405,10 @@ private fun SubtitleOptionRow(
     onClick: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
+    val formatBadge = when (option) {
+        is SubtitleSelectionOption.BuiltIn -> option.track.formatBadge
+        is SubtitleSelectionOption.Addon -> option.subtitle.formatBadge
+    }
     val sourceLabel: String
     val title: String
     val metadata: String?
@@ -436,7 +449,10 @@ private fun SubtitleOptionRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            SubtitleSourceChip(label = sourceLabel, selected = selected)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SubtitleSourceChip(label = sourceLabel, selected = selected)
+                formatBadge?.let { SubtitleSourceChip(label = it.label, selected = selected) }
+            }
             Text(
                 text = title,
                 color = if (selected) tokens.colors.onAccent else Color.White,

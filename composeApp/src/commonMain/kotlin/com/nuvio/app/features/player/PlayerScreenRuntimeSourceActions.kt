@@ -275,6 +275,7 @@ internal fun PlayerScreenRuntime.switchToP2pEpisodeStream(
         return
     }
     resetEpisodePanelAndNextEpisodeState()
+    countEpisodeSwitch(isAutoPlay)
     flushWatchProgress()
     stopActiveP2pStream()
     val epVideoId = episode.id
@@ -353,13 +354,13 @@ internal fun PlayerScreenRuntime.switchToSource(stream: StreamItem) {
     controlsVisible = true
 }
 
-internal fun PlayerScreenRuntime.switchToEpisodeStream(stream: StreamItem, episode: MetaVideo) {
+internal fun PlayerScreenRuntime.switchToEpisodeStream(stream: StreamItem, episode: MetaVideo, automatic: Boolean = false) {
     if (
         resolveDebridForPlayer(
             stream = stream,
             season = episode.season,
             episode = episode.episode,
-            onResolved = { resolvedStream -> switchToEpisodeStream(resolvedStream, episode) },
+            onResolved = { resolvedStream -> switchToEpisodeStream(resolvedStream, episode, automatic) },
             onStale = {
                 PlayerStreamsRepository.loadEpisodeStreams(
                     type = contentType ?: parentMetaType,
@@ -372,12 +373,13 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(stream: StreamItem, episo
         )
     ) return
     if (isP2pStream(stream)) {
-        switchToP2pEpisodeStream(stream, episode)
+        switchToP2pEpisodeStream(stream, episode, isAutoPlay = automatic)
         return
     }
     if (openExternalSourceUrl(stream)) return
     val url = stream.playableDirectUrl ?: return
     resetEpisodePanelAndNextEpisodeState()
+    countEpisodeSwitch(automatic)
     flushWatchProgress()
     stopActiveP2pStream()
     val epVideoId = episode.id
@@ -394,8 +396,9 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(stream: StreamItem, episo
     applyEpisodeStreamMetadata(stream, episode, resume)
 }
 
-internal fun PlayerScreenRuntime.switchToDownloadedEpisode(downloadItem: DownloadItem, episode: MetaVideo) {
+internal fun PlayerScreenRuntime.switchToDownloadedEpisode(downloadItem: DownloadItem, episode: MetaVideo, automatic: Boolean = false) {
     val localFileUri = DownloadsRepository.playableLocalFileUri(downloadItem) ?: return
+    countEpisodeSwitch(automatic)
     resetEpisodePanelAndNextEpisodeState()
     flushWatchProgress()
     stopActiveP2pStream()
@@ -444,7 +447,8 @@ internal fun PlayerScreenRuntime.switchToDownloadedEpisode(downloadItem: Downloa
     controlsVisible = true
 }
 
-internal fun PlayerScreenRuntime.playNextEpisode() {
+internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
+    cancelStillWatchingPrompt()
     scope.launchPlayerNextEpisodeAutoPlay(
         previousJob = nextEpisodeAutoPlayJob,
         nextEpisodeInfo = nextEpisodeInfo,
@@ -456,8 +460,8 @@ internal fun PlayerScreenRuntime.playNextEpisode() {
         currentStreamBingeGroup = currentStreamBingeGroup,
         currentStreamAddonName = activeProviderName,
         currentServerKey = com.nuvio.app.features.streams.streamServerKey(activeProviderAddonId, activeStreamTitle),
-        onDownloadedEpisodeSelected = { item, episode -> switchToDownloadedEpisode(item, episode) },
-        onEpisodeStreamSelected = { stream, episode -> switchToEpisodeStream(stream, episode) },
+        onDownloadedEpisodeSelected = { item, episode -> switchToDownloadedEpisode(item, episode, automatic) },
+        onEpisodeStreamSelected = { stream, episode -> switchToEpisodeStream(stream, episode, automatic) },
         onManualSelectionRequired = { nextVideo ->
             episodeStreamsPanelState = EpisodeStreamsPanelState(
                 showStreams = true,

@@ -16,6 +16,7 @@ fun readXcconfigValue(file: File, key: String): String? {
 
 plugins {
     alias(libs.plugins.androidApplication)
+    alias(libs.plugins.androidxBaselineProfile)
     alias(libs.plugins.sentry.android.gradle)
 }
 
@@ -105,6 +106,7 @@ android {
         manifest.srcFile("src/full/AndroidManifest.xml")
         jniLibs.directories.add("../composeApp/src/full/jniLibs")
     }
+    sourceSets.getByName("main").baselineProfiles.directories.add("src/main/generated/baselineProfiles")
 
     packaging {
         resources {
@@ -169,6 +171,20 @@ androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->
         variant.applicationId.set("com.anivio.app.debug")
     }
+    onVariants { variant ->
+        val buildType = variant.buildType.orEmpty()
+        if (buildType.startsWith("nonMinified") || buildType.startsWith("benchmark")) {
+            variant.applicationId.set("com.anivio.app.benchmark")
+            variant.signingConfig.setConfig(android.signingConfigs.getByName("debug"))
+        }
+    }
+}
+
+baselineProfile {
+    automaticGenerationDuringBuild = false
+    saveInSrc = true
+    mergeIntoMain = true
+    baselineProfileOutputDir = "generated/baselineProfiles"
 }
 
 sentry {
@@ -195,6 +211,9 @@ sentry {
 
 dependencies {
     implementation(project(":composeApp"))
+    if (providers.gradleProperty("anivioProfileTools").orNull == "true") {
+        baselineProfile(project(":baselineprofile"))
+    }
     implementation(libs.androidx.appcompat)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     debugImplementation(libs.compose.uiTooling)
