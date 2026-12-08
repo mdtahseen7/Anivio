@@ -87,6 +87,8 @@ internal object ParentalGuideRepository {
     ): List<ParentalWarning> = runCatching {
         val data = AniListClient.query(
             query = "query { Media(id: $anilistId, type: ANIME) { tags { name rank isMediaSpoiler } } }",
+            cacheTtlMs = 7 * 24 * 60 * 60_000L,
+            persistPublicResponse = true,
         )
         val mediaObject = data["Media"] as? JsonObject ?: return@runCatching emptyList()
         val media = AniListClient.json.decodeFromJsonElement(AniListTagsMedia.serializer(), mediaObject)

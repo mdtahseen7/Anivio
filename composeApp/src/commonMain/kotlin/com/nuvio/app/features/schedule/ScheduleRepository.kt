@@ -48,7 +48,7 @@ object ScheduleRepository {
 
     suspend fun refresh() {
         _uiState.value = _uiState.value.copy(isLoading = true, error = false)
-        val entries = fetchWeek().getOrElse {
+        val entries = fetchWeek(forceRefresh = true).getOrElse {
             _uiState.value = UiState(entries = _uiState.value.entries, isLoading = false, error = true)
             return
         }
@@ -64,18 +64,25 @@ object ScheduleRepository {
         }
     }
 
-    private suspend fun fetchWeek(): Result<List<ScheduleEntry>> {
+    private suspend fun fetchWeek(forceRefresh: Boolean = false): Result<List<ScheduleEntry>> {
         val nowSec = LibraryScheduleClock.nowEpochMs() / 1000
+        val dayStart = ScheduleTime.startOfDayEpochSec(nowSec)
         val variables = buildJsonObject {
             // Start at local midnight today, not a week ago: fetching the past week only dragged
             // already-aired days into the list, which then rendered as "backward" dates after the
             // upcoming ones. `airingAt_greater` is exclusive, so episodes earlier today still count.
-            put("weekStart", ScheduleTime.startOfDayEpochSec(nowSec) - 1)
-            put("weekEnd", nowSec + WINDOW_MS / 1000)
+            put("weekStart", dayStart - 1)
+            put("weekEnd", dayStart + WINDOW_MS / 1000)
         }
         return runCatching {
             ScheduleParsing.parseAiringSchedules(
-                AniListClient.query(query = SCHEDULE_QUERY, variables = variables),
+                AniListClient.query(
+                    query = SCHEDULE_QUERY,
+                    variables = variables,
+                    forceRefresh = forceRefresh,
+                    cacheTtlMs = 30 * 60_000L,
+                    persistPublicResponse = true,
+                ),
             ).sortedBy(ScheduleEntry::airingAtEpochSec)
         }
     }

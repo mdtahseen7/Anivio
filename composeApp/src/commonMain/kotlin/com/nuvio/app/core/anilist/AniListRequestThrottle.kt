@@ -9,8 +9,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 private const val WINDOW_MS = 60_000L
-private const val MAX_REQUESTS_PER_WINDOW = 25
-private const val REQUEST_SPACING_MS = 800L
+private const val MAX_REQUESTS_PER_WINDOW = 18
+private const val REQUEST_SPACING_MS = 1_250L
+private const val LOW_BUDGET_SPACING_MS = 5_000L
+private const val LOW_BUDGET_THRESHOLD = 3
 
 internal class AniListRequestThrottle(
     private val nowMs: () -> Long,
@@ -20,7 +22,9 @@ internal class AniListRequestThrottle(
 ) {
     private val lock = Mutex()
     private val sends = ArrayDeque<Long>()
-    private var blockedUntilMs: Long? = null
+    private var rejectedUntilMs: Long? = null
+    private var exhaustedUntilMs = 0L
+    private var lowBudgetUntilMs = 0L
     private var budget = MAX_REQUESTS_PER_WINDOW
     private val _rateLimitUntilMs = MutableStateFlow(0L)
     val rateLimitUntilMs = _rateLimitUntilMs.asStateFlow()
@@ -30,16 +34,17 @@ internal class AniListRequestThrottle(
         while (true) {
             val waitMs = lock.withLock {
                 val now = nowMs()
-                val blockedUntil = blockedUntilMs ?: loadCooldown().also { blockedUntilMs = it }
-                if (blockedUntil > now) {
-                    // A persisted cooldown or a zero-remaining response can already be blocking
-                    // requests before this process sees a 429.
-                    _rateLimitUntilMs.value = blockedUntil
+                val rejectedUntil = rejectedUntilMs ?: loadCooldown().also { rejectedUntilMs = it }
+                if (rejectedUntil > now) {
+                    _rateLimitUntilMs.value = rejectedUntil
                     throw AniListRateLimitedException()
                 }
+                _rateLimitUntilMs.value = 0L
+                if (exhaustedUntilMs > now) throw AniListRateLimitedException()
 
                 while (sends.isNotEmpty() && now - sends.first() >= WINDOW_MS) sends.removeFirst()
-                val spacingAt = sends.lastOrNull()?.plus(REQUEST_SPACING_MS) ?: now
+                val spacing = if (lowBudgetUntilMs > now) LOW_BUDGET_SPACING_MS else REQUEST_SPACING_MS
+                val spacingAt = sends.lastOrNull()?.plus(spacing) ?: now
                 val windowAt = if (sends.size >= budget) sends[sends.size - budget] + WINDOW_MS else now
                 val wait = maxOf(spacingAt, windowAt) - now
                 if (wait <= 0L) sends.addLast(now)
@@ -54,18 +59,20 @@ internal class AniListRequestThrottle(
         response.header("X-RateLimit-Limit")?.toIntOrNull()?.takeIf { it > 0 }?.let {
             budget = minOf(it, MAX_REQUESTS_PER_WINDOW)
         }
-        val limited = response.status == 429
-        val exhausted = response.status in 200..299 &&
-            response.header("X-RateLimit-Remaining")?.toIntOrNull() == 0
-        if (!limited && !exhausted) return@withLock
-
         val now = nowMs()
-        val until = now + response.aniListCooldownMs(now).coerceAtMost(Long.MAX_VALUE - now)
-        val previous = blockedUntilMs ?: loadCooldown()
-        val deadline = maxOf(previous, until)
-        blockedUntilMs = deadline
-        if (limited || _rateLimitUntilMs.value > now) _rateLimitUntilMs.value = deadline
-        if (deadline > previous) saveCooldown(deadline)
+        if (response.status == 429) {
+            val until = now + response.aniListCooldownMs(now).coerceAtMost(Long.MAX_VALUE - now)
+            val previous = rejectedUntilMs ?: loadCooldown()
+            val deadline = maxOf(previous, until)
+            rejectedUntilMs = deadline
+            _rateLimitUntilMs.value = deadline
+            if (deadline > previous) saveCooldown(deadline)
+        } else if (response.status in 200..299) {
+            val remaining = response.header("X-RateLimit-Remaining")?.toIntOrNull() ?: return@withLock
+            val until = now + response.aniListCooldownMs(now).coerceAtMost(Long.MAX_VALUE - now)
+            exhaustedUntilMs = if (remaining == 0) until else 0L
+            lowBudgetUntilMs = if (remaining in 1..LOW_BUDGET_THRESHOLD) until else 0L
+        }
     }
 }
 

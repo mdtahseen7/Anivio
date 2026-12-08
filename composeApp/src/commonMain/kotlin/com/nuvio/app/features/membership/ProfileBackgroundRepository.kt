@@ -233,7 +233,12 @@ object ProfileBackgroundRepository {
         val variables = buildJsonObject {
             putJsonArray("ids") { ProfileBannerSources.forEach { add(JsonPrimitive(it.mediaId)) } }
         }
-        val data = AniListClient.query(query, variables)
+        val data = AniListClient.query(
+            query,
+            variables,
+            cacheTtlMs = 7 * 24 * 60 * 60_000L,
+            persistPublicResponse = true,
+        )
         val entries = (data["Page"] as? JsonObject)?.get("media") as? JsonArray ?: return emptyList()
         val urlsById = entries.filterIsInstance<JsonObject>().mapNotNull { media ->
             val id = media["id"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null

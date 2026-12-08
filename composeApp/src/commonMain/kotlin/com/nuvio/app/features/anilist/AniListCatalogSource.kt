@@ -63,7 +63,8 @@ object AniListCatalogSource {
                 catalog.pageSelection(alias, page, perPage, nowSeconds, includeAdult) +
                 "\n}",
             forceRefresh = forceRefresh,
-            cacheTtlMs = catalog.cacheTtlMs(),
+            cacheTtlMs = if (catalog.isAiringFeed) catalog.cacheTtlMs() else 6 * 60 * 60_000L,
+            persistPublicResponse = !catalog.isAiringFeed,
         )
 
         data.readCatalogPage(alias, catalog, page, maxItems, includeAdult)
@@ -137,6 +138,8 @@ object AniListCatalogSource {
                 }
             """.trimIndent(),
             forceRefresh = forceRefresh,
+            cacheTtlMs = 6 * 60 * 60_000L,
+            persistPublicResponse = true,
         )
         val page = data["Page"]?.let {
             AniListClient.json.decodeFromJsonElement(AniListPage.serializer(), it)

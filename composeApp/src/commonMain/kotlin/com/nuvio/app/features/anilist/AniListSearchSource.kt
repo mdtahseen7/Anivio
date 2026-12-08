@@ -57,10 +57,11 @@ internal object AniListSearchSource {
         val data = AniListClient.query(
             query = "query (${'$'}search: String, ${'$'}genre: String) {\n" + selections.joinToString("\n") + "\n}",
             variables = buildJsonObject {
-                put("search", query)
+                put("search", query.trim().lowercase())
                 genre?.let { put("genre", it) }
             },
             forceRefresh = forceRefresh,
+            cacheTtlMs = 60 * 60_000L,
         )
 
         contentTypes.mapIndexed { index, type ->

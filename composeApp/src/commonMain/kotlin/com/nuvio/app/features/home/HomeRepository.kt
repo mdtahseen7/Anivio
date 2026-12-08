@@ -5,8 +5,6 @@ import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.anime.PublicAnimeSource
 import com.nuvio.app.features.anilist.AniListHeroArtwork
-import com.nuvio.app.core.anilist.AniListRateLimitedException
-import com.nuvio.app.core.anilist.AniListUnavailableException
 import com.nuvio.app.features.anilist.AniListCatalogSource
 import com.nuvio.app.features.content.ContentMode
 import com.nuvio.app.features.content.ContentModeRepository
@@ -164,9 +162,7 @@ object HomeRepository {
                 val results = batch.map { request ->
                     async {
                         request to runCatching {
-                            if (request.source != HomeCatalogSource.ADDON &&
-                                (aniListError is AniListRateLimitedException || aniListError is AniListUnavailableException)
-                            ) throw aniListError
+                            if (request.source != HomeCatalogSource.ADDON && aniListError != null) throw aniListError
                             request.toSection(
                                 forceRefresh = force,
                                 aniListPages = aniListPages,
@@ -398,8 +394,6 @@ object HomeRepository {
         aniListPages: Map<String, CatalogPage>,
     ): HomeCatalogSection {
         val page = when (source) {
-            // Normally already resolved by the batched query; falls back to a single-row
-            // request if that call failed.
             HomeCatalogSource.ANILIST -> aniListPages[catalogId]
                 ?: if (ContentModeRepository.mode.value == ContentMode.Manga) {
                     AniListCatalogSource.resolve(catalogId, 1, HOME_CATALOG_PREVIEW_FETCH_LIMIT, forceRefresh)

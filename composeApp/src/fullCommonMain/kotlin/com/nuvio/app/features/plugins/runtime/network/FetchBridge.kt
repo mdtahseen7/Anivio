@@ -3,8 +3,12 @@ package com.nuvio.app.features.plugins.runtime.network
 import co.touchlab.kermit.Logger
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.function
+import com.nuvio.app.core.anilist.AniListClient
+import com.nuvio.app.core.anilist.AniListRateLimitedException
+import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.plugins.runtime.host.HostModule
+import io.ktor.http.Url
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -57,13 +61,19 @@ internal class FetchBridge : HostModule {
         }
 
         val response = runBlocking {
-            httpRequestRaw(
-                method = method,
-                url = url,
-                headers = headers,
-                body = body,
-                followRedirects = followRedirects,
-            )
+            val send: suspend () -> RawHttpResponse = {
+                httpRequestRaw(method, url, headers, body, followRedirects = followRedirects)
+            }
+            val host = runCatching { Url(url).host }.getOrNull()
+            if (host.equals("graphql.anilist.co", ignoreCase = true)) {
+                try {
+                    AniListClient.sendThrottled(send)
+                } catch (_: AniListRateLimitedException) {
+                    RawHttpResponse(429, "Too Many Requests", url, "", emptyMap())
+                }
+            } else {
+                send()
+            }
         }
 
         val responseHeaders = response.headers.mapKeys { (key, _) -> key.lowercase() }

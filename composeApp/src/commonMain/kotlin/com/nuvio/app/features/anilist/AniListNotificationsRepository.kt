@@ -145,9 +145,8 @@ object AniListNotificationsRepository {
             lastReadDantotsuNotificationId = lastReadDantotsuNotificationId,
         )
         try {
-            AniListClient.query(
-                query = "query { Page(page: 1, perPage: 1) { notifications(resetNotificationCount: true) { __typename } } }",
-                forceRefresh = true,
+            AniListClient.mutate(
+                mutation = "query { Page(page: 1, perPage: 1) { notifications(resetNotificationCount: true) { __typename } } }",
                 accessToken = token,
             )
             AniListListRepository.updateUnreadNotificationCount(profileId, token, 0)

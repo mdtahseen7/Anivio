@@ -108,12 +108,16 @@ internal object ReleaseCalendarRepository {
             return cached.second
         } else {
             val broadcasts = withTimeoutOrNull(20_000L) {
-                runCatchingUnlessCancelled { broadcastWeek(start, end) }.getOrNull()
+                runCatchingUnlessCancelled { broadcastWeek(start, end, refresh) }.getOrNull()
             }
             if (broadcasts == null) return cached?.second ?: error("No release schedule available")
             ReleaseWeek(broadcasts, fromAnimeSchedule = false)
         }
-        val ttl = if (result.fromAnimeSchedule) 10 * 60_000L else 3 * 60_000L
+        val ttl = when {
+            end <= EpisodeReleaseDatePlatform.nowEpochMs() -> 7 * 24 * 60 * 60_000L
+            result.fromAnimeSchedule -> 10 * 60_000L
+            else -> 15 * 60_000L
+        }
         mutex.withLock {
             cache[key] = (EpisodeReleaseDatePlatform.nowEpochMs() + ttl) to result
             if (cache.size > 10) cache.remove(cache.keys.first())
@@ -147,10 +151,14 @@ internal object ReleaseCalendarRepository {
         return found
     }
 
-    private suspend fun broadcastWeek(start: Long, end: Long): List<CalendarRelease> = buildList {
+    private suspend fun broadcastWeek(start: Long, end: Long, refresh: Boolean): List<CalendarRelease> = buildList {
+        val historical = end <= EpisodeReleaseDatePlatform.nowEpochMs()
         for (page in 1..4) {
             val data = AniListClient.query(
                 query = BROADCAST_QUERY,
+                forceRefresh = refresh,
+                cacheTtlMs = if (historical) 7 * 24 * 60 * 60_000L else 15 * 60_000L,
+                persistPublicResponse = true,
                 variables = buildJsonObject {
                     put("page", page)
                     put("start", start / 1000 - 1)

@@ -13,6 +13,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -41,10 +43,9 @@ object AniListClient {
     private const val ENDPOINT = "https://graphql.anilist.co"
     private const val USER_AGENT = "Anivio"
     private const val ANILIST_SITE_ORIGIN = "https://anilist.co"
-    /** Also the eviction age: no reader is served an entry older than this. */
     const val DEFAULT_CACHE_TTL_MS = 10 * 60 * 1000L
     private const val CACHE_TTL_MS = DEFAULT_CACHE_TTL_MS
-    private const val MAX_CACHE_AGE_MS = 30 * 60_000L
+    private const val MAX_MEMORY_CACHE_AGE_MS = 24 * 60 * 60_000L
 
     /**
      * TTL for the queries whose whole point is being current: the recently-released airing feed and
@@ -67,9 +68,9 @@ object AniListClient {
     private val requestScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val cacheMutex = Mutex()
-    private val cache = linkedMapOf<String, CachedResponse>()
+    private val cache = linkedMapOf<QueryKey, AniListCachedResponse>()
     private val inflightMutex = Mutex()
-    private val inflight = mutableMapOf<String, InflightQuery>()
+    private val inflight = mutableMapOf<QueryKey, InflightQuery>()
     private val requestSemaphore = Semaphore(1)
     private val throttle = AniListRequestThrottle(
         nowMs = ::nowMs,
@@ -87,10 +88,11 @@ object AniListClient {
         /** Override for time-sensitive queries; see [VOLATILE_CACHE_TTL_MS]. */
         cacheTtlMs: Long = CACHE_TTL_MS,
         maxResponseBytes: Int = MAX_RESPONSE_BYTES,
+        persistPublicResponse: Boolean = false,
     ): JsonObject {
-        // The token is keyed by hash, not value, so a viewer-scoped response never serves another
-        // account and the secret itself stays out of the cache keys.
-        val cacheKey = "$query|$variables|${accessToken?.hashCode() ?: 0}"
+        val isPublic = accessToken == null
+        val persist = isPublic && persistPublicResponse
+        val cacheKey = QueryKey(query, variables, accessToken)
 
         if (!forceRefresh) {
             readFromCache(cacheKey, cacheTtlMs)?.let { return it }
@@ -100,7 +102,27 @@ object AniListClient {
             val active = inflight[cacheKey] ?: InflightQuery(
                 requestScope.async(start = CoroutineStart.LAZY) {
                     if (!forceRefresh) readFromCache(cacheKey, cacheTtlMs)?.let { return@async it }
-                    execute(query, variables, accessToken, maxResponseBytes).also { writeToCache(cacheKey, it) }
+                    val diskKey = if (persist) "${query.length}:$query$variables" else null
+                    val disk = diskKey?.let { AniListPublicQueryCache.read(it) }
+                    if (!forceRefresh && disk?.within(nowMs(), cacheTtlMs) == true) {
+                        writeToCache(cacheKey, disk)
+                        return@async disk.data
+                    }
+                    val data = try {
+                        execute(query, variables, accessToken, maxResponseBytes)
+                    } catch (error: IllegalStateException) {
+                        if (!isPublic || (error !is AniListRateLimitedException && error !is AniListUnavailableException)) {
+                            throw error
+                        }
+                        val maxStaleAge = if (persist) PUBLIC_QUERY_MAX_AGE_MS else MAX_MEMORY_CACHE_AGE_MS
+                        readFromCache(cacheKey, maxStaleAge)?.let { return@async it }
+                        if (disk?.within(nowMs(), maxStaleAge) == true) return@async disk.data
+                        throw error
+                    }
+                    val cached = AniListCachedResponse(data, nowMs())
+                    writeToCache(cacheKey, cached)
+                    if (diskKey != null) AniListPublicQueryCache.write(diskKey, cached)
+                    data
                 },
             ).also { inflight[cacheKey] = it }
             active.waiters++
@@ -131,18 +153,35 @@ object AniListClient {
         mutation: String,
         variables: JsonObject = JsonObject(emptyMap()),
         accessToken: String,
-    ): JsonObject = execute(mutation, variables, accessToken)
+    ): JsonObject = execute(mutation, variables, accessToken, attempts = 1)
 
-    /** Drops every cached response. Called when the signed-in AniList account changes. */
+    /** Drops viewer-scoped responses when the signed-in AniList account changes. */
     suspend fun clearCache() {
-        cacheMutex.withLock { cache.clear() }
+        cacheMutex.withLock { cache.keys.removeAll { it.accessToken != null } }
     }
+
+    /** Shares the same transport budget with plugin HTTP calls to the AniList endpoint. */
+    internal suspend fun sendThrottled(send: suspend () -> RawHttpResponse): RawHttpResponse =
+        requestSemaphore.withPermit {
+            throttle.awaitSendSlot()
+            currentCoroutineContext().ensureActive()
+            // Once sent, record the response even if the search or screen that made the call closes.
+            withContext(NonCancellable) {
+                val result = send()
+                val normalized = if (result.status in 200..299 && "\"errors\"" in result.body &&
+                    result.body.hasAniListRateLimitError()
+                ) result.copy(status = 429, statusText = "Too Many Requests") else result
+                throttle.record(normalized)
+                normalized
+            }.also { currentCoroutineContext().ensureActive() }
+        }
 
     private suspend fun execute(
         query: String,
         variables: JsonObject,
         accessToken: String?,
         maxResponseBytes: Int = MAX_RESPONSE_BYTES,
+        attempts: Int = MAX_ATTEMPTS,
     ): JsonObject {
         val body = buildJsonObject {
             put("query", query)
@@ -154,9 +193,8 @@ object AniListClient {
         // Catalog, Discover and search queries carry no token; only tracking reads and mutations do.
         val unauthenticated = accessToken.isNullOrBlank()
 
-        for (attempt in 0 until MAX_ATTEMPTS) {
-            val response = requestSemaphore.withPermit {
-                throttle.awaitSendSlot()
+        for (attempt in 0 until attempts) {
+            val response = sendThrottled {
                 httpRequestRaw(
                 method = "POST",
                 url = ENDPOINT,
@@ -178,14 +216,7 @@ object AniListClient {
                 },
                 body = body,
                 maxResponseBodyBytes = maxResponseBytes,
-                ).let { result ->
-                    val normalized = if (result.status in 200..299 && "\"errors\"" in result.body &&
-                        result.body.hasAniListRateLimitError()) {
-                        result.copy(status = 429)
-                    } else result
-                    withContext(NonCancellable) { throttle.record(normalized) }
-                    normalized
-                }
+                )
             }
 
             when {
@@ -200,7 +231,7 @@ object AniListClient {
                     val waitMs = (response.retryAfterMs() ?: (FALLBACK_RETRY_DELAY_MS * (attempt + 1)))
                         .coerceAtMost(MAX_RETRY_DELAY_MS)
 
-                    if (attempt < MAX_ATTEMPTS - 1) {
+                    if (attempt < attempts - 1) {
                         log.w { "AniList ${response.status}; retrying in ${waitMs}ms" }
                         delay(waitMs)
                     }
@@ -285,19 +316,19 @@ object AniListClient {
      * tolerant reader and stale by a time-sensitive one. The entry is therefore only evicted when it
      * is past the longest TTL anyone uses.
      */
-    private suspend fun readFromCache(cacheKey: String, ttlMs: Long): JsonObject? = cacheMutex.withLock {
+    private suspend fun readFromCache(cacheKey: QueryKey, ttlMs: Long): JsonObject? = cacheMutex.withLock {
         val entry = cache[cacheKey] ?: return@withLock null
-        val age = nowMs() - entry.storedAtMs
-        if (age !in 0..MAX_CACHE_AGE_MS) {
+        val now = nowMs()
+        if (!entry.within(now, MAX_MEMORY_CACHE_AGE_MS)) {
             cache.remove(cacheKey)
             return@withLock null
         }
-        entry.data.takeIf { age <= ttlMs }
+        entry.data.takeIf { entry.within(now, ttlMs) }
     }
 
-    private suspend fun writeToCache(cacheKey: String, data: JsonObject) = cacheMutex.withLock {
+    private suspend fun writeToCache(cacheKey: QueryKey, entry: AniListCachedResponse) = cacheMutex.withLock {
         cache.remove(cacheKey)
-        cache[cacheKey] = CachedResponse(data = data, storedAtMs = nowMs())
+        cache[cacheKey] = entry
         while (cache.size > CACHE_MAX_ENTRIES) {
             cache.remove(cache.keys.first())
         }
@@ -307,12 +338,14 @@ object AniListClient {
 
     private class InflightQuery(val deferred: Deferred<JsonObject>, var waiters: Int = 0)
 
-    private data class CachedResponse(val data: JsonObject, val storedAtMs: Long)
+    private data class QueryKey(val query: String, val variables: JsonObject, val accessToken: String?)
 }
 
 internal fun String.hasAniListRateLimitError(): Boolean = runCatching {
     Json.parseToJsonElement(this).jsonObject["errors"]?.jsonArray.orEmpty().any { item ->
         val error = item as? JsonObject ?: return@any false
-        (error["status"] as? JsonPrimitive)?.intOrNull == 429
+        (error["status"] as? JsonPrimitive)?.intOrNull == 429 ||
+            (error["message"] as? JsonPrimitive)?.contentOrNull?.trim()?.trimEnd('.')
+                .equals("Too Many Requests", ignoreCase = true)
     }
 }.getOrDefault(false)

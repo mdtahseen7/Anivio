@@ -21,12 +21,19 @@ internal fun aniListProgressWrite(entry: AniListMediaListEntry?, requested: Int)
 }
 
 /** Forward writes share a policy; raw setProgress remains available for explicit unwatch/rollback. */
-internal suspend fun advanceAniListProgress(mediaId: Int, progress: Int, manga: Boolean = false): Boolean {
+internal suspend fun advanceAniListProgress(
+    mediaId: Int,
+    progress: Int,
+    manga: Boolean = false,
+    refreshAfterWrite: Boolean = false,
+): Boolean {
     AniListListRepository.ensureLoaded()
     fun entry() = (if (manga) AniListListRepository.snapshot().manga else AniListListRepository.snapshot().anime)
         .firstOrNull { it.media?.id == mediaId }
     if (entry() == null) AniListListRepository.refreshForProgressWrite()
     val write = aniListProgressWrite(entry(), progress) ?: return true
-    return if (write.status == null) AniListMutations.setProgress(mediaId, write.progress)
+    val changed = if (write.status == null) AniListMutations.setProgress(mediaId, write.progress)
         else AniListMutations.setStatusAndProgress(mediaId, write.status, write.progress)
+    if (changed && refreshAfterWrite) AniListListRepository.refresh(forceRefresh = true)
+    return changed
 }

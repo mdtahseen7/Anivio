@@ -11,6 +11,8 @@ import com.nuvio.app.features.tracking.TrackingProviderId
 import com.nuvio.app.features.tracking.TrackingScrobbleAction
 import com.nuvio.app.features.tracking.TrackingScrobbleEvent
 import com.nuvio.app.features.tracking.TrackingScrobbler
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Playback past this point counts the episode as watched, matching the app's own threshold. */
 private const val ANILIST_SCROBBLE_COMPLETION_PERCENT = 90.0
@@ -151,6 +153,7 @@ object AniListHistoryWriter : TrackingHistoryWriter {
  */
 object AniListScrobbler : TrackingScrobbler {
     override val providerId: TrackingProviderId = TrackingProviderId.ANILIST
+    private val stopMutex = Mutex()
 
     override suspend fun scrobble(
         profileId: Int,
@@ -163,12 +166,19 @@ object AniListScrobbler : TrackingScrobbler {
         val mediaId = event.media.aniListMediaId() ?: return
         val episode = event.media.episode?.number
 
-        if (episode == null) {
-            AniListMutations.setStatus(mediaId, AniListListStatus.COMPLETED)
-        } else {
-            advanceAniListProgress(mediaId, episode)
+        stopMutex.withLock {
+            if (episode != null) {
+                advanceAniListProgress(mediaId, episode, refreshAfterWrite = true)
+            } else {
+                AniListListRepository.ensureLoaded()
+                val completed = AniListListRepository.snapshot().anime.any {
+                    it.media?.id == mediaId && it.status == AniListListStatus.COMPLETED
+                }
+                if (!completed && AniListMutations.setStatus(mediaId, AniListListStatus.COMPLETED)) {
+                    AniListListRepository.refresh(forceRefresh = true)
+                }
+            }
         }
-        AniListListRepository.refresh(forceRefresh = true)
     }
 }
 

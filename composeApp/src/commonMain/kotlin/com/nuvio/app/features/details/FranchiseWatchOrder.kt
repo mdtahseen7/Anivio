@@ -110,6 +110,8 @@ internal suspend fun loadFranchiseWatchOrder(
         val result = AniListClient.query(
             query = FRANCHISE_QUERY,
             variables = buildJsonObject { put("ids", JsonArray(ids.map { JsonPrimitive(it) })) },
+            cacheTtlMs = 24 * 60 * 60_000L,
+            persistPublicResponse = true,
         )
         val nodes = result["Page"]?.jsonObject?.get("media") as? JsonArray ?: return order
         for (node in nodes) {

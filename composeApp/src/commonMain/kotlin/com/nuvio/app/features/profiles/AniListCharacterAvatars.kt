@@ -67,6 +67,8 @@ internal suspend fun fetchAniListCharacterAvatars(forceRefresh: Boolean = false)
             query = charactersQuery(),
             variables = searchVariables(),
             forceRefresh = forceRefresh,
+            cacheTtlMs = 7 * 24 * 60 * 60_000L,
+            persistPublicResponse = true,
         )
 
         // A character can be credited across several entries of the same franchise; keep the first

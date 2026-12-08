@@ -49,14 +49,14 @@ class AniListRequestThrottleTest {
     }
 
     @Test
-    fun zeroRemainingShowsCooldownWhenTheNextRequestIsBlocked() = runTest {
+    fun zeroRemainingBlocksTheNextRequestWithoutReportingA429() = runTest {
         var time = 1_700_000_000_000L
         val throttle = AniListRequestThrottle(nowMs = { time })
         throttle.awaitSendSlot()
         throttle.record(response(200, "x-ratelimit-remaining" to "0", "x-ratelimit-reset" to "1700000010"))
         assertEquals(0L, throttle.rateLimitUntilMs.value)
         assertFailsWith<AniListRateLimitedException> { throttle.awaitSendSlot() }
-        assertEquals(time + 10_000L, throttle.rateLimitUntilMs.value)
+        assertEquals(0L, throttle.rateLimitUntilMs.value)
         time += 10_000L
         throttle.awaitSendSlot()
     }
@@ -69,14 +69,44 @@ class AniListRequestThrottleTest {
         throttle.awaitSendSlot()
         throttle.record(response(200, "X-RateLimit-Limit" to "2"))
         throttle.awaitSendSlot()
-        assertEquals(start + 800L, time)
+        assertEquals(start + 1_250L, time)
         throttle.awaitSendSlot()
         assertEquals(start + 60_000L, time)
     }
 
     @Test
+    fun lowRemainingBudgetSlowsTheNextRequest() = runTest {
+        val start = 1_700_000_000_000L
+        var time = start
+        val throttle = AniListRequestThrottle(nowMs = { time }, pause = { time += it })
+        throttle.awaitSendSlot()
+        throttle.record(response(200, "X-RateLimit-Remaining" to "2"))
+        throttle.awaitSendSlot()
+        assertEquals(start + 5_000L, time)
+        throttle.record(response(200, "X-RateLimit-Remaining" to "20"))
+        throttle.awaitSendSlot()
+        assertEquals(start + 6_250L, time)
+    }
+
+    @Test
+    fun normalBurstStaysBelowAdvertisedMinuteBudget() = runTest {
+        val start = 1_700_000_000_000L
+        var time = start
+        val throttle = AniListRequestThrottle(nowMs = { time }, pause = { time += it })
+        repeat(18) {
+            throttle.awaitSendSlot()
+            throttle.record(response(200, "X-RateLimit-Limit" to "30"))
+            assertEquals(start + it * 1_250L, time)
+        }
+        throttle.awaitSendSlot()
+        assertEquals(start + 60_000L, time)
+        assertEquals(0L, throttle.rateLimitUntilMs.value)
+    }
+
+    @Test
     fun `GraphQL errors carry rate limits even if HTTP returns OK`() {
         assertTrue("""{"data":null,"errors":[{"status":429,"message":"Too Many Requests"}]}""".hasAniListRateLimitError())
+        assertTrue("""{"errors":[{"message":"Too Many Requests."}]}""".hasAniListRateLimitError())
         assertFalse("""{"errors":[{"status":403}]}""".hasAniListRateLimitError())
         assertFalse("""{"data":{"status":429}}""".hasAniListRateLimitError())
     }
