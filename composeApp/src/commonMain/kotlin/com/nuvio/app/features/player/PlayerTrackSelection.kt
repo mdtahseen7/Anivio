@@ -39,7 +39,10 @@ internal fun AddonResource.isCompatibleSubtitleResource(type: String, videoId: S
     if (!isSubtitleResource) return false
 
     val requestType = if (type.equals("tv", ignoreCase = true)) "series" else type
-    val typeMatches = types.isEmpty() || types.any { it.equals(requestType, ignoreCase = true) }
+    val typeMatches = types.isEmpty() || types.any {
+        val resourceType = if (it.equals("tv", ignoreCase = true)) "series" else it
+        resourceType.equals(requestType, ignoreCase = true)
+    }
     if (!typeMatches) return false
 
     return idPrefixes.isEmpty() || idPrefixes.any { prefix -> videoId.startsWith(prefix) }

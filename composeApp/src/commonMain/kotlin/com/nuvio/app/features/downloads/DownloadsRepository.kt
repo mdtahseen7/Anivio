@@ -3,6 +3,7 @@ package com.nuvio.app.features.downloads
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamSubtitle
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.settings.IncognitoModeRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,11 +31,11 @@ object DownloadsRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val activeHandles = mutableMapOf<String, DownloadsTaskHandle>()
-    private var hasLoaded = false
+    private var loadedProfileId: Int? = null
     private var nextDownloadOrdinal = 0L
 
     fun ensureLoaded() {
-        if (hasLoaded) return
+        if (loadedProfileId != null) return
         loadFromDisk()
     }
 
@@ -47,7 +48,7 @@ object DownloadsRepository {
     fun clearLocalState() {
         activeHandles.values.forEach(DownloadsTaskHandle::cancel)
         activeHandles.clear()
-        hasLoaded = false
+        loadedProfileId = null
         _uiState.value = DownloadsUiState()
         notifyLiveStatusPlatform()
     }
@@ -361,9 +362,49 @@ object DownloadsRepository {
         persist()
     }
 
+    internal fun removeWatchedEpisodeAfterPlayback(profileId: Int, sourceUri: String) {
+        // Run after Compose finishes disposing the old player surface on the main thread.
+        scope.launch(Dispatchers.Main) {
+            if (ProfileRepository.activeProfileId != profileId || IncognitoModeRepository.enabled.value) return@launch
+            DownloadSettingsRepository.ensureLoaded()
+            if (!DownloadSettingsRepository.uiState.value.removeWatchedEpisodes) return@launch
+            ensureLoaded()
+            if (loadedProfileId != profileId) return@launch
+            val items = _uiState.value.items
+            val episode = items.findCompletedEpisodeByLocalUri(sourceUri) ?: return@launch
+            val videoUri = resolveManagedFile(episode.fileName) ?: return@launch
+            if (videoUri != sourceUri) return@launch
+
+            val otherItems = items.filterNot { it.id == episode.id } +
+                ProfileRepository.state.value.profiles.asSequence()
+                    .filter { it.profileIndex != profileId }
+                    .flatMap { DownloadsCodec.decodeItems(DownloadsStorage.loadPayload(it.profileIndex).orEmpty()) }
+            val sharedVideo = otherItems.any { it.fileName == episode.fileName || it.localFileUri == videoUri }
+            if (!sharedVideo && !DownloadsPlatformDownloader.removeFile(videoUri)) return@launch
+
+            val sharedSubtitleNames = otherItems.flatMap(DownloadItem::subtitles)
+                .mapTo(hashSetOf()) { it.localFileUri.substringAfterLast('/') }
+            for (subtitle in episode.subtitles) {
+                val name = subtitle.localFileUri.substringAfterLast('/')
+                if (name in sharedSubtitleNames) continue
+                val uri = resolveManagedFile(name) ?: continue
+                if (uri == subtitle.localFileUri) DownloadsPlatformDownloader.removeFile(uri)
+            }
+            _uiState.update { state -> state.copy(items = state.items.filterNot { it.id == episode.id }) }
+            notifyLiveStatusPlatform()
+            persist()
+        }
+    }
+
+    private fun resolveManagedFile(fileName: String): String? {
+        if (fileName.isBlank() || fileName == "." || fileName == ".." || '/' in fileName || '\\' in fileName) return null
+        return DownloadsPlatformDownloader.resolveLocalFileUri(localFileUri = null, destinationFileName = fileName)
+    }
+
     private fun loadFromDisk() {
-        hasLoaded = true
-        val payload = DownloadsStorage.loadPayload().orEmpty().trim()
+        val profileId = ProfileRepository.activeProfileId
+        loadedProfileId = profileId
+        val payload = DownloadsStorage.loadPayload(profileId).orEmpty().trim()
         if (payload.isEmpty()) {
             _uiState.value = DownloadsUiState()
             notifyLiveStatusPlatform()
@@ -398,7 +439,7 @@ object DownloadsRepository {
     }
 
     private fun pumpQueue() {
-        if (!hasLoaded) return
+        if (loadedProfileId == null) return
         if (DownloadBackgroundExecution.isSupported) {
             _uiState.value.items
                 .filter { it.status == DownloadStatus.Queued }

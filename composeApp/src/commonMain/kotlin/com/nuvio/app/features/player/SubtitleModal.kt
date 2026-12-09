@@ -68,6 +68,7 @@ fun SubtitleModal(
     addonSubtitles: List<AddonSubtitle>,
     selectedAddonSubtitleId: String?,
     isLoadingAddonSubtitles: Boolean,
+    addonSubtitleSearchError: String?,
     preferredSubtitleLanguage: String,
     secondaryPreferredSubtitleLanguage: String?,
     subtitleStyle: SubtitleStyleState,
@@ -100,6 +101,7 @@ fun SubtitleModal(
         selectedSubtitleIndex = selectedSubtitleIndex,
         selectedAddonSubtitle = effectiveSelectedAddonSubtitle,
     )
+    var manualSearch by remember(visible) { mutableStateOf(false) }
     val languageItems = remember(
         subtitleTracks,
         addonSubtitles,
@@ -107,13 +109,14 @@ fun SubtitleModal(
         secondaryPreferredSubtitleLanguage,
         subtitleStyle.showOnlyPreferredLanguages,
         playbackLanguageKey,
+        manualSearch,
     ) {
         buildSubtitleLanguageItems(
             subtitleTracks = subtitleTracks,
             addonSubtitles = addonSubtitles,
             preferredLanguage = preferredSubtitleLanguage,
             secondaryPreferredLanguage = secondaryPreferredSubtitleLanguage,
-            showOnlyPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages,
+            showOnlyPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages && !manualSearch,
             selectedLanguageKey = playbackLanguageKey,
         )
     }
@@ -159,6 +162,14 @@ fun SubtitleModal(
         if (playbackOptionId != null || playbackLanguageKey == SubtitleOffLanguageKey) {
             activeLanguageKey = playbackLanguageKey
             pendingOptionId = playbackOptionId
+        }
+    }
+
+    LaunchedEffect(manualSearch, addonSubtitles, languageItems) {
+        if (manualSearch && activeLanguageKey == SubtitleOffLanguageKey) {
+            activeLanguageKey = languageItems.firstOrNull { item ->
+                addonSubtitles.any { subtitleLanguageKey(it.language) == item.key }
+            }?.key ?: SubtitleOffLanguageKey
         }
     }
 
@@ -224,38 +235,31 @@ fun SubtitleModal(
                         title = stringResource(Res.string.compose_player_subtitles),
                         width = 300.dp,
                     ) {
+                        if (isLoadingAddonSubtitles) {
+                            PlayerModalLoading(modifier = Modifier.padding(vertical = 8.dp))
+                        } else {
+                            SubtitleRailEmptyState(
+                                text = stringResource(Res.string.compose_player_fetch_subtitles),
+                                onClick = {
+                                    manualSearch = true
+                                    onFetchAddonSubtitles()
+                                },
+                            )
+                        }
+                        if (manualSearch && addonSubtitleSearchError != null && !isLoadingAddonSubtitles) {
+                            SubtitleRailEmptyState(text = addonSubtitleSearchError)
+                        }
                         when {
                             options.isEmpty() -> {
-                                when (
-                                    subtitleOptionsRailEmptyContent(
-                                        selectedLanguageKey = activeLanguageKey,
-                                        hasAvailableLanguages = languageItems.size > 1,
-                                        isLoadingAddonSubtitles = isLoadingAddonSubtitles,
-                                    )
-                                ) {
-                                    SubtitleOptionsRailEmptyContent.NONE -> {
-                                        SubtitleRailEmptyState(
-                                            text = stringResource(Res.string.compose_player_none),
-                                        )
-                                    }
-
-                                    SubtitleOptionsRailEmptyContent.LOADING -> {
-                                        PlayerModalLoading(modifier = Modifier.padding(vertical = 24.dp))
-                                    }
-
-                                    SubtitleOptionsRailEmptyContent.FETCH -> {
-                                        SubtitleRailEmptyState(
-                                            text = stringResource(Res.string.compose_player_fetch_subtitles),
-                                            onClick = onFetchAddonSubtitles,
-                                        )
-                                    }
+                                if (activeLanguageKey == SubtitleOffLanguageKey && languageItems.size > 1) {
+                                    SubtitleRailEmptyState(text = stringResource(Res.string.compose_player_none))
                                 }
                             }
 
                             else -> {
                                 LazyColumn(
                                     state = optionsListState,
-                                    modifier = Modifier.heightIn(max = railMaxHeight),
+                                    modifier = Modifier.heightIn(max = (railMaxHeight - 54.dp).coerceAtLeast(60.dp)),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                     contentPadding = PaddingValues(vertical = 8.dp),
                                 ) {

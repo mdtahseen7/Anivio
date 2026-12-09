@@ -1,7 +1,6 @@
 package com.nuvio.app.features.player
 
 import com.nuvio.app.features.addons.AddonRepository
-import com.nuvio.app.features.addons.AddonResource
 import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.addons.fetchAddonResponseText
@@ -15,7 +14,9 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
@@ -23,12 +24,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_no_subtitles_found
+import nuvio.composeapp.generated.resources.player_no_subtitle_addons
+import nuvio.composeapp.generated.resources.player_subtitle_search_failed
 import nuvio.composeapp.generated.resources.player_addon_subtitle_display_format
 import org.jetbrains.compose.resources.getString
 
@@ -47,22 +50,49 @@ object SubtitleRepository {
 
     private var activeFetchJob: Job? = null
 
-    fun fetchAddonSubtitles(type: String, videoId: String) {
+    fun fetchAddonSubtitles(
+        type: String,
+        videoId: String,
+        fallbackVideoId: (suspend () -> String?)? = null,
+    ) {
         activeFetchJob?.cancel()
+        _isLoading.value = true
+        _error.value = null
+        _addonSubtitles.value = emptyList()
         activeFetchJob = scope.launch {
-            _isLoading.value = true
-            _error.value = null
-            _addonSubtitles.value = emptyList()
-
-            val results = searchAddonSubtitles(type, videoId) { subs ->
-                // Publish incrementally so each addon's results appear as soon as they arrive.
-                _addonSubtitles.update { current -> current + subs }
+            try {
+                AddonRepository.initialize()
+                val addonState = withTimeoutOrNull(3_000L) {
+                    AddonRepository.uiState.first { state ->
+                        state.addons.enabledAddons().none { it.manifest == null && it.isRefreshing }
+                    }
+                } ?: AddonRepository.uiState.value
+                val hasSubtitleAddons = addonState.addons.enabledAddons().any { addon ->
+                    addon.manifest?.resources?.any { it.name.equals("subtitles", true) || it.name.equals("subtitle", true) } == true
+                }
+                if (!hasSubtitleAddons) {
+                    _error.value = getString(Res.string.player_no_subtitle_addons)
+                    return@launch
+                }
+                val publish: (List<AddonSubtitle>) -> Unit = { subs ->
+                    _addonSubtitles.update { current -> (current + subs).distinctBy { it.url to it.language } }
+                }
+                val results = searchAddonSubtitles(type, videoId, publish)
+                if (results.isEmpty()) {
+                    fallbackVideoId?.invoke()?.takeUnless { it == videoId }?.let { mapped ->
+                        searchAddonSubtitles(type, mapped, publish)
+                    }
+                }
+                if (_addonSubtitles.value.isEmpty()) {
+                    _error.value = getString(Res.string.compose_player_no_subtitles_found)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _error.value = getString(Res.string.player_subtitle_search_failed)
+            } finally {
+                if (isActive) _isLoading.value = false
             }
-
-            if (results.isEmpty()) {
-                _error.value = getString(Res.string.compose_player_no_subtitles_found)
-            }
-            _isLoading.value = false
         }
     }
 
@@ -81,8 +111,7 @@ object SubtitleRepository {
         val addons = AddonRepository.uiState.value.addons.enabledAddons()
         val subtitleAddons = addons.filter { addon ->
             val manifest = addon.manifest ?: return@filter false
-            val subtitleResource = manifest.resources.find { it.name.isSubtitleResourceName() } ?: return@filter false
-            subtitleResource.supportsSubtitleType(requestType, videoId)
+            manifest.resources.any { it.isCompatibleSubtitleResource(requestType, videoId) }
         }
         if (subtitleAddons.isEmpty()) return emptyList()
 
@@ -110,7 +139,7 @@ object SubtitleRepository {
 
                         val addonSubs = mutableListOf<AddonSubtitle>()
                         for (element in subtitlesArray) {
-                            val obj = element.jsonObject
+                            val obj = element as? JsonObject ?: continue
                             val id = obj.stringValue("id")
                                 ?: "${manifest.id}_${addonSubs.size}"
                             val url = obj.stringValue("url") ?: continue
@@ -156,16 +185,6 @@ object SubtitleRepository {
 private fun canonicalSubtitleType(type: String): String =
     if (type.equals("tv", ignoreCase = true)) "series" else type.lowercase()
 
-private fun String.isSubtitleResourceName(): Boolean =
-    equals("subtitles", ignoreCase = true) || equals("subtitle", ignoreCase = true)
-
-private fun AddonResource.supportsSubtitleType(type: String, videoId: String): Boolean {
-    val canonical = canonicalSubtitleType(type)
-    val typeMatches = types.isEmpty() || types.any { canonicalSubtitleType(it).equals(canonical, ignoreCase = true) }
-    if (!typeMatches) return false
-    return idPrefixes.isEmpty() || idPrefixes.any { prefix -> videoId.startsWith(prefix) }
-}
-
 private fun JsonObject.subtitleLanguage(): String? =
     stringValue("lang")
         ?: stringValue("language")
@@ -174,8 +193,7 @@ private fun JsonObject.subtitleLanguage(): String? =
         ?: stringValue("label")
 
 private fun JsonObject.stringValue(name: String): String? =
-    this[name]
-        ?.jsonPrimitive
+    (this[name] as? JsonPrimitive)
         ?.contentOrNull
         ?.trim()
         ?.takeIf { it.isNotBlank() }

@@ -26,11 +26,15 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.anime.animeEpisodeSeasonForDisplay
+import com.nuvio.app.core.network.NetworkStatusRepository
+import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.p2p.P2pStreamingState
 import com.nuvio.app.features.p2p.formatP2pMegabytes
 import com.nuvio.app.features.p2p.formatP2pSpeed
 import com.nuvio.app.isIos
 import com.nuvio.app.features.party.PartyRepository
+import com.nuvio.app.features.settings.IncognitoModeRepository
+import com.nuvio.app.features.watchprogress.isWatchProgressComplete
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import com.nuvio.app.core.ui.NuvioStatusModal
@@ -187,6 +191,18 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             ),
     ) {
         val playerSurfaceSourceUrl = if (isP2pPlaybackActive) p2pResolvedSourceUrl else activeSourceUrl
+        val playbackProfileId = profileId
+        val offlineSource = playerSurfaceSourceUrl?.takeIf { it.startsWith("file:", ignoreCase = true) }
+        val finishedOfflinePlayback = remember(playbackProfileId, offlineSource) { mutableStateOf(false) }
+        if (offlineSource != null) {
+            DisposableEffect(playbackProfileId, offlineSource) {
+                onDispose {
+                    if (finishedOfflinePlayback.value) {
+                        DownloadsRepository.removeWatchedEpisodeAfterPlayback(playbackProfileId, offlineSource)
+                    }
+                }
+            }
+        }
         val playbackKey = activePlaybackKey
         val initialPositionRequestKey = currentInitialPositionRequestKey()
         if (playerSurfaceSourceUrl != null) {
@@ -205,7 +221,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 sourceAudioUrl = activeSourceAudioUrl,
                 sourceHeaders = activeSourceHeaders,
                 sourceResponseHeaders = activeSourceResponseHeaders,
-                externalSubtitles = activeExternalSubtitles,
+                externalSubtitles = activeExternalSubtitles.filterNot { it.isSeekPreviewTrack() },
                 streamType = activeStreamType,
                 modifier = Modifier.fillMaxSize(),
                 playWhenReady = shouldPlay,
@@ -226,6 +242,13 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 },
                 onSnapshot = { snapshot ->
                     if (!active.value || playbackKey != activePlaybackKey) return@PlatformPlayerSurface
+                    if (offlineSource != null && isEpisode && !finishedOfflinePlayback.value &&
+                        errorMessage == null && !IncognitoModeRepository.enabled.value &&
+                        !snapshot.isLoading &&
+                        isWatchProgressComplete(snapshot.positionMs, snapshot.durationMs, isEnded = false)
+                    ) {
+                        finishedOfflinePlayback.value = true
+                    }
                     playbackSnapshot = snapshot
                     playbackSnapshotMark = kotlin.time.TimeSource.Monotonic.markNow()
                     refreshAudioTracksIfChanged()
@@ -319,6 +342,15 @@ private fun PlayerScreenRuntime.currentInitialPositionRequestKey(): String? {
 @Composable
 private fun PlayerScreenRuntime.RenderPlayerControls(displayedPositionMs: Long, isEpisode: Boolean) {
     val isInPip = rememberIsInPictureInPicture()
+    val network by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
+    val seekPreview = rememberSeekPreview(
+        url = activeSourceUrl,
+        headers = activeSourceHeaders,
+        streamType = activeStreamType,
+        subtitles = activeExternalSubtitles,
+        allowNetwork = !playerSettingsUiState.dataSaverEnabled && !network.isOfflineLike && activeTorrentInfoHash == null,
+        positionMs = scrubbingPositionMs.takeIf { controlsVisible && !playerControlsLocked && !isInPip },
+    )
     AnimatedVisibility(
         visible = (controlsVisible || showParentalGuide) && !playerControlsLocked && !isInPip,
         enter = fadeIn(),
@@ -335,6 +367,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(displayedPositionMs: Long, 
             episodeTitle = activeEpisodeTitle,
             playbackSnapshot = playbackSnapshot,
             displayedPositionMs = displayedPositionMs,
+            seekPreview = seekPreview,
             metrics = metrics,
             resizeMode = resizeMode,
             isLocked = playerControlsLocked,
@@ -569,9 +602,10 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         showSubtitleModal = showSubtitleModal,
         subtitleTracks = subtitleTracks,
         selectedSubtitleIndex = selectedSubtitleIndex,
-        addonSubtitles = visibleAddonSubtitles,
+        addonSubtitles = addonSubtitles,
         selectedAddonSubtitleId = selectedAddonSubtitleId,
         isLoadingAddonSubtitles = isLoadingAddonSubtitles,
+        addonSubtitleSearchError = SubtitleRepository.error.collectAsStateWithLifecycle().value,
         subtitleStyle = activeSubtitleStyle,
         supportsAssStyleCustomization = isAssSubtitleStyleActive,
         subtitleDelayMs = subtitleDelayMs,
@@ -600,7 +634,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
             persistAddonSubtitlePreference(addon)
             playerController?.setSubtitleUri(addon.url)
         },
-        onFetchAddonSubtitles = { fetchAddonSubtitlesForActiveItem() },
+        onFetchAddonSubtitles = { fetchAddonSubtitlesForActiveItem(manual = true) },
         onSubtitleStyleChanged = if (isAssSubtitleStyleActive) PlayerSettingsRepository::setAssSubtitleStyle
             else PlayerSettingsRepository::setSubtitleStyle,
         onSubtitleDelayChanged = { delayMs -> setSubtitleDelay(delayMs) },

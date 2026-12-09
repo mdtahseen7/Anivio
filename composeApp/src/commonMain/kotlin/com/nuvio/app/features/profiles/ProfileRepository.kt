@@ -10,6 +10,7 @@ import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.collection.CollectionMobileSettingsRepository
 import com.nuvio.app.features.collection.CollectionRepository
+import com.nuvio.app.features.downloads.DownloadSettingsRepository
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.downloads.MangaDownloadsRepository
 import com.nuvio.app.features.details.MangaReaderProgressRepository
@@ -194,6 +195,7 @@ object ProfileRepository {
         SearchRepository.reset()
         CollectionRepository.onProfileChanged()
         CollectionMobileSettingsRepository.onProfileChanged()
+        DownloadSettingsRepository.onProfileChanged()
         DownloadsRepository.onProfileChanged()
         MangaDownloadsRepository.onProfileChanged()
         MangaReaderProgressRepository.onProfileChanged()

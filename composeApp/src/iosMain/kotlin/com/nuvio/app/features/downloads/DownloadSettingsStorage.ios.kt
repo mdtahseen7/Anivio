@@ -5,6 +5,7 @@ import platform.Foundation.NSUserDefaults
 
 internal actual object DownloadSettingsStorage {
     private const val keyDefaultServer = "default_download_server"
+    private const val keyRemoveWatched = "remove_watched_downloaded_episodes"
 
     actual fun loadDefaultServerAddonName(): String? =
         NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(keyDefaultServer))
@@ -16,5 +17,12 @@ internal actual object DownloadSettingsStorage {
         } else {
             NSUserDefaults.standardUserDefaults.setObject(name, forKey = key)
         }
+    }
+
+    actual fun loadRemoveWatchedEpisodes(): Boolean =
+        NSUserDefaults.standardUserDefaults.boolForKey(ProfileScopedKey.of(keyRemoveWatched))
+
+    actual fun saveRemoveWatchedEpisodes(enabled: Boolean) {
+        NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = ProfileScopedKey.of(keyRemoveWatched))
     }
 }

@@ -132,6 +132,9 @@ enum class DownloadEnqueueResult {
 internal fun List<DownloadItem>.sortedForSeriesDownloads(): List<DownloadItem> =
     sortedWith(downloadSeriesEpisodeComparator)
 
+internal fun List<DownloadItem>.findCompletedEpisodeByLocalUri(sourceUri: String): DownloadItem? =
+    firstOrNull { it.isEpisode && it.isPlayable && it.localFileUri == sourceUri }
+
 internal val downloadSeriesEpisodeComparator: Comparator<DownloadItem> =
     compareBy<DownloadItem> { it.seasonNumber ?: Int.MAX_VALUE }
         .thenBy { it.episodeNumber ?: Int.MAX_VALUE }

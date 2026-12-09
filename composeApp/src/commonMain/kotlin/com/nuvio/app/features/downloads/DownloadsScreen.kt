@@ -7,10 +7,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -34,6 +36,7 @@ import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.plugins.PluginRepository
+import com.nuvio.app.features.settings.SettingsSwitchRow
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -119,6 +122,7 @@ fun DownloadsScreen(
                     uiState = uiState,
                     mangaUiState = mangaUiState,
                     defaultServerName = downloadSettings.defaultServerAddonName,
+                    removeWatchedEpisodes = downloadSettings.removeWatchedEpisodes,
                     onPickDefaultServer = { showServerPicker = true },
                     onOpenDownload = onOpenDownload,
                     onOpenShow = { showId, title ->
@@ -250,6 +254,7 @@ private fun LazyListScope.downloadsRootContent(
     uiState: DownloadsUiState,
     mangaUiState: MangaDownloadsUiState,
     defaultServerName: String?,
+    removeWatchedEpisodes: Boolean,
     onPickDefaultServer: () -> Unit,
     onOpenDownload: (DownloadItem) -> Unit,
     onOpenShow: (showId: String, title: String) -> Unit,
@@ -277,6 +282,17 @@ private fun LazyListScope.downloadsRootContent(
             serverName = defaultServerName,
             onClick = onPickDefaultServer,
         )
+    }
+    item {
+        Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.nuvio.colors.surface) {
+            SettingsSwitchRow(
+                title = stringResource(Res.string.downloads_remove_watched_episodes),
+                description = stringResource(Res.string.downloads_remove_watched_episodes_description),
+                checked = removeWatchedEpisodes,
+                isTablet = false,
+                onCheckedChange = DownloadSettingsRepository::setRemoveWatchedEpisodes,
+            )
+        }
     }
 
     val activeItems = uiState.activeItems
