@@ -2758,5 +2758,22 @@
     <string name="details_episode_sub">Sub</string>
     <string name="settings_playback_skip_filler_episodes">Skip filler episodes</string>
     <string name="settings_playback_skip_filler_episodes_description">Skip confirmed filler when playing the next episode. You can still select filler from the episode list.</string>
+    <string name="reader_page_spacing">Page spacing</string>
+    <string name="reader_show_page_numbers">Show page numbers</string>
+    <string name="reader_show_source">Show provider name</string>
+    <string name="reader_keep_screen_awake">Keep screen awake</string>
+    <string name="reader_page_spacing_summary">Leave a small gap between pages.</string>
+    <string name="reader_show_page_numbers_summary">Show the current page and percentage in the reader controls.</string>
+    <string name="reader_show_source_summary">Display the manga provider in the reader toolbar.</string>
+    <string name="reader_keep_screen_awake_summary">Keep the display on while the reader is open.</string>
+    <string name="reader_top_to_bottom">Top to bottom</string>
+    <string name="reader_bottom_to_top">Bottom to top</string>
+    <string name="reader_top_to_bottom_summary">Swipe up to turn one page at a time.</string>
+    <string name="reader_bottom_to_top_summary">Swipe down to turn one page at a time.</string>
+    <string name="reader_display">Reader display</string>
+    <string name="reader_spread_left_to_right">Two pages, left to right</string>
+    <string name="reader_spread_left_to_right_summary">Show a pair of pages with the first on the left.</string>
+    <string name="reader_spread_right_to_left">Two pages, right to left</string>
+    <string name="reader_spread_right_to_left_summary">Show a pair of pages with the first on the right.</string>
 </resources>
 

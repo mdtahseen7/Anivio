@@ -18,6 +18,26 @@ enum class MangaReadingMode {
 
     /** Horizontal pager, swiped right to left (classic manga direction). */
     RIGHT_TO_LEFT,
+
+    TOP_TO_BOTTOM,
+    BOTTOM_TO_TOP,
+    SPREAD_LEFT_TO_RIGHT,
+    SPREAD_RIGHT_TO_LEFT;
+
+    val pagesPerTurn: Int
+        get() = if (this == SPREAD_LEFT_TO_RIGHT || this == SPREAD_RIGHT_TO_LEFT) 2 else 1
+
+    val reversed: Boolean
+        get() = this == RIGHT_TO_LEFT || this == BOTTOM_TO_TOP || this == SPREAD_RIGHT_TO_LEFT
+
+    // HorizontalPager already mirrors gestures in an RTL system locale.
+    fun reverseHorizontalPager(systemIsRtl: Boolean): Boolean = reversed != systemIsRtl
+
+    fun turnForPage(index: Int): Int = index / pagesPerTurn
+    fun firstPageOfTurn(turn: Int): Int = turn * pagesPerTurn
+
+    fun pageForProgress(turn: Int, preferredPage: Int): Int =
+        if (turnForPage(preferredPage) == turn) preferredPage else firstPageOfTurn(turn)
 }
 
 enum class MangaImageScaleMode {
@@ -26,18 +46,15 @@ enum class MangaImageScaleMode {
     ORIGINAL,
 }
 
+@Serializable
 data class MangaReaderSettingsUiState(
     val readingMode: MangaReadingMode = MangaReadingMode.WEBTOON,
     val imageScaleMode: MangaImageScaleMode = MangaImageScaleMode.FIT_WIDTH,
     val autoAdvanceChapters: Boolean = false,
-    val dataSaverEnabled: Boolean = false,
-)
-
-@Serializable
-private data class StoredMangaReaderSettings(
-    val readingMode: MangaReadingMode = MangaReadingMode.WEBTOON,
-    val imageScaleMode: MangaImageScaleMode = MangaImageScaleMode.FIT_WIDTH,
-    val autoAdvanceChapters: Boolean = false,
+    val pageSpacing: Boolean = false,
+    val showPageNumbers: Boolean = true,
+    val showSource: Boolean = true,
+    val keepScreenAwake: Boolean = false,
     val dataSaverEnabled: Boolean = false,
 )
 
@@ -93,16 +110,33 @@ object MangaReaderSettingsRepository {
         persist()
     }
 
+    fun setPageSpacing(enabled: Boolean) {
+        ensureLoaded()
+        _uiState.value = _uiState.value.copy(pageSpacing = enabled)
+        persist()
+    }
+
+    fun setShowPageNumbers(enabled: Boolean) {
+        ensureLoaded()
+        _uiState.value = _uiState.value.copy(showPageNumbers = enabled)
+        persist()
+    }
+
+    fun setShowSource(enabled: Boolean) {
+        ensureLoaded()
+        _uiState.value = _uiState.value.copy(showSource = enabled)
+        persist()
+    }
+
+    fun setKeepScreenAwake(enabled: Boolean) {
+        ensureLoaded()
+        _uiState.value = _uiState.value.copy(keepScreenAwake = enabled)
+        persist()
+    }
+
     fun exportPayload(): String {
         ensureLoaded()
-        return json.encodeToString(
-            StoredMangaReaderSettings(
-                readingMode = _uiState.value.readingMode,
-                imageScaleMode = _uiState.value.imageScaleMode,
-                autoAdvanceChapters = _uiState.value.autoAdvanceChapters,
-                dataSaverEnabled = _uiState.value.dataSaverEnabled,
-            ),
-        )
+        return json.encodeToString(_uiState.value)
     }
 
     fun replacePayload(payload: String): Boolean {
@@ -113,15 +147,10 @@ object MangaReaderSettingsRepository {
             return true
         }
         val stored = runCatching {
-            json.decodeFromString<StoredMangaReaderSettings>(payload)
+            json.decodeFromString<MangaReaderSettingsUiState>(payload)
         }.getOrNull() ?: return false
         hasLoaded = true
-        _uiState.value = MangaReaderSettingsUiState(
-            readingMode = stored.readingMode,
-            imageScaleMode = stored.imageScaleMode,
-            autoAdvanceChapters = stored.autoAdvanceChapters,
-            dataSaverEnabled = stored.dataSaverEnabled,
-        )
+        _uiState.value = stored
         persist()
         return true
     }
@@ -136,30 +165,12 @@ object MangaReaderSettingsRepository {
         }
 
         val stored = runCatching {
-            json.decodeFromString<StoredMangaReaderSettings>(payload)
+            json.decodeFromString<MangaReaderSettingsUiState>(payload)
         }.getOrNull()
-        _uiState.value = if (stored != null) {
-            MangaReaderSettingsUiState(
-                readingMode = stored.readingMode,
-                imageScaleMode = stored.imageScaleMode,
-                autoAdvanceChapters = stored.autoAdvanceChapters,
-                dataSaverEnabled = stored.dataSaverEnabled,
-            )
-        } else {
-            MangaReaderSettingsUiState()
-        }
+        _uiState.value = stored ?: MangaReaderSettingsUiState()
     }
 
     private fun persist() {
-        MangaReaderSettingsStorage.savePayload(
-            json.encodeToString(
-                StoredMangaReaderSettings(
-                    readingMode = _uiState.value.readingMode,
-                    imageScaleMode = _uiState.value.imageScaleMode,
-                    autoAdvanceChapters = _uiState.value.autoAdvanceChapters,
-                    dataSaverEnabled = _uiState.value.dataSaverEnabled,
-                ),
-            ),
-        )
+        MangaReaderSettingsStorage.savePayload(json.encodeToString(_uiState.value))
     }
 }

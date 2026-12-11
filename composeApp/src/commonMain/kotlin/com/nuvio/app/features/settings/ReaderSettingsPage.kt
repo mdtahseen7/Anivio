@@ -27,6 +27,23 @@ import nuvio.composeapp.generated.resources.settings_reader_mode_rtl_description
 import nuvio.composeapp.generated.resources.settings_reader_mode_webtoon
 import nuvio.composeapp.generated.resources.settings_reader_mode_webtoon_description
 import nuvio.composeapp.generated.resources.settings_reader_section_mode
+import nuvio.composeapp.generated.resources.reader_page_spacing
+import nuvio.composeapp.generated.resources.reader_show_page_numbers
+import nuvio.composeapp.generated.resources.reader_show_source
+import nuvio.composeapp.generated.resources.reader_keep_screen_awake
+import nuvio.composeapp.generated.resources.reader_page_spacing_summary
+import nuvio.composeapp.generated.resources.reader_show_page_numbers_summary
+import nuvio.composeapp.generated.resources.reader_show_source_summary
+import nuvio.composeapp.generated.resources.reader_keep_screen_awake_summary
+import nuvio.composeapp.generated.resources.reader_top_to_bottom
+import nuvio.composeapp.generated.resources.reader_bottom_to_top
+import nuvio.composeapp.generated.resources.reader_top_to_bottom_summary
+import nuvio.composeapp.generated.resources.reader_bottom_to_top_summary
+import nuvio.composeapp.generated.resources.reader_display
+import nuvio.composeapp.generated.resources.reader_spread_left_to_right
+import nuvio.composeapp.generated.resources.reader_spread_left_to_right_summary
+import nuvio.composeapp.generated.resources.reader_spread_right_to_left
+import nuvio.composeapp.generated.resources.reader_spread_right_to_left_summary
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -53,15 +70,24 @@ internal fun LazyListScope.readerSettingsContent(
             }
         }
     }
+    item {
+        SettingsSection(title = stringResource(Res.string.reader_display), isTablet = isTablet) {
+            SettingsGroup(isTablet = isTablet) { ReaderDisplayOptions(isTablet) }
+        }
+    }
 }
 
-private data class ReaderModeText(
+internal data class ReaderModeText(
     val titleRes: StringResource,
     val descriptionRes: StringResource,
 )
 
-private val MangaReadingMode.text: ReaderModeText
+internal val MangaReadingMode.readerModeText: ReaderModeText
     get() = when (this) {
+        MangaReadingMode.TOP_TO_BOTTOM -> ReaderModeText(Res.string.reader_top_to_bottom, Res.string.reader_top_to_bottom_summary)
+        MangaReadingMode.BOTTOM_TO_TOP -> ReaderModeText(Res.string.reader_bottom_to_top, Res.string.reader_bottom_to_top_summary)
+        MangaReadingMode.SPREAD_LEFT_TO_RIGHT -> ReaderModeText(Res.string.reader_spread_left_to_right, Res.string.reader_spread_left_to_right_summary)
+        MangaReadingMode.SPREAD_RIGHT_TO_LEFT -> ReaderModeText(Res.string.reader_spread_right_to_left, Res.string.reader_spread_right_to_left_summary)
         MangaReadingMode.WEBTOON -> ReaderModeText(
             Res.string.settings_reader_mode_webtoon,
             Res.string.settings_reader_mode_webtoon_description,
@@ -83,7 +109,7 @@ private fun ReaderModeRow(
     isTablet: Boolean,
     onClick: () -> Unit,
 ) {
-    val text = mode.text
+    val text = mode.readerModeText
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -109,4 +135,40 @@ private fun ReaderModeRow(
             )
         }
     }
+}
+
+@Composable
+internal fun ReaderDisplayOptions(isTablet: Boolean) {
+    val settings by MangaReaderSettingsRepository.uiState.collectAsStateWithLifecycle()
+    SettingsSwitchRow(
+        title = stringResource(Res.string.reader_page_spacing),
+        description = stringResource(Res.string.reader_page_spacing_summary),
+        checked = settings.pageSpacing,
+        isTablet = isTablet,
+        onCheckedChange = MangaReaderSettingsRepository::setPageSpacing,
+    )
+    SettingsGroupDivider(isTablet = isTablet)
+    SettingsSwitchRow(
+        title = stringResource(Res.string.reader_show_page_numbers),
+        description = stringResource(Res.string.reader_show_page_numbers_summary),
+        checked = settings.showPageNumbers,
+        isTablet = isTablet,
+        onCheckedChange = MangaReaderSettingsRepository::setShowPageNumbers,
+    )
+    SettingsGroupDivider(isTablet = isTablet)
+    SettingsSwitchRow(
+        title = stringResource(Res.string.reader_show_source),
+        description = stringResource(Res.string.reader_show_source_summary),
+        checked = settings.showSource,
+        isTablet = isTablet,
+        onCheckedChange = MangaReaderSettingsRepository::setShowSource,
+    )
+    SettingsGroupDivider(isTablet = isTablet)
+    SettingsSwitchRow(
+        title = stringResource(Res.string.reader_keep_screen_awake),
+        description = stringResource(Res.string.reader_keep_screen_awake_summary),
+        checked = settings.keepScreenAwake,
+        isTablet = isTablet,
+        onCheckedChange = MangaReaderSettingsRepository::setKeepScreenAwake,
+    )
 }

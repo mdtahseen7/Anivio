@@ -7,6 +7,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +25,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
@@ -48,6 +56,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -96,7 +105,9 @@ import coil3.compose.LocalPlatformContext
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
-import com.nuvio.app.features.player.EnterImmersivePlayerMode
+import com.nuvio.app.features.settings.ReaderDisplayOptions
+import com.nuvio.app.features.settings.readerModeText
+import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.features.player.rememberPlayerGestureController
 import kotlin.math.roundToInt
 
@@ -189,9 +200,11 @@ internal fun MangaReaderDialog(
     MangaReaderSettingsRepository.ensureLoaded()
     // Reuse the existing platform immersive abstraction. Android hides system bars;
     // iOS keeps the reader active while this overlay is mounted.
-    EnterImmersivePlayerMode(keepScreenAwake = false)
     val readerSettings by MangaReaderSettingsRepository.uiState.collectAsStateWithLifecycle()
+    MangaReaderScreenMode(readerSettings.keepScreenAwake)
     val mode = readerSettings.readingMode
+    val vertical = mode == MangaReadingMode.TOP_TO_BOTTOM || mode == MangaReadingMode.BOTTOM_TO_TOP
+    val pageGap = if (readerSettings.pageSpacing) 8.dp else 0.dp
     val brightnessController = rememberPlayerGestureController()
     var brightness by remember(brightnessController) {
         mutableStateOf(brightnessController?.currentBrightness() ?: 1f)
@@ -199,28 +212,30 @@ internal fun MangaReaderDialog(
     val isPager = mode != MangaReadingMode.WEBTOON
 
     val scope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
-    val pagerState = rememberPagerState(pageCount = { pages.size })
+    val listState = key(progressKey) { rememberLazyListState() }
+    val pagerState = key(progressKey, mode) {
+        rememberPagerState(pageCount = { (pages.size + mode.pagesPerTurn - 1) / mode.pagesPerTurn })
+    }
     var controlsVisible by remember { mutableStateOf(true) }
     var settingsOpen by remember { mutableStateOf(false) }
     // Pages currently pinched past 1x. The pager locks swiping while any is zoomed so
     // pan gestures never fight page turns.
-    val zoomedPages = remember { mutableStateListOf<Int>() }
-    var positionRestored by remember(progressKey) { mutableStateOf(false) }
-    var restoredMode by remember(progressKey) { mutableStateOf<MangaReadingMode?>(null) }
+    val zoomedPages = remember(progressKey, mode) { mutableStateListOf<Int>() }
+    var positionRestored by remember(progressKey, mode) { mutableStateOf(false) }
     var completionReported by remember(progressKey) { mutableStateOf(false) }
     var bookmarkRevision by remember(progressKey) { mutableStateOf(0) }
-    val latestPositionRestored by androidx.compose.runtime.rememberUpdatedState(positionRestored)
 
-    fun currentPosition(forMode: MangaReadingMode = mode): Pair<Int, Int> = if (forMode == MangaReadingMode.WEBTOON) {
+    var preferredPage by remember(progressKey, mode) { mutableStateOf(0) }
+
+    fun currentPosition(): Pair<Int, Int> = if (!isPager) {
         listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
     } else {
-        pagerState.currentPage to 0
+        mode.pageForProgress(pagerState.currentPage, preferredPage) to 0
     }
 
-    fun saveCurrentPosition(forMode: MangaReadingMode = mode) {
-        if (!latestPositionRestored || pages.isEmpty()) return
-        val (pageIndex, offset) = currentPosition(forMode)
+    fun saveCurrentPosition() {
+        if (!positionRestored || pages.isEmpty()) return
+        val (pageIndex, offset) = currentPosition()
         MangaReaderProgressRepository.save(progressKey, pageIndex, offset)
     }
 
@@ -231,25 +246,21 @@ internal fun MangaReaderDialog(
             return@LaunchedEffect
         }
 
-        if (positionRestored && restoredMode != null && restoredMode != mode) {
-            saveCurrentPosition(restoredMode ?: mode)
-        }
-
         val saved = MangaReaderProgressRepository.progressFor(progressKey)
         val pageIndex = saved?.pageIndex?.coerceIn(0, pages.lastIndex) ?: 0
         if (isPager) {
-            pagerState.scrollToPage(pageIndex)
+            preferredPage = pageIndex
+            pagerState.scrollToPage(mode.turnForPage(pageIndex))
         } else {
             listState.scrollToItem(pageIndex, saved?.webtoonOffset?.coerceAtLeast(0) ?: 0)
         }
-        restoredMode = mode
         positionRestored = true
         controlsVisible = true
     }
 
     LaunchedEffect(progressKey, pages.size, mode, positionRestored) {
         if (!positionRestored || pages.isEmpty()) return@LaunchedEffect
-        snapshotFlow { currentPosition(mode) }
+        snapshotFlow { currentPosition() }
             .distinctUntilChanged()
             .collect { (pageIndex, offset) ->
                 MangaReaderProgressRepository.save(progressKey, pageIndex, offset)
@@ -258,8 +269,8 @@ internal fun MangaReaderDialog(
 
     DisposableEffect(progressKey, mode, pages.size) {
         onDispose {
-            if (latestPositionRestored && pages.isNotEmpty()) {
-                val (pageIndex, offset) = currentPosition(mode)
+            if (positionRestored && pages.isNotEmpty()) {
+                val (pageIndex, offset) = currentPosition()
                 MangaReaderProgressRepository.save(progressKey, pageIndex, offset)
             }
         }
@@ -267,7 +278,7 @@ internal fun MangaReaderDialog(
 
     // Focus mode: controls hide a few seconds after the last tap or page turn.
     val currentPage = if (isPager) {
-        (pagerState.currentPage + 1).coerceAtMost(pages.size.coerceAtLeast(1))
+        (mode.firstPageOfTurn(pagerState.currentPage) + 1).coerceAtMost(pages.size.coerceAtLeast(1))
     } else {
         (listState.firstVisibleItemIndex + 1).coerceAtMost(pages.size.coerceAtLeast(1))
     }
@@ -294,32 +305,39 @@ internal fun MangaReaderDialog(
 
     val chapterIndex = chapters.indexOfFirst { it.id == chapter.id }
     val previous = chapters.getOrNull(chapterIndex - 1)
-    val next = chapters.getOrNull(chapterIndex + 1)
+    val next = if (chapterIndex >= 0) chapters.getOrNull(chapterIndex + 1) else null
 
-    LaunchedEffect(currentPage, webtoonAtEnd, pages.size, progressKey, positionRestored) {
-        if (positionRestored && pages.isNotEmpty() && (isPager && currentPage == pages.size || !isPager && webtoonAtEnd)) {
-            val wasNewlyCompleted = !completionReported
-            reportChapterCompletedOnce()
-            if (wasNewlyCompleted && readerSettings.autoAdvanceChapters && next != null) {
-                delay(700)
-                onSelectChapter(next)
-            }
+    val reachedEnd = positionRestored && pages.isNotEmpty() && if (isPager) {
+        !pagerState.isScrollInProgress && pagerState.settledPage == mode.turnForPage(pages.lastIndex)
+    } else {
+        webtoonAtEnd && !listState.isScrollInProgress
+    }
+    LaunchedEffect(progressKey, reachedEnd) {
+        if (reachedEnd) reportChapterCompletedOnce()
+    }
+    val canAutoAdvance = reachedEnd && readerSettings.autoAdvanceChapters && !settingsOpen && zoomedPages.isEmpty()
+    LaunchedEffect(progressKey, canAutoAdvance, next?.id) {
+        if (canAutoAdvance && next != null) {
+            delay(700)
+            onSelectChapter(next)
         }
     }
 
+    val bookmarkPage = currentPosition().first
     fun toggleCurrentBookmark() {
-        MangaReaderProgressRepository.toggleBookmark(progressKey, currentPage - 1, currentOffset)
+        MangaReaderProgressRepository.toggleBookmark(progressKey, bookmarkPage, currentOffset)
         bookmarkRevision++
         controlsVisible = true
     }
 
-    fun handlePageTap(fraction: Float) {
+    fun handlePageTap(x: Float, y: Float) {
+        val fraction = if (vertical) y else x
         if (isPager) {
-            val advance = if (mode == MangaReadingMode.RIGHT_TO_LEFT) fraction < 0.30f else fraction > 0.70f
+            val advance = if (mode.reversed) fraction < 0.30f else fraction > 0.70f
             when {
                 fraction < 0.30f || fraction > 0.70f -> scope.launch {
                     val target = if (advance) pagerState.currentPage + 1 else pagerState.currentPage - 1
-                    pagerState.animateScrollToPage(target.coerceIn(0, pages.lastIndex))
+                    pagerState.animateScrollToPage(target.coerceIn(0, mode.turnForPage(pages.lastIndex)))
                     controlsVisible = true
                 }
                 else -> {
@@ -345,8 +363,8 @@ internal fun MangaReaderDialog(
     val bookmarkCount = remember(progressKey, bookmarkRevision, currentPage, currentOffset) {
         MangaReaderProgressRepository.bookmarksFor(progressKey).size
     }
-    val currentBookmarked = remember(progressKey, bookmarkRevision, currentPage, currentOffset) {
-        MangaReaderProgressRepository.isBookmarked(progressKey, currentPage - 1, currentOffset)
+    val currentBookmarked = remember(progressKey, bookmarkRevision, bookmarkPage, currentOffset) {
+        MangaReaderProgressRepository.isBookmarked(progressKey, bookmarkPage, currentOffset)
     }
 
     // Advancing to a later chapter counts the current one as read even when the
@@ -374,32 +392,63 @@ internal fun MangaReaderDialog(
                 when {
                     loading -> ReaderStatus("Loading chapter pages…")
                     pages.isEmpty() -> ReaderStatus("This provider returned no pages for this chapter.")
-                    isPager -> HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
-                        reverseLayout = mode == MangaReadingMode.RIGHT_TO_LEFT,
-                        userScrollEnabled = zoomedPages.isEmpty(),
-                        key = { index -> "${pages[index].url}-$index" },
-                    ) { index ->
-                        ZoomableMangaPage(
-                            page = pages[index],
-                            onTap = ::handlePageTap,
-                            onZoomChanged = { zoomed ->
-                                if (zoomed) {
-                                    if (index !in zoomedPages) zoomedPages.add(index)
+                    isPager -> {
+                        val pageContent: @Composable (Int, Modifier, (Float, Float) -> Unit) -> Unit = { index, bounds, tap ->
+                            ZoomableMangaPage(
+                                page = pages[index],
+                                onTap = tap,
+                                onZoomChanged = { zoomed ->
+                                    if (zoomed) {
+                                        if (index !in zoomedPages) zoomedPages.add(index)
+                                    } else {
+                                        zoomedPages.remove(index)
+                                    }
+                                },
+                                scaleMode = readerSettings.imageScaleMode,
+                                dataSaverEnabled = readerSettings.dataSaverEnabled,
+                                fillHeight = true,
+                                modifier = bounds.clipToBounds(),
+                            )
+                        }
+                        if (vertical) {
+                            VerticalPager(
+                                state = pagerState,
+                                modifier = Modifier.fillMaxSize(),
+                                reverseLayout = mode == MangaReadingMode.BOTTOM_TO_TOP,
+                                pageSpacing = pageGap,
+                                userScrollEnabled = zoomedPages.isEmpty(),
+                                key = { index -> "${pages[index].url}-$index" },
+                            ) { pageContent(it, Modifier.fillMaxSize(), ::handlePageTap) }
+                        } else {
+                            HorizontalPager(
+                                state = pagerState,
+                                modifier = Modifier.fillMaxSize(),
+                                reverseLayout = mode.reverseHorizontalPager(LocalLayoutDirection.current == LayoutDirection.Rtl),
+                                pageSpacing = pageGap,
+                                userScrollEnabled = zoomedPages.isEmpty(),
+                                key = { turn -> "${pages[mode.firstPageOfTurn(turn)].url}-$turn" },
+                            ) { turn ->
+                                val first = mode.firstPageOfTurn(turn)
+                                if (mode.pagesPerTurn == 1 || first == pages.lastIndex) {
+                                    pageContent(first, Modifier.fillMaxSize(), ::handlePageTap)
                                 } else {
-                                    zoomedPages.remove(index)
+                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(pageGap)) {
+                                            for (slot in 0..1) {
+                                                val index = first + if (mode.reversed) 1 - slot else slot
+                                                val bounds = Modifier.weight(1f).fillMaxHeight()
+                                                pageContent(index, bounds) { x, y -> handlePageTap((slot + x) / 2f, y) }
+                                            }
+                                        }
+                                    }
                                 }
-                            },
-                            scaleMode = readerSettings.imageScaleMode,
-                            dataSaverEnabled = readerSettings.dataSaverEnabled,
-                            fillHeight = true,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                            }
+                        }
                     }
                     else -> LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         state = listState,
+                        verticalArrangement = Arrangement.spacedBy(pageGap),
                         userScrollEnabled = zoomedPages.isEmpty(),
                     ) {
                         itemsIndexed(pages, key = { index, page -> "${page.url}-$index" }) { index, page ->
@@ -429,7 +478,7 @@ internal fun MangaReaderDialog(
                     ReaderTopBar(
                         title = title,
                         chapter = chapter,
-                        sourceName = sourceName,
+                        sourceName = sourceName.takeIf { readerSettings.showSource },
                         chapters = chapters,
                         onDismiss = onDismiss,
                         onSelectChapter = ::goToChapter,
@@ -445,17 +494,19 @@ internal fun MangaReaderDialog(
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
                     ReaderBottomBar(
+                        showPageNumbers = readerSettings.showPageNumbers,
                         currentPage = currentPage,
+                        lastVisiblePage = (currentPage + mode.pagesPerTurn - 1).coerceAtMost(pages.size),
                         totalPages = pages.size,
                         progressFraction = readerProgressFraction(
                             isPager = isPager,
-                            currentPage = currentPage,
+                            currentPage = (currentPage + mode.pagesPerTurn - 1).coerceAtMost(pages.size),
                             totalPages = pages.size,
                             listState = listState,
                         ),
                         previous = previous,
                         next = next,
-                        rightToLeft = mode == MangaReadingMode.RIGHT_TO_LEFT,
+                        rightToLeft = mode == MangaReadingMode.RIGHT_TO_LEFT || mode == MangaReadingMode.SPREAD_RIGHT_TO_LEFT,
                         onPrevious = { previous?.let(::selectPreviousChapter) },
                         onNext = { next?.let(::goToChapter) },
                     )
@@ -480,9 +531,12 @@ internal fun MangaReaderDialog(
             onSelectBookmark = { bookmark ->
                 if (pages.isNotEmpty()) {
                     scope.launch {
-                        if (isPager) pagerState.animateScrollToPage(bookmark.pageIndex.coerceIn(0, pages.lastIndex))
-                        else listState.animateScrollToItem(
-                            bookmark.pageIndex.coerceIn(0, pages.lastIndex),
+                        val targetPage = bookmark.pageIndex.coerceIn(0, pages.lastIndex)
+                        if (isPager) {
+                            pagerState.scrollToPage(mode.turnForPage(targetPage))
+                            preferredPage = targetPage
+                        } else listState.animateScrollToItem(
+                            targetPage,
                             bookmark.webtoonOffset,
                         )
                         settingsOpen = false
@@ -500,13 +554,14 @@ internal fun MangaReaderDialog(
 @Composable
 private fun ZoomableMangaPage(
     page: MangaPluginPage,
-    onTap: (Float) -> Unit,
+    onTap: (Float, Float) -> Unit,
     onZoomChanged: (Boolean) -> Unit,
     scaleMode: MangaImageScaleMode,
     dataSaverEnabled: Boolean,
     fillHeight: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val latestTap by rememberUpdatedState(onTap)
     val url = page.url
     val platformContext = LocalPlatformContext.current
     var scale by remember(url) { mutableStateOf(MIN_ZOOM) }
@@ -522,6 +577,9 @@ private fun ZoomableMangaPage(
         onZoomChanged(clamped > MIN_ZOOM)
     }
 
+    DisposableEffect(url) {
+        onDispose { onZoomChanged(false) }
+    }
     val transformable = rememberTransformableState { zoomChange, panChange, _ ->
         val next = (scale * zoomChange).coerceIn(MIN_ZOOM, MAX_ZOOM)
         scale = next
@@ -529,6 +587,7 @@ private fun ZoomableMangaPage(
         onZoomChanged(next > MIN_ZOOM)
     }
     val imageRequest = remember(url, page.headers, retryAttempt, dataSaverEnabled) {
+        val sortedHeaders = page.headers.entries.sortedBy { it.key }.joinToString(prefix = "{", postfix = "}") { "${it.key}=${it.value}" }
         ImageRequest.Builder(platformContext)
             .data(url)
             .httpHeaders(
@@ -540,8 +599,8 @@ private fun ZoomableMangaPage(
             )
             // Keep provider headers in the cache identity so a cached anonymous response
             // cannot mask an authenticated image request.
-            .memoryCacheKey("manga:$url:${page.headers.toSortedMap()}:$retryAttempt:${if (dataSaverEnabled) "small" else "full"}")
-            .diskCacheKey("manga:$url:${page.headers.toSortedMap()}:$retryAttempt:${if (dataSaverEnabled) "small" else "full"}")
+            .memoryCacheKey("manga:$url:$sortedHeaders:$retryAttempt:${if (dataSaverEnabled) "small" else "full"}")
+            .diskCacheKey("manga:$url:$sortedHeaders:$retryAttempt:${if (dataSaverEnabled) "small" else "full"}")
             .apply {
                 if (dataSaverEnabled && fillHeight) size(1600, 2400)
             }
@@ -569,7 +628,7 @@ private fun ZoomableMangaPage(
                 .pointerInput(url) {
                     detectTapGestures(
                         onTap = {
-                            if (size.width > 0) onTap((it.x / size.width).coerceIn(0f, 1f))
+                            if (size.width > 0 && size.height > 0) latestTap(it.x / size.width, it.y / size.height)
                         },
                         onDoubleTap = { if (scale > MIN_ZOOM) applyZoom(MIN_ZOOM) else applyZoom(DOUBLE_TAP_ZOOM) },
                     )
@@ -635,7 +694,7 @@ private fun ReaderStatus(message: String) {
 private fun ReaderTopBar(
     title: String,
     chapter: MangaPluginChapter,
-    sourceName: String,
+    sourceName: String?,
     chapters: List<MangaPluginChapter>,
     onDismiss: () -> Unit,
     onSelectChapter: (MangaPluginChapter) -> Unit,
@@ -689,7 +748,7 @@ private fun ReaderTopBar(
                     style = MaterialTheme.typography.labelMedium,
                 )
             }
-            Text(
+            if (sourceName != null) Text(
                 text = sourceName,
                 color = Color.White.copy(alpha = 0.7f),
                 style = MaterialTheme.typography.labelMedium,
@@ -711,6 +770,8 @@ private fun ReaderTopBar(
 
 @Composable
 private fun ReaderBottomBar(
+    showPageNumbers: Boolean,
+    lastVisiblePage: Int,
     currentPage: Int,
     totalPages: Int,
     progressFraction: Float,
@@ -745,8 +806,12 @@ private fun ReaderBottomBar(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = "Page $currentPage of $totalPages · ${(progress * 100).roundToInt()}%",
+                if (showPageNumbers) Text(
+                    text = if (lastVisiblePage > currentPage) {
+                        "Pages $currentPage–$lastVisiblePage of $totalPages · ${(progress * 100).roundToInt()}%"
+                    } else {
+                        "Page $currentPage of $totalPages · ${(progress * 100).roundToInt()}%"
+                    },
                     color = Color.White,
                     style = MaterialTheme.typography.labelMedium,
                 )
@@ -859,7 +924,7 @@ private fun ReaderSettingsSheet(
         containerColor = Color(READER_SHEET_SCRIM),
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
@@ -883,12 +948,12 @@ private fun ReaderSettingsSheet(
                     RadioButton(selected = selected, onClick = null)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = mode.title,
+                            text = stringResource(mode.readerModeText.titleRes),
                             style = MaterialTheme.typography.bodyLarge,
                             color = Color.White,
                         )
                         Text(
-                            text = mode.description,
+                            text = stringResource(mode.readerModeText.descriptionRes),
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.6f),
                         )
@@ -955,6 +1020,7 @@ private fun ReaderSettingsSheet(
                 checked = readerSettings.dataSaverEnabled,
                 onCheckedChange = MangaReaderSettingsRepository::setDataSaverEnabled,
             )
+            ReaderDisplayOptions(isTablet = false)
             if (recentHistory.isNotEmpty()) {
                 Text(
                     "Recent chapters",
@@ -1047,20 +1113,6 @@ private fun ReaderToggleRow(
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
-
-private val MangaReadingMode.title: String
-    get() = when (this) {
-        MangaReadingMode.WEBTOON -> "Webtoon"
-        MangaReadingMode.LEFT_TO_RIGHT -> "Left to right"
-        MangaReadingMode.RIGHT_TO_LEFT -> "Right to left"
-    }
-
-private val MangaReadingMode.description: String
-    get() = when (this) {
-        MangaReadingMode.WEBTOON -> "Continuous vertical scroll, one long strip."
-        MangaReadingMode.LEFT_TO_RIGHT -> "Swipe pages left to right."
-        MangaReadingMode.RIGHT_TO_LEFT -> "Classic manga direction, swipe right to left."
-    }
 
 private val MangaImageScaleMode.title: String
     get() = when (this) {
