@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.text.SpannableString
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.util.Log
 import android.util.TypedValue
@@ -118,6 +119,7 @@ actual fun PlatformPlayerSurface(
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
+    onConnectionLost: ((String) -> Unit)?,
     onError: (String?) -> Unit,
 ) {
     val playerContext = LocalContext.current
@@ -157,6 +159,7 @@ actual fun PlatformPlayerSurface(
             onInitialPositionHandled = onInitialPositionHandled,
             onControllerReady = onControllerReady,
             onSnapshot = onSnapshot,
+            onConnectionLost = onConnectionLost,
             onError = { message ->
                 if (message != null && playerSettings.androidPlaybackEngine == AndroidPlaybackEngine.Auto) {
                     Log.w(TAG, "ExoPlayer failed; falling back to libmpv: $message")
@@ -226,6 +229,7 @@ private fun ExoPlayerSurface(
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
+    onConnectionLost: ((String) -> Unit)?,
     onError: (String?) -> Unit,
 ) {
     val context = LocalContext.current
@@ -237,6 +241,7 @@ private fun ExoPlayerSurface(
     }
     val latestOnSnapshot = rememberUpdatedState<(PlayerPlaybackSnapshot) -> Unit> { snapshot -> onSnapshot(snapshot.copy(chapters = chapters)) }
     val latestOnError = rememberUpdatedState(onError)
+    val latestOnConnectionLost = rememberUpdatedState(onConnectionLost)
     val latestOnInitialPositionHandled = rememberUpdatedState(onInitialPositionHandled)
     val latestPlayWhenReady = rememberUpdatedState(playWhenReady)
     val coroutineScope = rememberCoroutineScope()
@@ -278,6 +283,11 @@ private fun ExoPlayerSurface(
     var videoAspectRatio by remember(playerSourceKey) { mutableStateOf(0f) }
     val latestVideoAspectRatio = rememberUpdatedState(videoAspectRatio)
     var currentSubtitleStyle by remember { mutableStateOf(SubtitleStyleState.DEFAULT) }
+    val isInPip = rememberIsInPictureInPicture()
+    val pipSubtitleScale by rememberUpdatedState(if (isInPip) 0.4f else 1.0f)
+    val layoutCues: (List<Cue>) -> List<Cue> = { cues ->
+        playerViewRef?.subtitleView.layoutSubtitleCues(cues, currentSubtitleStyle, pipSubtitleScale)
+    }
     var decoderPriorityOverride by remember(playerSourceKey) { mutableStateOf<Int?>(null) }
     var fallbackStartPositionMs by remember(playerSourceKey) { mutableStateOf<Long?>(null) }
     val effectiveDecoderPriority = decoderPriorityOverride ?: playerSettings.decoderPriority
@@ -374,8 +384,10 @@ private fun ExoPlayerSurface(
         val renderersFactory = SubtitleOffsetRenderersFactory(
             context = context,
             subtitleDelayUsProvider = { latestSubtitleDelayMs.value.toLong() * 1_000L },
-            shouldNormalizeCuePositionProvider = {
-                latestExternalSubtitleMimeType.value == MimeTypes.TEXT_VTT
+            layoutCues = { cues ->
+                layoutCues(if (latestExternalSubtitleMimeType.value == MimeTypes.TEXT_VTT) {
+                    cues.normalizeExternalVttPositions()
+                } else cues)
             },
             shouldStripSdhProvider = { currentSubtitleStyle.stripSdh },
             shouldOverrideEmbeddedStylesProvider = { currentSubtitleStyle.overrideEmbeddedStyles },
@@ -492,8 +504,15 @@ private fun ExoPlayerSurface(
         )
     }
 
+    val recovery = remember(exoPlayer) {
+        if (Uri.parse(sourceUrl).scheme in listOf("http", "https") && !isLoopbackPlaybackSource(sourceUrl)) {
+            StreamRecovery(fallbackStartPositionMs ?: initialPositionMs ?: 0L)
+        } else null
+    }
+
     fun dispatchExoPlayerSnapshot() {
-        val snapshot = exoPlayer.snapshot()
+        val raw = exoPlayer.snapshot()
+        val snapshot = if (exoPlayer.isCurrentMediaItemLive) raw else recovery?.snapshot(raw) ?: raw
         latestOnSnapshot.value(snapshot)
         nowPlayingController.syncPlayback(snapshot)
     }
@@ -515,6 +534,7 @@ private fun ExoPlayerSurface(
                 "mime=${mediaItem.localConfiguration?.mimeType ?: "auto"} " +
                 "startPositionMs=${requestedStartPositionMs ?: 0L}",
         )
+        recovery?.onSourceReload()
         exoPlayer.setPlaybackMediaItem(mediaItem, requestedStartPositionMs)
         if (fallbackStartPositionMs == null) {
             initialPositionRequestKey?.let { key ->
@@ -530,14 +550,13 @@ private fun ExoPlayerSurface(
     val pendingSubtitleTrackIndex = remember { mutableListOf<Int>() }
     val pendingAudioTrackSelection = remember { mutableListOf<TrackSelectionSnapshot>() }
     var subtitleSelectionJob by remember { mutableStateOf<Job?>(null) }
-    val isInPip = rememberIsInPictureInPicture()
-    val pipSubtitleScale by rememberUpdatedState(if (isInPip) 0.4f else 1.0f)
 
     val sidecarController = remember(exoPlayer, coroutineScope) {
         SidecarSubtitleController(
             scope = coroutineScope,
             getPlayer = { exoPlayer },
             getSubtitleDelayMs = { latestSubtitleDelayMs.value },
+            layoutCues = layoutCues,
         )
     }
 
@@ -610,7 +629,16 @@ private fun ExoPlayerSurface(
             latestOnError.value(error.localizedMessage ?: runBlocking { getString(Res.string.player_unable_to_play_stream) })
         }
 
+        var probeJob: Job? = null
         val listener = object : Player.Listener {
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                if (reason == Player.DISCONTINUITY_REASON_SEEK) recovery?.onSeek(newPosition.positionMs)
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 if (enhancementController.isEffectFailure(error)) {
                     preserveEnhancementPlaybackForReload()
@@ -634,37 +662,29 @@ private fun ExoPlayerSurface(
                     error,
                 )
 
+                if (recovery != null && recovery.canResume && !exoPlayer.isCurrentMediaItemLive &&
+                    isRecoverableNetworkError(error.errorCode, error.cause)
+                ) {
+                    recovery.onNetworkError(SystemClock.elapsedRealtime())
+                    return
+                }
+                recovery?.stop()
                 val isSourceError = error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW ||
                         error.errorCode == PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
                         error.cause?.toString()?.contains("UnrecognizedInputFormatException") == true
 
                 if (isSourceError && !probeAttempted) {
                     probeAttempted = true
-                    coroutineScope.launch {
+                    probeJob = coroutineScope.launch {
                         val probedMime = withContext(Dispatchers.IO) {
                             probeMimeType(sourceUrl, sanitizedSourceHeaders)
                         }
-                        if (probedMime != null) {
-                            Log.d(TAG, "Playback failed with source error. Probed MIME type: $probedMime. Retrying...")
-                            resolvedMediaItem = MediaItem.Builder()
-                                .setUri(sourceUrl)
-                                .setMimeType(probedMime)
-                                .setMediaId(sourceUrl)
-                                .apply {
-                                    val subtitleConfigs = externalSubtitles.mapNotNull { subtitle ->
-                                        val mimeType = resolveSubtitleMimeType(subtitle.url, subtitle.headers)
-                                        MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.url))
-                                            .setMimeType(mimeType)
-                                            .setLanguage(subtitle.language)
-                                            .setLabel(subtitle.name ?: subtitle.language)
-                                            .setRoleFlags(C.ROLE_FLAG_SUBTITLE)
-                                            .build()
-                                    }
-                                    if (subtitleConfigs.isNotEmpty()) {
-                                        setSubtitleConfigurations(subtitleConfigs)
-                                    }
-                                }
-                                .build()
+                        val currentItem = exoPlayer.currentMediaItem
+                        if (probedMime != null && currentItem != null &&
+                            probedMime != currentItem.localConfiguration?.mimeType
+                        ) {
+                            fallbackStartPositionMs = recovery?.positionMs ?: exoPlayer.currentPosition.coerceAtLeast(0L)
+                            resolvedMediaItem = currentItem.buildUpon().setMimeType(probedMime).build()
                             latestOnError.value(null)
                             return@launch
                         }
@@ -729,7 +749,7 @@ private fun ExoPlayerSurface(
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
-                latestOnSnapshot.value(exoPlayer.snapshot())
+                dispatchExoPlayerSnapshot()
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     videoAspectRatio = videoSize.width.toFloat() / videoSize.height.toFloat()
                 }
@@ -764,6 +784,7 @@ private fun ExoPlayerSurface(
         onDispose {
             PlayerPictureInPictureManager.registerPausePlaybackCallback(null)
             PlayerPictureInPictureManager.registerTogglePlaybackCallback(null)
+            probeJob?.cancel()
             exoPlayer.removeListener(listener)
             playerViewRef?.keepScreenOn = false
             subtitleSelectionJob?.cancel()
@@ -1017,6 +1038,40 @@ private fun ExoPlayerSurface(
                 }
             }
         )
+    }
+
+    LaunchedEffect(exoPlayer) {
+        if (recovery == null) return@LaunchedEffect
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        while (isActive) {
+            delay(1_000L)
+            if (exoPlayer.isCurrentMediaItemLive) continue
+            val action = recovery.poll(
+                now = SystemClock.elapsedRealtime(),
+                buffering = exoPlayer.playbackState == Player.STATE_BUFFERING,
+                bufferedMs = exoPlayer.bufferedPosition,
+                connected = { connectivity == null || connectivity.activeNetwork != null },
+            )
+            when (action) {
+                StreamRecovery.Action.Wait -> Unit
+                StreamRecovery.Action.Retry -> {
+                    val resumeMs = recovery.positionMs
+                    // Stop a stalled loader before preparing the same item. Keep playWhenReady,
+                    // including any pause from a phone call, screen lock or user action.
+                    exoPlayer.stop()
+                    exoPlayer.seekTo(resumeMs)
+                    exoPlayer.prepare()
+                }
+                StreamRecovery.Action.GiveUp -> {
+                    exoPlayer.stop()
+                    dispatchExoPlayerSnapshot()
+                    val message = getString(Res.string.player_connection_lost)
+                    val notify = latestOnConnectionLost.value ?: latestOnError.value
+                    notify(message)
+                    return@LaunchedEffect
+                }
+            }
+        }
     }
 
     LaunchedEffect(exoPlayer) {
@@ -1883,7 +1938,7 @@ private fun SubtitleFontFamily.toMpvFontName(): String = when (this) {
     SubtitleFontFamily.Monospace -> "monospace"
 }
 
-private fun SubtitleFontFamily.toTypeface(bold: Boolean): Typeface {
+internal fun SubtitleFontFamily.toTypeface(bold: Boolean): Typeface {
     val base = when (this) {
         SubtitleFontFamily.Default -> Typeface.DEFAULT
         SubtitleFontFamily.Sans -> Typeface.create("sans-serif", Typeface.NORMAL)
@@ -2095,13 +2150,9 @@ private fun PlayerView.releaseLibassOverlay() {
 
 private fun PlayerView.applySubtitleStyle(style: SubtitleStyleState, pipScale: Float = 1.0f) {
     subtitleView?.apply {
-        val baseBottomPaddingFraction = SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f
-        val offsetFraction = (style.bottomOffset / 1000f).coerceIn(0f, 0.2f)
-        val bottomPaddingFraction = (baseBottomPaddingFraction + offsetFraction).coerceIn(0f, 0.4f)
-
         setApplyEmbeddedStyles(false)
         setApplyEmbeddedFontSizes(false)
-        setBottomPaddingFraction(bottomPaddingFraction)
+        setBottomPaddingFraction(style.bottomPaddingFraction())
         setStyle(
             CaptionStyleCompat(
                 style.textColor.toArgb(),
@@ -2320,7 +2371,7 @@ private fun PlayerView.videoBoundsFraction(aspectRatio: Float): RectF? {
 private class SubtitleOffsetRenderersFactory(
     context: Context,
     private val subtitleDelayUsProvider: () -> Long,
-    private val shouldNormalizeCuePositionProvider: () -> Boolean,
+    private val layoutCues: (List<Cue>) -> List<Cue>,
     private val shouldStripSdhProvider: () -> Boolean,
     private val shouldOverrideEmbeddedStylesProvider: () -> Boolean = { false },
     private val videoBoundsFractionProvider: () -> RectF?,
@@ -2342,7 +2393,7 @@ private class SubtitleOffsetRenderersFactory(
     ) {
         val normalizingOutput = CueNormalizingTextOutput(
             delegate = output,
-            shouldNormalizeCuePositionProvider = shouldNormalizeCuePositionProvider,
+            layoutCues = layoutCues,
             shouldStripSdhProvider = shouldStripSdhProvider,
             shouldOverrideEmbeddedStylesProvider = shouldOverrideEmbeddedStylesProvider,
             videoBoundsFractionProvider = videoBoundsFractionProvider,
@@ -2360,59 +2411,24 @@ private class SubtitleOffsetRenderersFactory(
 
 private class CueNormalizingTextOutput(
     private val delegate: TextOutput,
-    private val shouldNormalizeCuePositionProvider: () -> Boolean,
+    private val layoutCues: (List<Cue>) -> List<Cue>,
     private val shouldStripSdhProvider: () -> Boolean,
     private val shouldOverrideEmbeddedStylesProvider: () -> Boolean = { false },
     private val videoBoundsFractionProvider: () -> RectF?,
 ) : TextOutput {
     override fun onCues(cueGroup: CueGroup) {
         val processed = cueGroup.cues.mapNotNull(::processCue)
-        delegate.onCues(CueGroup(stackOverlappingCues(processed), cueGroup.presentationTimeUs))
+        delegate.onCues(CueGroup(layoutCues(processed), cueGroup.presentationTimeUs))
     }
 
     @Deprecated("Uses the deprecated Media3 callback for text outputs.")
     override fun onCues(cues: List<Cue>) {
-        delegate.onCues(stackOverlappingCues(cues.mapNotNull(::processCue)))
-    }
-
-    /**
-     * SubtitleView only auto-stacks cues whose line is unset. When two lines are on screen at once
-     * (two speakers talking together) they can paint on top of each other in two ways: some formats
-     * hand both the same explicit line, and even when the lines differ a custom (enlarged) subtitle
-     * font can make adjacent lines physically overlap because the text is taller than the gap.
-     *
-     * Only cues that sit close together are collapsed — intentional placement like a sign pinned to
-     * the top versus dialogue at the bottom stays put. When 2+ near cues share placement, their
-     * lines are cleared so SubtitleView lays them out on separate rows regardless of font size.
-     */
-    private fun stackOverlappingCues(cues: List<Cue>): List<Cue> {
-        val textCues = cues.filter { it.bitmap == null && it.text != null }
-        if (textCues.size < 2) return cues
-        // Only fractional, explicitly-lined cues can be compared for proximity.
-        val lined = textCues.filter {
-            it.lineType == Cue.LINE_TYPE_FRACTION && it.line != Cue.DIMEN_UNSET && !it.line.isNaN()
-        }
-        if (lined.size < 2) return cues
-        // Two dialogue rows that would collide sit within ~15% of the screen height of each other;
-        // a top sign vs bottom dialogue are far apart and won't trigger.
-        val sorted = lined.map { it.line }.sorted()
-        val collides = sorted.zipWithNext().any { (a, b) -> b - a < 0.15f }
-        if (!collides) return cues
-        return cues.map { cue ->
-            if (cue.bitmap == null && cue.text != null && cue.verticalType == Cue.TYPE_UNSET) {
-                cue.buildUpon()
-                    .setLine(Cue.DIMEN_UNSET, Cue.TYPE_UNSET)
-                    .setLineAnchor(Cue.TYPE_UNSET)
-                    .build()
-            } else {
-                cue
-            }
-        }
+        delegate.onCues(layoutCues(cues.mapNotNull(::processCue)))
     }
 
     private fun processCue(cue: Cue): Cue? {
         var processed = fixRtlCueText(cue)
-        if (shouldOverrideEmbeddedStylesProvider()) {
+        if (shouldOverrideEmbeddedStylesProvider() && cue.text != null && cue.verticalType == Cue.TYPE_UNSET) {
             val text = processed.text?.toString()
             if (text != null) {
                 val stripped = stripEmbeddedAssStyles(text)
@@ -2435,9 +2451,6 @@ private class CueNormalizingTextOutput(
             if (filtered != text) {
                 processed = processed.buildUpon().setText(filtered).build()
             }
-        }
-        if (shouldNormalizeCuePositionProvider()) {
-            processed = normalizeCuePosition(processed)
         }
         if (processed.bitmap != null) {
             val bounds = videoBoundsFractionProvider()
@@ -2475,16 +2488,6 @@ private class CueNormalizingTextOutput(
         // Strip any remaining HTML tags if present (e.g., <i>, <b>, <font>)
         stripped = stripped.replace(Regex("<[^>]+>"), "")
         return stripped.trim()
-    }
-
-    private fun normalizeCuePosition(cue: Cue): Cue {
-        if (cue.bitmap != null || cue.verticalType != Cue.TYPE_UNSET || cue.line == Cue.DIMEN_UNSET) {
-            return cue
-        }
-        return cue.buildUpon()
-            .setLine(Cue.DIMEN_UNSET, Cue.TYPE_UNSET)
-            .setLineAnchor(Cue.TYPE_UNSET)
-            .build()
     }
 
     private fun fixRtlCueText(cue: Cue): Cue {

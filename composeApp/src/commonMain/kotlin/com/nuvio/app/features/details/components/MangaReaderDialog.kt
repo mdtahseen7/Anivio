@@ -392,23 +392,13 @@ internal fun MangaReaderDialog(
                 when {
                     loading -> ReaderStatus("Loading chapter pages…")
                     pages.isEmpty() -> ReaderStatus("This provider returned no pages for this chapter.")
-                    isPager -> {
-                        val pageContent: @Composable (Int, Modifier, (Float, Float) -> Unit) -> Unit = { index, bounds, tap ->
-                            ZoomableMangaPage(
-                                page = pages[index],
-                                onTap = tap,
-                                onZoomChanged = { zoomed ->
-                                    if (zoomed) {
-                                        if (index !in zoomedPages) zoomedPages.add(index)
-                                    } else {
-                                        zoomedPages.remove(index)
-                                    }
-                                },
-                                scaleMode = readerSettings.imageScaleMode,
-                                dataSaverEnabled = readerSettings.dataSaverEnabled,
-                                fillHeight = true,
-                                modifier = bounds.clipToBounds(),
-                            )
+                    isPager -> key(progressKey, mode) {
+                        val onPageZoomChanged: (Int, Boolean) -> Unit = { index, zoomed ->
+                            if (zoomed) {
+                                if (index !in zoomedPages) zoomedPages.add(index)
+                            } else {
+                                zoomedPages.remove(index)
+                            }
                         }
                         if (vertical) {
                             VerticalPager(
@@ -417,8 +407,19 @@ internal fun MangaReaderDialog(
                                 reverseLayout = mode == MangaReadingMode.BOTTOM_TO_TOP,
                                 pageSpacing = pageGap,
                                 userScrollEnabled = zoomedPages.isEmpty(),
-                                key = { index -> "${pages[index].url}-$index" },
-                            ) { pageContent(it, Modifier.fillMaxSize(), ::handlePageTap) }
+                            ) { index ->
+                                pages.getOrNull(index)?.let { page ->
+                                    ZoomableMangaPage(
+                                        page = page,
+                                        onTap = ::handlePageTap,
+                                        onZoomChanged = { onPageZoomChanged(index, it) },
+                                        scaleMode = readerSettings.imageScaleMode,
+                                        dataSaverEnabled = readerSettings.dataSaverEnabled,
+                                        fillHeight = true,
+                                        modifier = Modifier.fillMaxSize().clipToBounds(),
+                                    )
+                                }
+                            }
                         } else {
                             HorizontalPager(
                                 state = pagerState,
@@ -426,18 +427,36 @@ internal fun MangaReaderDialog(
                                 reverseLayout = mode.reverseHorizontalPager(LocalLayoutDirection.current == LayoutDirection.Rtl),
                                 pageSpacing = pageGap,
                                 userScrollEnabled = zoomedPages.isEmpty(),
-                                key = { turn -> "${pages[mode.firstPageOfTurn(turn)].url}-$turn" },
                             ) { turn ->
-                                val first = mode.firstPageOfTurn(turn)
-                                if (mode.pagesPerTurn == 1 || first == pages.lastIndex) {
-                                    pageContent(first, Modifier.fillMaxSize(), ::handlePageTap)
+                                val indices = mode.pagesForTurn(turn, pages.size)
+                                if (indices.isEmpty()) return@HorizontalPager
+                                if (indices.first == indices.last) {
+                                    val index = indices.first
+                                    ZoomableMangaPage(
+                                        page = pages[index],
+                                        onTap = ::handlePageTap,
+                                        onZoomChanged = { onPageZoomChanged(index, it) },
+                                        scaleMode = readerSettings.imageScaleMode,
+                                        dataSaverEnabled = readerSettings.dataSaverEnabled,
+                                        fillHeight = true,
+                                        modifier = Modifier.fillMaxSize().clipToBounds(),
+                                    )
                                 } else {
+                                    // Lay out physical left/right slots independently of the system locale.
                                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(pageGap)) {
-                                            for (slot in 0..1) {
-                                                val index = first + if (mode.reversed) 1 - slot else slot
-                                                val bounds = Modifier.weight(1f).fillMaxHeight()
-                                                pageContent(index, bounds) { x, y -> handlePageTap((slot + x) / 2f, y) }
+                                            indices.forEachIndexed { slot, index ->
+                                                key(index) {
+                                                    ZoomableMangaPage(
+                                                        page = pages[index],
+                                                        onTap = { x, y -> handlePageTap((slot + x) / 2f, y) },
+                                                        onZoomChanged = { onPageZoomChanged(index, it) },
+                                                        scaleMode = readerSettings.imageScaleMode,
+                                                        dataSaverEnabled = readerSettings.dataSaverEnabled,
+                                                        fillHeight = true,
+                                                        modifier = Modifier.weight(1f).fillMaxHeight().clipToBounds(),
+                                                    )
+                                                }
                                             }
                                         }
                                     }

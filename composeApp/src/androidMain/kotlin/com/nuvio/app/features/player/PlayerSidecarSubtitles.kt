@@ -1,4 +1,4 @@
-@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 
 package com.nuvio.app.features.player
 
@@ -35,6 +35,7 @@ private const val EMPTY_CUE_SIGNATURE = 0x4E5556494FL // "NUVIO"
 internal class SidecarSubtitleController(
     private val scope: CoroutineScope,
     private val getPlayer: () -> Player?,
+    private val layoutCues: (List<Cue>) -> List<Cue>,
     private val getSubtitleDelayMs: () -> Int = { 0 },
 ) {
     private var sidecarSubtitleJob: Job? = null
@@ -42,6 +43,7 @@ internal class SidecarSubtitleController(
         private set
     var sidecarTimedCues: List<CuesWithTiming> = emptyList()
         private set
+    private var isWebVtt = false
     private var lastSidecarCueSignature: Long? = null
     private var exoSubtitleViewRef: WeakReference<SubtitleView>? = null
 
@@ -126,6 +128,7 @@ internal class SidecarSubtitleController(
                     return@launch
                 }
 
+                isWebVtt = parseResult.effectiveMime == MimeTypes.TEXT_VTT
                 sidecarTimedCues = parseResult.cues
                 Log.d(
                     SIDECAR_TAG,
@@ -168,7 +171,7 @@ internal class SidecarSubtitleController(
         val currentKey = activeSidecarSubtitleKey ?: return
         postToSubtitleView { view ->
             if (view.getTag(R.id.player_view_sidecar_generation_tag) == currentKey) {
-                view.setCues(active)
+                view.setCues(layoutCues(if (isWebVtt) active.normalizeExternalVttPositions() else active))
             }
         }
     }
@@ -198,9 +201,8 @@ internal fun parseSidecarTimedCuesRobust(rawText: String, sourceUrl: String): Si
         val parsed = parseSidecarTimedCuesWithMime(cleaned, mime)
         if (parsed.isNotEmpty()) {
             val fixed = PlayerSubtitleRtlFix.fixTimedCues(parsed, isBuiltInSubtitle = false)
-            val normalized = if (mime == MimeTypes.TEXT_VTT) normalizeTimedCuePositions(fixed) else fixed
             return SidecarParseResult(
-                normalized,
+                fixed,
                 mime,
                 source = "media3"
             )
@@ -215,9 +217,8 @@ internal fun parseSidecarTimedCuesRobust(rawText: String, sourceUrl: String): Si
     }
     if (lenient.isNotEmpty()) {
         val fixed = PlayerSubtitleRtlFix.fixTimedCues(lenient, isBuiltInSubtitle = false)
-        val normalized = if (sniffedMime == MimeTypes.TEXT_VTT) normalizeTimedCuePositions(fixed) else fixed
         return SidecarParseResult(
-            normalized,
+            fixed,
             sniffedMime,
             source = "lenient"
         )
@@ -228,19 +229,6 @@ internal fun parseSidecarTimedCuesRobust(rawText: String, sourceUrl: String): Si
         effectiveMime = candidates.firstOrNull() ?: MimeTypes.APPLICATION_SUBRIP,
         source = "none"
     )
-}
-
-private fun normalizeTimedCuePositions(cues: List<CuesWithTiming>): List<CuesWithTiming> {
-    return cues.map { entry ->
-        val normalized = entry.cues.map { normalizeSidecarCuePosition(it) }
-        val durationUs = when {
-            entry.durationUs != C.TIME_UNSET -> entry.durationUs
-            entry.endTimeUs != C.TIME_UNSET && entry.startTimeUs != C.TIME_UNSET ->
-                (entry.endTimeUs - entry.startTimeUs).coerceAtLeast(1L)
-            else -> C.TIME_UNSET
-        }
-        CuesWithTiming(normalized, entry.startTimeUs, durationUs)
-    }
 }
 
 private fun parseSidecarTimedCuesWithMime(rawText: String, mimeType: String): List<CuesWithTiming> {
@@ -313,19 +301,10 @@ private fun activeCueSignature(cues: List<Cue>): Long {
         hash = 31L * hash + (cue.text?.hashCode()?.toLong() ?: 0L)
         hash = 31L * hash + cue.line.toBits().toLong()
         hash = 31L * hash + cue.position.toBits().toLong()
+        hash = 31L * hash + cue.lineType.toLong()
         hash = 31L * hash + cue.lineAnchor.toLong()
         hash = 31L * hash + cue.positionAnchor.toLong()
         hash = 31L * hash + cue.size.toBits().toLong()
     }
     return hash
-}
-
-private fun normalizeSidecarCuePosition(cue: Cue): Cue {
-    if (cue.bitmap != null || cue.verticalType != Cue.TYPE_UNSET || cue.line == Cue.DIMEN_UNSET) {
-        return cue
-    }
-    return cue.buildUpon()
-        .setLine(Cue.DIMEN_UNSET, Cue.TYPE_UNSET)
-        .setLineAnchor(Cue.TYPE_UNSET)
-        .build()
 }

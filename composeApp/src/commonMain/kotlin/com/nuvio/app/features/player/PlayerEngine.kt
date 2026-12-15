@@ -88,5 +88,6 @@ expect fun PlatformPlayerSurface(
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit = { _, _ -> },
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
+    onConnectionLost: ((String) -> Unit)? = null,
     onError: (String?) -> Unit,
 )

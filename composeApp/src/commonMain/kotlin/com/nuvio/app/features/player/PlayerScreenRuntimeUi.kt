@@ -258,6 +258,12 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         controlsVisible = !playerControlsLocked
                     }
                 },
+                onConnectionLost = { message ->
+                    if (active.value && playbackKey == activePlaybackKey) {
+                        errorMessage = message
+                        controlsVisible = !playerControlsLocked
+                    }
+                },
                 onError = { message ->
                     if (!active.value || playbackKey != activePlaybackKey) return@PlatformPlayerSurface
                     if (message != null && errorMessage == null) captureSameEpisodeResumePosition()

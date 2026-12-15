@@ -102,6 +102,7 @@ fun SubtitleModal(
         selectedAddonSubtitle = effectiveSelectedAddonSubtitle,
     )
     var manualSearch by remember(visible) { mutableStateOf(false) }
+    var showSearchResults by remember(visible) { mutableStateOf(false) }
     val languageItems = remember(
         subtitleTracks,
         addonSubtitles,
@@ -165,11 +166,17 @@ fun SubtitleModal(
         }
     }
 
-    LaunchedEffect(manualSearch, addonSubtitles, languageItems) {
-        if (manualSearch && activeLanguageKey == SubtitleOffLanguageKey) {
-            activeLanguageKey = languageItems.firstOrNull { item ->
-                addonSubtitles.any { subtitleLanguageKey(it.language) == item.key }
-            }?.key ?: SubtitleOffLanguageKey
+    LaunchedEffect(showSearchResults, isLoadingAddonSubtitles, addonSubtitles, languageItems) {
+        if (!showSearchResults || isLoadingAddonSubtitles) return@LaunchedEffect
+        showSearchResults = false
+        val resultLanguages = addonSubtitles.mapTo(mutableSetOf()) { subtitleLanguageKey(it.language) }
+        if (activeLanguageKey !in resultLanguages) {
+            val resultLanguageIndex = languageItems.indexOfFirst { it.key in resultLanguages }
+            if (resultLanguageIndex >= 0) {
+                activeLanguageKey = languageItems[resultLanguageIndex].key
+                pendingOptionId = null
+                languageListState.scrollItemIntoViewIfNeeded(resultLanguageIndex)
+            }
         }
     }
 
@@ -213,6 +220,7 @@ fun SubtitleModal(
                                     item = item,
                                     selected = item.key == activeLanguageKey,
                                     onClick = {
+                                        showSearchResults = false
                                         activeLanguageKey = item.key
                                         val availableOptions = buildSubtitleSelectionOptions(
                                             item.key,
@@ -242,6 +250,7 @@ fun SubtitleModal(
                                 text = stringResource(Res.string.compose_player_fetch_subtitles),
                                 onClick = {
                                     manualSearch = true
+                                    showSearchResults = true
                                     onFetchAddonSubtitles()
                                 },
                             )
@@ -268,6 +277,7 @@ fun SubtitleModal(
                                             option = option,
                                             selected = option.id == selectedOptionId,
                                             onClick = {
+                                                showSearchResults = false
                                                 pendingOptionId = option.id
                                                 when (option) {
                                                     is SubtitleSelectionOption.BuiltIn -> {

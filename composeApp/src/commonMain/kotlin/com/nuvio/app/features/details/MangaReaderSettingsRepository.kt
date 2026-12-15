@@ -36,6 +36,13 @@ enum class MangaReadingMode {
     fun turnForPage(index: Int): Int = index / pagesPerTurn
     fun firstPageOfTurn(turn: Int): Int = turn * pagesPerTurn
 
+    fun pagesForTurn(turn: Int, pageCount: Int): IntProgression {
+        if (turn < 0 || turn >= (pageCount + pagesPerTurn - 1) / pagesPerTurn) return IntRange.EMPTY
+        val first = firstPageOfTurn(turn)
+        val pages = first until minOf(first + pagesPerTurn, pageCount)
+        return if (reversed) pages.reversed() else pages
+    }
+
     fun pageForProgress(turn: Int, preferredPage: Int): Int =
         if (turnForPage(preferredPage) == turn) preferredPage else firstPageOfTurn(turn)
 }

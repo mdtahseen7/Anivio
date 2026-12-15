@@ -9,6 +9,18 @@ import kotlinx.serialization.json.jsonPrimitive
 
 class MangaReaderSettingsSyncTest {
     @Test
+    fun changingToSpreadsOrLoadingShorterChaptersKeepsPageIndicesInBounds() {
+        val ltr = MangaReadingMode.SPREAD_LEFT_TO_RIGHT
+        val rtl = MangaReadingMode.SPREAD_RIGHT_TO_LEFT
+        assertEquals(listOf(2, 3), ltr.pagesForTurn(turn = 1, pageCount = 5).toList())
+        assertEquals(listOf(3, 2), rtl.pagesForTurn(turn = 1, pageCount = 5).toList())
+        assertEquals(listOf(4), rtl.pagesForTurn(turn = 2, pageCount = 5).toList())
+        assertTrue(ltr.pagesForTurn(turn = 4, pageCount = 5).isEmpty())
+        assertTrue(rtl.pagesForTurn(turn = 2, pageCount = 2).isEmpty())
+        assertTrue(ltr.pagesForTurn(turn = 0, pageCount = 0).isEmpty())
+    }
+
+    @Test
     fun spreadNavigationKeepsChapterPageNumbers() {
         for (mode in listOf(MangaReadingMode.SPREAD_LEFT_TO_RIGHT, MangaReadingMode.SPREAD_RIGHT_TO_LEFT)) {
             assertEquals(0, mode.turnForPage(1))
