@@ -9,7 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Box
-import com.nuvio.app.core.ui.AvSplash
+import com.nuvio.app.core.ui.AnivioSplash
 import com.nuvio.app.core.ui.NativeProfileSwitcherController
 import com.nuvio.app.navigation.TabsRoute
 
@@ -52,7 +52,7 @@ internal fun AppGateOverlay(
             nativeProfileSwitcherController = nativeProfileSwitcherController,
             appGateController = appGateController,
         )
-        if (!splashComplete) AvSplash(onFinished = { splashComplete = true })
+        if (!splashComplete) AnivioSplash(onFinished = { splashComplete = true })
         }
     }
 }

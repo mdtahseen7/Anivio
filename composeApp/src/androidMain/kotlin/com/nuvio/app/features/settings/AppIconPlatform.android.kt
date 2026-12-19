@@ -29,6 +29,7 @@ internal actual object AppIconPlatform {
     fun currentLauncherIconResource(context: Context): Int {
         val option = AppIconOption.fromPlatformName(currentIconName(context))
         val resourceName = when (option) {
+            AppIconOption.ANIVIO -> "ic_launcher_anivio"
             AppIconOption.AV -> "ic_launcher_av"
             AppIconOption.ORIGINAL -> "ic_launcher"
             else -> "ic_launcher_${option.key}"
@@ -36,7 +37,7 @@ internal actual object AppIconPlatform {
         return context.resources
             .getIdentifier(resourceName, "mipmap", context.packageName)
             .takeIf { it != 0 }
-            ?: com.nuvio.app.R.mipmap.ic_launcher_av
+            ?: com.nuvio.app.R.mipmap.ic_launcher_anivio
     }
 
     fun currentLauncherComponent(context: Context): ComponentName {
