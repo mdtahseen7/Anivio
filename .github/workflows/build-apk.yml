@@ -16,7 +16,7 @@ on:
         description: 'Publish now, create a draft, or save artifacts only'
         type: choice
         options: [draft, publish, artifact]
-        default: draft
+        default: publish
       arch:
         description: 'CPU architecture for native libraries'
         required: true
