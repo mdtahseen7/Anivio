@@ -244,7 +244,7 @@ internal fun ContinueWatchingItem.isCloudLibraryContinueWatchingItem(): Boolean 
 internal fun AppLoadingContent(
     modifier: Modifier = Modifier,
 ) {
-    com.nuvio.app.core.ui.AvLogoSurface(modifier = modifier)
+    com.nuvio.app.core.ui.AnivioSplashSurface(modifier = modifier)
 }
 
 @Composable

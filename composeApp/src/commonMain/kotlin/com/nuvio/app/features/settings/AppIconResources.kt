@@ -7,6 +7,7 @@ import org.jetbrains.compose.resources.StringResource
 
 internal val AppIconOption.labelResource: StringResource
     get() = when (this) {
+        AppIconOption.ANIVIO -> Res.string.settings_appearance_app_icon_anivio
         AppIconOption.AV -> Res.string.settings_appearance_app_icon_av
         AppIconOption.ORIGINAL -> Res.string.settings_appearance_app_icon_original
         AppIconOption.ARCTIC_BLUE -> Res.string.settings_appearance_app_icon_arctic_blue
@@ -18,6 +19,7 @@ internal val AppIconOption.labelResource: StringResource
 
 internal val AppIconOption.previewResource: DrawableResource
     get() = when (this) {
+        AppIconOption.ANIVIO -> Res.drawable.app_icon_anivio
         AppIconOption.AV -> Res.drawable.app_icon_av
         AppIconOption.ORIGINAL -> Res.drawable.app_icon_original
         AppIconOption.ARCTIC_BLUE -> Res.drawable.app_icon_arctic_blue
