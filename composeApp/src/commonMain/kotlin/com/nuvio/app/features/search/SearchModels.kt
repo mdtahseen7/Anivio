@@ -42,6 +42,8 @@ data class DiscoverUiState(
     val catalogOptions: List<DiscoverCatalogOption> = emptyList(),
     val selectedCatalogKey: String? = null,
     val selectedGenre: String? = null,
+    /** AniList Discover's combinable filters. The addon-backed discover uses [selectedGenre]. */
+    val filters: DiscoverFilterSelection = DiscoverFilterSelection(),
     val items: List<MetaPreview> = emptyList(),
     val isLoading: Boolean = false,
     val nextSkip: Int? = null,

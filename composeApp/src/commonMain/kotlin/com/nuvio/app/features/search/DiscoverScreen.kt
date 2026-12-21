@@ -106,7 +106,7 @@ fun DiscoverScreen(
     LaunchedEffect(
         discoverUiState.selectedType,
         discoverUiState.selectedCatalogKey,
-        discoverUiState.selectedGenre,
+        discoverUiState.filters,
     ) {
         if (discoverUiState.items.isEmpty()) AniListDiscoverRepository.refresh()
     }
@@ -155,7 +155,7 @@ fun DiscoverScreen(
                 networkCondition = networkStatusUiState.condition,
                 onTypeSelected = AniListDiscoverRepository::selectType,
                 onCatalogSelected = AniListDiscoverRepository::selectCatalog,
-                onGenreSelected = AniListDiscoverRepository::selectGenre,
+                onFiltersChanged = AniListDiscoverRepository::setFilters,
                 onRetry = {
                     NetworkStatusRepository.requestRefresh(force = true)
                     scope.launch { AniListDiscoverRepository.refresh(forceRefresh = true) }
