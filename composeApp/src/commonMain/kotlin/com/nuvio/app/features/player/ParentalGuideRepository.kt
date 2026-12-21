@@ -2,9 +2,14 @@ package com.nuvio.app.features.player
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.anilist.AniListClient
+import com.nuvio.app.core.anilist.AniListMediaDetailDiskCache
+import com.nuvio.app.core.anilist.AniListMediaTag
+import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.addons.httpRequestRaw
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -85,17 +90,41 @@ internal object ParentalGuideRepository {
         anilistId: Int,
         labels: ParentalGuideLabels,
     ): List<ParentalWarning> = runCatching {
+        val tags = cachedDetailTags(anilistId) ?: fetchAniListTags(anilistId)
+        buildAniListContentWarnings(tags, labels)
+    }.onFailure { error ->
+        log.w(error) { "Failed to fetch AniList content tags for $anilistId" }
+    }.getOrDefault(emptyList())
+
+    /**
+     * Tags from the details record the title page already fetched and cached, so starting playback
+     * from a title page spends no AniList request on warnings. `null` when that record is not cached
+     * or was cached before the details query asked for tags; the caller then queries for them.
+     *
+     * Freshness is not checked: tags describe the content itself and barely move, and this is the
+     * same record the title page renders.
+     */
+    private suspend fun cachedDetailTags(anilistId: Int): List<AniListMediaTag>? =
+        // The disk cache loads its file on first use, so keep that off the caller's (UI) thread.
+        withContext(Dispatchers.Default) {
+            AniListMediaDetailDiskCache
+                .peek(anilistId, EpisodeReleaseDatePlatform.nowEpochMs())
+                ?.detail
+                ?.tags
+        }
+
+    /** The standalone tags query, for a player opened on a title whose details were never cached. */
+    private suspend fun fetchAniListTags(anilistId: Int): List<AniListMediaTag> {
         val data = AniListClient.query(
             query = "query { Media(id: $anilistId, type: ANIME) { tags { name rank isMediaSpoiler } } }",
             cacheTtlMs = 7 * 24 * 60 * 60_000L,
             persistPublicResponse = true,
         )
-        val mediaObject = data["Media"] as? JsonObject ?: return@runCatching emptyList()
-        val media = AniListClient.json.decodeFromJsonElement(AniListTagsMedia.serializer(), mediaObject)
-        buildAniListContentWarnings(media.tags, labels)
-    }.onFailure { error ->
-        log.w(error) { "Failed to fetch AniList content tags for $anilistId" }
-    }.getOrDefault(emptyList())
+        val mediaObject = data["Media"] as? JsonObject ?: return emptyList()
+        return AniListClient.json
+            .decodeFromJsonElement(AniListTagsMedia.serializer(), mediaObject)
+            .tags
+    }
 }
 
 /**
@@ -124,7 +153,7 @@ internal fun aniListTagSeverity(rank: Int, labels: ParentalGuideLabels): String?
 }
 
 internal fun buildAniListContentWarnings(
-    tags: List<AniListTagNode>,
+    tags: List<AniListMediaTag>,
     labels: ParentalGuideLabels,
 ): List<ParentalWarning> =
     tags
@@ -140,14 +169,7 @@ internal fun buildAniListContentWarnings(
 
 @Serializable
 internal data class AniListTagsMedia(
-    val tags: List<AniListTagNode> = emptyList(),
-)
-
-@Serializable
-internal data class AniListTagNode(
-    val name: String = "",
-    val rank: Int? = null,
-    val isMediaSpoiler: Boolean = false,
+    val tags: List<AniListMediaTag> = emptyList(),
 )
 
 internal fun mapParentalGuideCategoriesToResult(

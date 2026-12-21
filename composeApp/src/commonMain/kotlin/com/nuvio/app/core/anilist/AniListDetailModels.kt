@@ -40,6 +40,21 @@ data class AniListMediaDetail(
     val relations: AniListRelationConnection? = null,
     val reviews: AniListReviewConnection? = null,
     val airingSchedule: AniListAiringScheduleConnection? = null,
+    /**
+     * Community tags, read by the player's content warnings so it can reuse this record instead of
+     * asking AniList again. Nullable on purpose: `null` means the record was cached before the query
+     * asked for tags (so the caller must fetch them itself), while an empty list means AniList has
+     * none. That distinction is also why adding this field needed no disk-cache version bump.
+     */
+    val tags: List<AniListMediaTag>? = null,
+)
+
+/** One AniList tag on a media, e.g. "Gore". [rank] is 0–100: how central the tag is to the title. */
+@Serializable
+data class AniListMediaTag(
+    val name: String = "",
+    val rank: Int? = null,
+    val isMediaSpoiler: Boolean = false,
 )
 
 @Serializable
@@ -243,4 +258,5 @@ const val ANILIST_MEDIA_DETAIL_FIELDS: String = """
     airingSchedule(notYetAired: true, perPage: 50) {
         nodes { episode airingAt }
     }
+    tags { name rank isMediaSpoiler }
 """
