@@ -102,7 +102,9 @@ fun parseAniListMediaId(id: String): Int? {
 /**
  * Keeps ani.zip enrichment scoped to the AniList entry currently being opened.
  *
- * A related entry belongs to another cour, so its mapping must never be used as fallback.
+ * A related entry belongs to another cour, so its mapping must never be used as fallback. Finding
+ * this entry's own mapping through its MAL id is not that: MAL ids are per entry too, and a MAL
+ * document that names a different AniList id is rejected before it reaches here.
  */
 internal fun currentEntryAniZipMapping(direct: AniZipResponse?): AniZipResponse? = direct
 
@@ -204,7 +206,10 @@ object AniListMetaSource {
             val mediaDeferred = async { fetchMediaDetail(mediaId, isManga = false, forceRefresh = forceRefresh) }
             // Best-effort: a null here just means fewer episode stills and no TMDB hop. Manga never
             // reaches this request because its details are wholly keyed by its AniList media id.
-            val aniZipDeferred = async { AniZipClient.mappings(mediaId, forceRefresh) }
+            // Only when ani.zip has no AniList mapping does this wait on the record for its MAL id.
+            val aniZipDeferred = async {
+                AniZipClient.mappingsWithMalFallback(mediaId, forceRefresh) { mediaDeferred.await()?.idMal }
+            }
             val anivioDeferred = async {
                 if (anivioSettings.anivioAssetsEnabled) {
                     AnivioClient.mediaByAniListIdOrNull(mediaId, forceRefresh)
