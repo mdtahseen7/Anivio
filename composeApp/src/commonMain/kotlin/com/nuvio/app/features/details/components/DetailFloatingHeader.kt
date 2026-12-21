@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.lerp
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.platformPhysicalTopInset
+import com.nuvio.app.features.details.DetailShareIcon
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.isIos
 import com.nuvio.app.navigation.LocalUseNativeNavigation
@@ -63,6 +64,7 @@ fun DetailFloatingHeader(
     onToggleSaved: () -> Unit,
     isNotifySubscribed: Boolean = false,
     onNotifyClick: (() -> Unit)? = null,
+    onShareClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val useNativeNavigation = LocalUseNativeNavigation.current
@@ -183,6 +185,20 @@ fun DetailFloatingHeader(
                             } else {
                                 MaterialTheme.colorScheme.onBackground
                             },
+                        )
+                    }
+                }
+                if (onShareClick != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clickable(enabled = interactive, onClick = onShareClick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = DetailShareIcon,
+                            contentDescription = stringResource(Res.string.details_share),
+                            tint = MaterialTheme.colorScheme.onBackground,
                         )
                     }
                 }

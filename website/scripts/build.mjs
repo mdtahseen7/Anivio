@@ -51,6 +51,7 @@ if (!dev)
     "account/recovery",
     "link",
     "party",
+    "watch",
     "covers",
     "community-collections",
     "news",

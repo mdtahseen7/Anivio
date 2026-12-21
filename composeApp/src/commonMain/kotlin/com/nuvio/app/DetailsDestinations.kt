@@ -115,6 +115,7 @@ internal fun DetailsDestination(
         type = route.type,
         id = route.id,
         focusEpisode = route.focusEpisode,
+        focusSeason = route.focusSeason,
         onBack = onBack,
         onPlay = onPlay,
         onPlayManually = onPlayManually,

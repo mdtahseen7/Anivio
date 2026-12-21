@@ -1702,6 +1702,11 @@
     <string name="detail_more_like_this_powered_by_anivio">Powered by Anivio</string>
     <string name="details_notify_new_episodes">Notify me about new episodes</string>
     <string name="details_notify_subscribed">Notifications on</string>
+    <string name="details_share">Share</string>
+    <string name="details_share_episode">Share episode</string>
+    <string name="details_share_episode_text">%1$s · Episode %2$d</string>
+    <string name="details_share_season_episode_text">%1$s · Season %2$d, Episode %3$d</string>
+    <string name="details_share_link_copied">Link copied</string>
     <string name="detail_more_like_this_powered_by_trakt">Powered by Trakt</string>
     <string name="details_seasons">Seasons</string>
     <string name="details_series_missing_numbers">This addon returned videos for the series, but none included season or episode numbers.</string>

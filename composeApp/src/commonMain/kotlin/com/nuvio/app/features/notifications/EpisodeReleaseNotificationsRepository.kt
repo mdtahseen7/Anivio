@@ -529,6 +529,8 @@ object EpisodeReleaseNotificationsRepository {
                 deepLinkUrl = buildMetaDeepLinkUrl(
                     type = trackedShow.contentType,
                     id = trackedShow.contentId,
+                    season = episode.season,
+                    episode = episode.episode,
                 ),
                 backdropUrl = meta.background
                     ?: episode.thumbnail

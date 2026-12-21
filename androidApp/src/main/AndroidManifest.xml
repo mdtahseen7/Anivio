@@ -81,7 +81,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data android:scheme="anivio" android:host="party" />
+                <!-- Every in-app route (titles, episodes, party, downloads) also opens as anivio://. -->
+                <data android:scheme="anivio" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

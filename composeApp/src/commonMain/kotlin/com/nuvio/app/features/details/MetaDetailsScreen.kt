@@ -185,6 +185,7 @@ fun MetaDetailsScreen(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     modifier: Modifier = Modifier,
     focusEpisode: Int? = null,
+    focusSeason: Int? = null,
 ) {
     val uiState by MetaDetailsRepository.uiState.collectAsStateWithLifecycle()
     val displayedMeta = uiState.meta?.takeIf { it.type == type && it.id == id }
@@ -233,6 +234,7 @@ fun MetaDetailsScreen(
     val episodeOverlayHazeState = rememberHazeState()
     var selectedSeasonForActions by remember(type, id) { mutableStateOf<Int?>(null) }
     val detailsScope = rememberCoroutineScope()
+    val shareDetail = rememberDetailShareAction()
     var showLibraryListPicker by remember(type, id) { mutableStateOf(false) }
     var pickerTabs by remember(type, id) { mutableStateOf<List<TrackingLibraryTab>>(emptyList()) }
     var pickerMembership by remember(type, id) { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
@@ -593,7 +595,14 @@ fun MetaDetailsScreen(
                 val movieProgress = progressByVideoId[meta.id]
                     ?.takeUnless { it.isCompleted }
                 val focusedEpisode = focusEpisode?.let { requested ->
-                    meta.videos.singleOrNull { it.episode == requested && it.season != 0 }
+                    if (focusSeason != null) {
+                        val season = normalizeSeasonNumber(focusSeason)
+                        meta.videos.firstOrNull { video ->
+                            normalizeSeasonNumber(video.season) == season && video.episode == requested
+                        }
+                    } else {
+                        meta.videos.singleOrNull { it.episode == requested && it.season != 0 }
+                    }
                 }
                 val cwPrefs by ContinueWatchingPreferencesRepository.uiState.collectAsStateWithLifecycle()
                 val seriesAction = remember(watchProgressUiState.entries, watchedUiState.items, meta, todayIsoDate, cwPrefs.upNextFromFurthestEpisode, watchedUiState.watchedKeys, focusedEpisode) {
@@ -1219,6 +1228,7 @@ fun MetaDetailsScreen(
                             onToggleSaved = toggleSaved,
                             isNotifySubscribed = isNotifySubscribed,
                             onNotifyClick = toggleEpisodeNotifications,
+                            onShareClick = { shareDetail(meta, null) },
                         )
 
                         if (detailContentTab == DetailContentTab.COMMENTS) {
@@ -1358,6 +1368,11 @@ fun MetaDetailsScreen(
                                 showPlayManually = showManualPlayOption,
                                 onPlayManually = {
                                     onEpisodeManualPlayClick(selectedEpisode)
+                                },
+                                onShare = if (selectedEpisode.episode != null) {
+                                    { shareDetail(meta, selectedEpisode) }
+                                } else {
+                                    null
                                 },
                             )
                         }
@@ -1677,6 +1692,15 @@ fun MetaDetailsScreen(
                             ),
                         )
                     }
+                    if (selectedEpisode.episode != null) {
+                        add(
+                            PosterZoomOverlayAction(
+                                icon = DetailShareIcon,
+                                label = stringResource(Res.string.details_share_episode),
+                                onSelected = { shareDetail(meta, selectedEpisode) },
+                            ),
+                        )
+                    }
                 },
                 hazeState = episodeOverlayHazeState,
                 onDismissed = {
@@ -1705,6 +1729,7 @@ private fun DetailHeaderOverlay(
     onToggleSaved: () -> Unit,
     isNotifySubscribed: Boolean,
     onNotifyClick: (() -> Unit)?,
+    onShareClick: () -> Unit,
 ) {
     val headerTarget = if (isHeroCollapsed.value) 1f else 0f
     val headerProgress by animateFloatAsState(
@@ -1740,6 +1765,7 @@ private fun DetailHeaderOverlay(
         onToggleSaved = onToggleSaved,
         isNotifySubscribed = isNotifySubscribed,
         onNotifyClick = onNotifyClick,
+        onShareClick = onShareClick,
         modifier = Modifier.zIndex(2f),
     )
 }
