@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
@@ -144,6 +145,7 @@ import com.nuvio.app.features.home.components.continueWatchingHeroViewportReserv
 import com.nuvio.app.features.home.components.homeSectionHorizontalPaddingForWidth
 import com.nuvio.app.features.home.components.rememberContinueWatchingLayout
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import nuvio.composeapp.generated.resources.*
@@ -179,6 +181,9 @@ fun HomeScreen(
     val addonsUiState by AddonRepository.uiState.collectAsStateWithLifecycle()
     val contentMode by ContentModeRepository.mode.collectAsStateWithLifecycle()
     val homeUiState by HomeRepository.uiState.collectAsStateWithLifecycle()
+    // Retry buttons start a refresh from a click. Undispatched, so it runs inside the click
+    // exactly as the old synchronous call did, up to the first real suspension.
+    val homeRefreshScope = rememberCoroutineScope()
     val homeSettingsUiState by remember {
         HomeCatalogSettingsRepository.snapshot()
         HomeCatalogSettingsRepository.uiState
@@ -997,7 +1002,9 @@ fun HomeScreen(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 onRetry = {
                                     NetworkStatusRepository.requestRefresh(force = true)
-                                    HomeRepository.refresh(addonsUiState.addons.enabledAddons(), force = true)
+                                    homeRefreshScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        HomeRepository.refresh(addonsUiState.addons.enabledAddons(), force = true)
+                                    }
                                 },
                             )
                         } else if (isAniListUnavailable) {
@@ -1007,10 +1014,12 @@ fun HomeScreen(
                             AniListUnavailableCard(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 onRetry = {
-                                    HomeRepository.refresh(
-                                        addonsUiState.addons.enabledAddons(),
-                                        force = true,
-                                    )
+                                    homeRefreshScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        HomeRepository.refresh(
+                                            addonsUiState.addons.enabledAddons(),
+                                            force = true,
+                                        )
+                                    }
                                 },
                             )
                         } else {

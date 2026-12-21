@@ -68,15 +68,19 @@ object HomeRepository {
     private var lastErrorMessage: String? = null
     private var hydratedFromCache: Boolean = false
 
-    fun refresh(addons: List<ManagedAddon>, force: Boolean = false) {
+    suspend fun refresh(addons: List<ManagedAddon>, force: Boolean = false) {
         val activeAddons = addons.enabledAddons()
-        val requests = buildAllHomeCatalogDefinitions(activeAddons)
-        currentDefinitions = requests
-        val requestCacheKeys = requests.mapTo(mutableSetOf(), HomeCatalogDefinition::cacheKey)
+        // Both lists are built before any state below is touched: building can suspend on a cold
+        // string cache, and the mode is read once so a toggle in that gap cannot make the active
+        // and idle lists the same mode.
+        val activeMode = ContentModeRepository.mode.value
+        val requests = buildAllHomeCatalogDefinitions(activeAddons, activeMode)
         // Keep the other mode's rows in memory too: toggling Anime <-> Manga must find
         // warm rows instead of re-fetching them on every switch.
-        val idleMode = if (ContentModeRepository.mode.value == ContentMode.Manga) ContentMode.Anime else ContentMode.Manga
+        val idleMode = if (activeMode == ContentMode.Manga) ContentMode.Anime else ContentMode.Manga
         val allDefinitions = requests + buildAllHomeCatalogDefinitions(activeAddons, idleMode)
+        currentDefinitions = requests
+        val requestCacheKeys = requests.mapTo(mutableSetOf(), HomeCatalogDefinition::cacheKey)
         requestCacheKeys += allDefinitions.map(HomeCatalogDefinition::cacheKey)
         volatileCacheKeys = allDefinitions.filter(HomeCatalogDefinition::isRecencyBased)
             .mapTo(mutableSetOf(), HomeCatalogDefinition::cacheKey)

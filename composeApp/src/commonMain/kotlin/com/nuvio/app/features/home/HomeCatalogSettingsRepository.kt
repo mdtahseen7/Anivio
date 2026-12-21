@@ -147,9 +147,14 @@ object HomeCatalogSettingsRepository {
         _uiState.value = HomeCatalogSettingsUiState()
     }
 
-    fun syncCatalogs(addons: List<ManagedAddon>) {
+    suspend fun syncCatalogs(addons: List<ManagedAddon>) {
         ensureLoaded()
-        definitions = buildAllHomeCatalogDefinitions(addons)
+        val builtDefinitions = buildAllHomeCatalogDefinitions(addons)
+        // Building can suspend on a cold string cache. A profile switch landing in that gap resets
+        // this repository, so reload before normalising and persisting rather than overwrite the
+        // new profile's saved layout with defaults.
+        ensureLoaded()
+        definitions = builtDefinitions
         collectionDefinitions = buildCollectionDefinitions(CollectionRepository.collections.value)
         if (definitions.isEmpty() && collectionDefinitions.isEmpty()) {
             publish()
