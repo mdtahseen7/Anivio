@@ -43,3 +43,15 @@ app_logo_wordmark_original_backup.png
 __pycache__/
 .anivio-keys.json
 provider_keys_generated.h
+
+# Local logs, crash dumps and tool scratch files (never commit)
+*.log
+hs_err_pid*.log
+b.txt
+Strings HR.xml.txt
+tooltest/
+.utim_tmp/
+.freebuff/
+.claude/tmp/
+/package.json
+/package-lock.json
