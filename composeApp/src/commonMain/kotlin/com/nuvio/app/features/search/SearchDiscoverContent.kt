@@ -40,7 +40,7 @@ internal fun LazyListScope.discoverContent(
     networkCondition: NetworkCondition,
     onTypeSelected: (String) -> Unit,
     onCatalogSelected: (String) -> Unit,
-    onGenreSelected: (String?) -> Unit,
+    onFiltersChanged: (DiscoverFilterSelection) -> Unit,
     onRetry: (() -> Unit)? = null,
     watchedKeys: Set<String> = emptySet(),
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
@@ -63,7 +63,7 @@ internal fun LazyListScope.discoverContent(
             modifier = Modifier.padding(horizontal = 16.dp),
             onTypeSelected = onTypeSelected,
             onCatalogSelected = onCatalogSelected,
-            onGenreSelected = onGenreSelected,
+            onFiltersChanged = onFiltersChanged,
         )
     }
     state.selectedCatalog?.let { selectedCatalog ->
@@ -154,7 +154,7 @@ private fun DiscoverFilterRow(
     state: DiscoverUiState,
     onTypeSelected: (String) -> Unit,
     onCatalogSelected: (String) -> Unit,
-    onGenreSelected: (String?) -> Unit,
+    onFiltersChanged: (DiscoverFilterSelection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -177,23 +177,11 @@ private fun DiscoverFilterRow(
             enabled = state.catalogOptions.isNotEmpty(),
             onSelected = { onCatalogSelected(it.key) },
         )
-
-        val selectedCatalog = state.selectedCatalog
-        val genreOptions = buildList {
-            if (selectedCatalog?.genreRequired != true) {
-                add(NuvioDropdownOption(key = "", label = stringResource(Res.string.discover_all_genres)))
-            }
-            addAll(state.genreOptions.map { genre -> NuvioDropdownOption(key = genre, label = genre) })
-        }
-        NuvioDropdownChip(
-            title = stringResource(Res.string.discover_select_genre),
-            label = state.selectedGenre ?: stringResource(Res.string.discover_all_genres),
-            selectedKey = state.selectedGenre ?: "",
-            options = genreOptions,
-            enabled = genreOptions.size > 1 || selectedCatalog?.genreRequired == true,
-            onSelected = { option ->
-                onGenreSelected(option.key.ifBlank { null })
-            },
+        DiscoverFiltersChip(
+            filters = state.filters,
+            nameOptions = state.genreOptions,
+            contentType = state.selectedType,
+            onFiltersChanged = onFiltersChanged,
         )
     }
 }
