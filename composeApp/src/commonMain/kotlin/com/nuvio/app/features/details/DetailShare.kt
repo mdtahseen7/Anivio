@@ -35,7 +35,7 @@ internal fun rememberDetailShareAction(): (meta: MetaDetails, episode: MetaVideo
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     return remember(shareText, clipboard, scope) {
-        { meta: MetaDetails, episode: MetaVideo? ->
+        val action: (MetaDetails, MetaVideo?) -> Unit = { meta, episode ->
             scope.launch {
                 val text = detailShareText(meta, episode)
                 if (!shareText(text, meta.name)) {
@@ -43,8 +43,8 @@ internal fun rememberDetailShareAction(): (meta: MetaDetails, episode: MetaVideo
                     NuvioToastController.show(getString(Res.string.details_share_link_copied))
                 }
             }
-            Unit
         }
+        action
     }
 }
 
