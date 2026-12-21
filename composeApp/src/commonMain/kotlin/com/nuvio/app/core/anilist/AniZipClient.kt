@@ -3,6 +3,7 @@ package com.nuvio.app.core.anilist
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
@@ -142,6 +143,69 @@ fun AniZipResponse.mappedSeasonNumber(): Int? =
         ?.maxByOrNull { (_, count) -> count }
         ?.key
 
+/**
+ * Whether a document found by MAL id may stand in for AniList entry [aniListId].
+ *
+ * MAL, like AniList, gives every season or cour its own id, so a MAL hit is normally this same
+ * entry — and its AniList id is usually absent, which is exactly why the AniList lookup missed.
+ * When it does name a different AniList id, the two databases disagree about which entry this is,
+ * and using it would render another season's episodes and external ids under this title.
+ */
+internal fun AniZipResponse.isMalFallbackFor(aniListId: Int): Boolean {
+    val mapped = anilistId() ?: return true
+    return mapped.toIntOrNull() == aniListId
+}
+
+/**
+ * A body that is not a mappings document (an error object, say) still decodes — to all defaults —
+ * because unknown keys are ignored. It carries nothing to enrich with.
+ */
+private fun AniZipResponse.isEmptyDocument(): Boolean =
+    mappings == null && episodes.isEmpty() && images.isEmpty()
+
+/** How one ani.zip request ended; lets the MAL fallback tell a miss from an outage. */
+internal sealed interface AniZipLookup {
+    data class Found(val response: AniZipResponse) : AniZipLookup
+
+    /** ani.zip answered without a usable document, e.g. a 404 for an id it has not mapped. */
+    data object Missing : AniZipLookup
+
+    /** No answer at all (offline, DNS, timeout, cancelled): another id would fare no better. */
+    data object Unreachable : AniZipLookup
+}
+
+/**
+ * Whether a failed request still got an answer from ani.zip. The platform HTTP helpers report a
+ * non-2xx status or an empty body as [IllegalStateException] and a malformed body surfaces as
+ * kotlinx.serialization's [IllegalArgumentException]; transport failures are I/O exceptions.
+ * Cancellation is an [IllegalStateException] on the JVM, so it is ruled out first.
+ */
+internal fun Throwable.isAnswerFromAniZip(): Boolean =
+    this !is CancellationException && (this is IllegalStateException || this is IllegalArgumentException)
+
+/**
+ * The decision behind [AniZipClient.mappingsWithMalFallback], with the requests passed in so it can
+ * be tested without a network.
+ *
+ * [malId] is only invoked once the AniList lookup has missed, and no MAL request is made when the
+ * first one got no answer at all — the same host would only time out a second time.
+ */
+internal suspend fun resolveWithMalFallback(
+    aniListId: Int,
+    byAniListId: suspend () -> AniZipLookup,
+    byMalId: suspend (Int) -> AniZipResponse?,
+    malId: suspend () -> Int?,
+): AniZipResponse? {
+    val direct = byAniListId()
+    if (direct is AniZipLookup.Found && !direct.response.isEmptyDocument()) return direct.response
+    if (direct is AniZipLookup.Unreachable) return null
+
+    // Missing, or a document with nothing in it: kept as the answer if the MAL index has no better one.
+    val emptyDirect = (direct as? AniZipLookup.Found)?.response
+    val resolvedMalId = malId()?.takeIf { it > 0 } ?: return emptyDirect
+    return byMalId(resolvedMalId)?.takeIf { it.isMalFallbackFor(aniListId) } ?: emptyDirect
+}
+
 object AniZipClient {
     private const val ENDPOINT = "https://api.ani.zip/mappings"
     private const val CACHE_TTL_MS = 6 * 60 * 60 * 1000L
@@ -161,6 +225,29 @@ object AniZipClient {
     suspend fun mappings(anilistId: Int, forceRefresh: Boolean = false): AniZipResponse? =
         mappingsByQuery("anilist_id", anilistId, forceRefresh)
 
+    /**
+     * [mappings], falling back to ani.zip's MAL index when its AniList index has no document.
+     *
+     * ani.zip can know a newly announced or just-started show by `mal_id` while `anilist_id` still
+     * misses, which leaves its details page without episode titles, stills or the TMDB/TVDB hop.
+     * [malId] is only invoked after that miss, so a caller still waiting on AniList's record for the
+     * MAL id can start this in parallel and pay nothing on the common path. The MAL document is
+     * cached under its own key and only used when it does not name another AniList entry.
+     */
+    suspend fun mappingsWithMalFallback(
+        anilistId: Int,
+        forceRefresh: Boolean = false,
+        malId: suspend () -> Int?,
+    ): AniZipResponse? {
+        if (anilistId <= 0) return null
+        return resolveWithMalFallback(
+            aniListId = anilistId,
+            byAniListId = { lookup("anilist_id", anilistId, forceRefresh) },
+            byMalId = { id -> mappingsByMalId(id, forceRefresh) },
+            malId = malId,
+        )
+    }
+
     /** Reverse mapping used by the MAL fallback to retain canonical `anilist:` ids. */
     suspend fun mappingsByMalId(malId: Int, forceRefresh: Boolean = false): AniZipResponse? =
         mappingsByQuery("mal_id", malId, forceRefresh)
@@ -173,14 +260,20 @@ object AniZipClient {
         key: String,
         id: Int,
         forceRefresh: Boolean,
-    ): AniZipResponse? {
-        if (id <= 0) return null
+    ): AniZipResponse? = (lookup(key, id, forceRefresh) as? AniZipLookup.Found)?.response
+
+    private suspend fun lookup(
+        key: String,
+        id: Int,
+        forceRefresh: Boolean,
+    ): AniZipLookup {
+        if (id <= 0) return AniZipLookup.Missing
         val cacheKey = "$key:$id"
 
         if (!forceRefresh) {
             cacheMutex.withLock {
                 cache[cacheKey]?.takeIf { nowMs() - it.storedAtMs <= CACHE_TTL_MS }
-            }?.let { return it.response }
+            }?.let { return AniZipLookup.Found(it.response) }
 
             // Disk fallback, so a cold start does not re-fetch mappings it already had. Promoted
             // into memory so repeat hits in this process skip the decode.
@@ -190,7 +283,7 @@ object AniZipClient {
                     cache[cacheKey] = CachedMappings(stored, nowMs())
                     while (cache.size > CACHE_MAX_ENTRIES) cache.remove(cache.keys.first())
                 }
-                return stored
+                return AniZipLookup.Found(stored)
             }
         }
 
@@ -207,9 +300,13 @@ object AniZipClient {
                 while (cache.size > CACHE_MAX_ENTRIES) cache.remove(cache.keys.first())
             }
             AniZipDiskCache.put(cacheKey, response, nowMs())
-        }.onFailure { error ->
-            log.w(error) { "ani.zip mappings failed for $key=$id" }
-        }.getOrNull()
+        }.fold(
+            onSuccess = { response -> AniZipLookup.Found(response) },
+            onFailure = { error ->
+                log.w(error) { "ani.zip mappings failed for $key=$id" }
+                if (error.isAnswerFromAniZip()) AniZipLookup.Missing else AniZipLookup.Unreachable
+            },
+        )
     }
 
     private fun nowMs(): Long = EpisodeReleaseDatePlatform.nowEpochMs()

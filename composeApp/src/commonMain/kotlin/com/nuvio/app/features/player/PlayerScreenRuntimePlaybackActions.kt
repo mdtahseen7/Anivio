@@ -346,7 +346,9 @@ internal suspend fun PlayerScreenRuntime.resolveParentalGuideImdbId(): String? {
     // always no-ops for them. ani.zip maps the AniList id to the IMDb id the parental-guide API
     // keys on — without this step content warnings never appear on any anime title.
     candidates.firstNotNullOfOrNull { it?.let(::parseAniListMediaId) }?.let { anilistId ->
-        AniZipClient.mappings(anilistId)?.imdbId()
+        AniZipClient.mappingsWithMalFallback(anilistId) {
+            playerAnimeEpisodeIds?.takeIf { it.aniListId == anilistId }?.malId
+        }?.imdbId()
             ?.let(::extractParentalGuideImdbId)
             ?.let { return it }
     }
