@@ -399,6 +399,21 @@ private fun PlayerScreenRuntime.disableAutomaticSubtitleSelection() {
     useCustomSubtitles = false
 }
 
+/**
+ * Re-reads the engine's video qualities. Called when the video panel opens and on each snapshot
+ * while it is open, so the list follows the stream as it loads without polling the engine the
+ * rest of the time; the state's structural equality keeps an unchanged list from recomposing.
+ */
+internal fun PlayerScreenRuntime.refreshVideoQualities() {
+    videoQualities = playerController?.getVideoQualities().orEmpty()
+}
+
+/** Pins [id] from [videoQualities], or returns to Auto when null, then shows the new selection at once. */
+internal fun PlayerScreenRuntime.applyVideoQualitySelection(id: String?) {
+    playerController?.selectVideoQuality(id)
+    refreshVideoQualities()
+}
+
 internal fun PlayerScreenRuntime.refreshAudioTracksIfChanged() {
     if (playbackSnapshot.isLoading) return
     val controller = playerController ?: return

@@ -130,6 +130,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         useCustomSubtitles = false
         subtitleTracks = emptyList()
         audioTracks = emptyList()
+        videoQualities = emptyList()
         subtitleAutoSyncState = SubtitleAutoSyncUiState()
         autoFetchedAddonSubtitlesForKey = null
         showSourcesPanel = false

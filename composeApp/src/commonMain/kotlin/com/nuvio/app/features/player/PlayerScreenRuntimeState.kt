@@ -216,6 +216,7 @@ internal class PlayerScreenRuntime(
     var streamMediaInfo by mutableStateOf(PlayerMediaInfo())
     var audioTracks by mutableStateOf<List<AudioTrack>>(emptyList())
     var subtitleTracks by mutableStateOf<List<SubtitleTrack>>(emptyList())
+    var videoQualities by mutableStateOf<List<VideoQuality>>(emptyList())
     var selectedAudioIndex by mutableStateOf(-1)
     var selectedSubtitleIndex by mutableStateOf(-1)
     var selectedAddonSubtitleId by mutableStateOf<String?>(null)

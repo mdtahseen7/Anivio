@@ -63,25 +63,55 @@ internal fun VideoEnhancementOptions(selected: VideoEnhancement, enabled: Boolea
     }
 }
 
+/**
+ * Android video settings panel. Without a quality choice (plain files, or an engine that can't
+ * switch) it is the video enhancement panel as before. When the stream offers qualities, it is
+ * titled "Video" like the iOS panel and holds two headed sections: Quality and video enhancement.
+ */
 @Composable
-internal fun AndroidVideoSettingsModal(visible: Boolean, settings: PlayerSettingsUiState, available: Boolean, onDismiss: () -> Unit) {
+internal fun AndroidVideoSettingsModal(
+    visible: Boolean,
+    settings: PlayerSettingsUiState,
+    available: Boolean,
+    videoQualities: List<VideoQuality>,
+    currentVideoWidth: Int,
+    currentVideoHeight: Int,
+    onVideoQualitySelected: (String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val status by VideoEnhancementRuntime.status.collectAsState()
     val frameInfo by VideoEnhancementRuntime.frameInfo.collectAsState()
     val colors = MaterialTheme.nuvio.colors
+    // One rendition leaves nothing to pick, and the panel stays as it was.
+    val showQuality = videoQualities.size > 1
     PlayerSidePanel(visible = visible, onDismiss = onDismiss) {
         Column(Modifier.fillMaxSize().padding(24.dp)) {
-            PlayerPanelHeader(title = stringResource(Res.string.enhancement_title)) {
+            PlayerPanelHeader(title = stringResource(if (showQuality) Res.string.player_video_settings_title else Res.string.enhancement_title)) {
                 PlayerDialogButton(label = stringResource(Res.string.action_close), onClick = onDismiss)
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Surface(shape = RoundedCornerShape(16.dp), color = colors.accent.copy(alpha = 0.10f)) {
-                    Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(20.dp), tint = colors.accent)
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(stringResource(if (available) status.message else Res.string.enhancement_unavailable), style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
-                            frameInfo?.takeIf { available && status == EnhancementStatus.Active }?.let { info ->
-                                Text(stringResource(Res.string.enhancement_active_dimensions, info.inputWidth, info.inputHeight, info.outputWidth, info.outputHeight),
-                                    style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                if (showQuality) {
+                    VideoQualityOptions(
+                        qualities = videoQualities,
+                        currentVideoWidth = currentVideoWidth,
+                        currentVideoHeight = currentVideoHeight,
+                        dataSaverEnabled = settings.dataSaverEnabled,
+                        onQualitySelected = onVideoQualitySelected,
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (showQuality) {
+                        Text(stringResource(Res.string.enhancement_title), style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                    }
+                    Surface(shape = RoundedCornerShape(16.dp), color = colors.accent.copy(alpha = 0.10f)) {
+                        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(20.dp), tint = colors.accent)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(stringResource(if (available) status.message else Res.string.enhancement_unavailable), style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                                frameInfo?.takeIf { available && status == EnhancementStatus.Active }?.let { info ->
+                                    Text(stringResource(Res.string.enhancement_active_dimensions, info.inputWidth, info.inputHeight, info.outputWidth, info.outputHeight),
+                                        style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                                }
                             }
                         }
                     }

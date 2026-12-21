@@ -252,6 +252,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     playbackSnapshot = snapshot
                     playbackSnapshotMark = kotlin.time.TimeSource.Monotonic.markNow()
                     refreshAudioTracksIfChanged()
+                    if (showVideoSettingsModal) refreshVideoQualities()
                     if (!snapshot.isLoading) initialLoadCompleted = true
                     if (snapshot.isEnded) {
                         shouldPlay = false
@@ -416,6 +417,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(displayedPositionMs: Long, 
                 showAudioModal = true
             },
             onVideoSettingsClick = {
+                refreshVideoQualities()
                 showVideoSettingsModal = true
                 controlsVisible = true
             },
@@ -651,6 +653,10 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         onSubtitleModalDismissed = { showSubtitleModal = false },
         showVideoSettingsModal = showVideoSettingsModal,
         videoEnhancementAvailable = playerController?.playbackEngine == AndroidPlaybackEngine.ExoPlayer,
+        videoQualities = videoQualities,
+        currentVideoWidth = playbackSnapshot.videoWidth,
+        currentVideoHeight = playbackSnapshot.videoHeight,
+        onVideoQualitySelected = { id -> applyVideoQualitySelection(id) },
         playerSettings = playerSettingsUiState,
         onVideoSettingsChanged = {
             playerController?.configureIosVideoOutput(PlayerSettingsRepository.uiState.value)
