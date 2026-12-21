@@ -10,7 +10,6 @@ import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeCatalogSource
 import com.nuvio.app.features.content.ContentMode
 import com.nuvio.app.features.content.ContentModeRepository
-import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.anilist_row_movies
 import nuvio.composeapp.generated.resources.anilist_row_popular
@@ -191,18 +190,21 @@ internal fun aniListCatalogDescriptorSignature(mode: ContentMode = ContentModeRe
  * currently coming from. [aniListCatalogDescriptorSignature] carries the provider, which is what
  * makes these definitions rebuild on a source switch.
  */
-fun buildAniListCatalogDefinitions(mode: ContentMode = ContentModeRepository.mode.value): List<HomeCatalogDefinition> {
-    val sourceName = runBlocking {
-        getString(
-            when (PublicAnimeRouter.activeProvider) {
-                PublicAnimeProvider.MAL -> Res.string.tracking_source_mal
-                PublicAnimeProvider.ANIVIO -> Res.string.anime_source_anivio
-                PublicAnimeProvider.ANILIST -> Res.string.anilist_source_name
-            },
-        )
+suspend fun buildAniListCatalogDefinitions(
+    mode: ContentMode = ContentModeRepository.mode.value,
+): List<HomeCatalogDefinition> {
+    // Read every input before the first suspension: a cold string cache can suspend below, and a
+    // source switch landing in that gap must not leave one list with two providers in it.
+    val descriptorSignature = aniListCatalogDescriptorSignature(mode)
+    val sourceNameResource = when (PublicAnimeRouter.activeProvider) {
+        PublicAnimeProvider.MAL -> Res.string.tracking_source_mal
+        PublicAnimeProvider.ANIVIO -> Res.string.anime_source_anivio
+        PublicAnimeProvider.ANILIST -> Res.string.anilist_source_name
     }
-    return activeAniListCatalogs(mode).map { catalog ->
-        val title = runBlocking { getString(catalog.titleResource) }
+    val catalogs = activeAniListCatalogs(mode)
+    val sourceName = getString(sourceNameResource)
+    return catalogs.map { catalog ->
+        val title = getString(catalog.titleResource)
         HomeCatalogDefinition(
             key = "$ANILIST_ADDON_ID:${catalog.contentType}:${catalog.id}",
             // Both titles are the row name: "Trending - Series" would be noise in an anime-only
@@ -214,7 +216,7 @@ fun buildAniListCatalogDefinitions(mode: ContentMode = ContentModeRepository.mod
             type = catalog.contentType,
             catalogId = catalog.id,
             supportsPagination = true,
-            descriptorSignature = aniListCatalogDescriptorSignature(mode),
+            descriptorSignature = descriptorSignature,
             source = HomeCatalogSource.ANILIST,
             defaultHeroSourceEnabled = catalog.isDefaultHeroSource,
             isRecencyBased = catalog.isAiringFeed || catalog.id == "trending",
