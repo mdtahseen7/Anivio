@@ -17,6 +17,7 @@ class AppUrlBridgeTest {
         assertEquals(AppDeepLink.Party("ABC234"), parseAppDeepLink("anivio://party/ABC234"))
         assertEquals(AppDeepLink.Party("ABC234"), parseAppDeepLink("nuvio://party/ABC234"))
         assertNull(parseAppDeepLink("anivio://party/ABC"))
+        assertNull(parseAppDeepLink("anivio://example.com/manifest.json"))
     }
 
     @Test
@@ -34,14 +35,23 @@ class AppUrlBridgeTest {
             "tmdb/tv/1399" to AppDeepLink.Meta(type = "series", id = "tmdb:1399"),
             "downloads" to AppDeepLink.Downloads,
             "party/ABC234" to AppDeepLink.Party("ABC234"),
-            "free.nebulapro.xyz/sports/i/free/manifest.json" to
-                AppDeepLink.AddonInstall("https://free.nebulapro.xyz/sports/i/free/manifest.json"),
         )
         for (scheme in listOf("anivio", "nuvio", "ANIVIO")) {
             for ((route, expected) in routes) {
                 assertEquals(expected, parseAppDeepLink("$scheme://$route"), "$scheme://$route")
             }
         }
+    }
+
+    @Test
+    fun `installs addons only from the schemes that already did`() {
+        val addon = AppDeepLink.AddonInstall("https://free.nebulapro.xyz/sports/i/free/manifest.json")
+        assertEquals(addon, parseAppDeepLink("nuvio://free.nebulapro.xyz/sports/i/free/manifest.json"))
+        assertEquals(addon, parseAppDeepLink("stremio://free.nebulapro.xyz/sports/i/free/manifest.json"))
+        // Addon installs have no confirmation step, so anivio:// links never start one.
+        assertNull(parseAppDeepLink("anivio://free.nebulapro.xyz/sports/i/free/manifest.json"))
+        assertNull(parseAppDeepLink("ANIVIO://free.nebulapro.xyz/sports/i/free/manifest.json"))
+        assertNull(parseAppDeepLink("anivio://localhost/manifest.json"))
     }
 
     @Test

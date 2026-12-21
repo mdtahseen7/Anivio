@@ -24,6 +24,7 @@ import com.nuvio.app.core.ui.NuvioBottomSheetDivider
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
+import com.nuvio.app.core.ui.usesNativeNuvioBottomSheet
 import com.nuvio.app.core.i18n.localizedSeasonEpisodeCode
 import com.nuvio.app.features.details.DetailShareIcon
 import com.nuvio.app.features.details.MetaVideo
@@ -135,8 +136,13 @@ fun EpisodeWatchedActionSheet(
                     title = stringResource(Res.string.details_share_episode),
                     onClick = {
                         onShare()
-                        coroutineScope.launch {
-                            dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss)
+                        // On iOS this sheet is a presented view controller and the share sheet is
+                        // presented on top of it; dismissing it now would take the share sheet
+                        // down too, so it stays open there until the person closes it.
+                        if (!usesNativeNuvioBottomSheet) {
+                            coroutineScope.launch {
+                                dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss)
+                            }
                         }
                     },
                 )

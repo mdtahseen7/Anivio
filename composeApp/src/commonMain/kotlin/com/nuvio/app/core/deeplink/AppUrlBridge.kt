@@ -147,7 +147,9 @@ internal fun parseAppDeepLink(url: String): AppDeepLink? {
         "auth" -> null
 
         else -> {
-            if (looksLikeAddonHost(host)) {
+            // Addon links install without a confirmation step, so only the schemes that already
+            // did so (stremio://, legacy nuvio://) keep doing it; anivio:// never installs an addon.
+            if (scheme == LEGACY_APP_DEEP_LINK_SCHEME && looksLikeAddonHost(host)) {
                 customSchemeToHttpsUrl(url, scheme)?.let(AppDeepLink::AddonInstall)
             } else {
                 null

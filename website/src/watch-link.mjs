@@ -51,7 +51,13 @@ export function parseWatchLink(search) {
     (catalogueType.test(rawType) ? rawType : episode === undefined ? "" : "series");
   if (!type) return undefined;
   if (type === "movie") episode = season = undefined;
-  const title = text(params, "title").replace(/\s+/g, " ").slice(0, maxTitleLength);
+  // Shown as plain text; control and format characters (bidi overrides) are dropped so a
+  // crafted link can't reorder or hide parts of the heading.
+  const title = text(params, "title")
+    .replace(/\s+/g, " ")
+    .replace(/[\p{Cc}\p{Cf}]/gu, "")
+    .trim()
+    .slice(0, maxTitleLength);
   return { type, id, season, episode, title: title || undefined };
 }
 

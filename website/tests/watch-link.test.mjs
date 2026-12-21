@@ -58,4 +58,9 @@ test("links that name nothing openable are rejected or trimmed", () => {
     parseWatchLink(`?type=series&id=tt0944947&title=${"a".repeat(300)}`).title.length,
     200,
   );
+  assert.equal(
+    parseWatchLink("?type=series&id=tt0944947&title=One%E2%80%AE%20Piece%00").title,
+    "One Piece",
+  );
+  assert.equal(parseWatchLink("?type=series&id=tt0944947&title=%E2%80%AE").title, undefined);
 });
