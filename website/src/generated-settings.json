@@ -386,6 +386,13 @@
   },
   {
     "feature": "player_settings",
+    "key": "data_saver_enabled",
+    "type": "boolean",
+    "group": "Playback",
+    "title": "Data saver enabled"
+  },
+  {
+    "feature": "player_settings",
     "key": "decoder_priority",
     "type": "int",
     "group": "Playback",
@@ -684,6 +691,13 @@
     "type": "boolean",
     "group": "Playback",
     "title": "Show pause overlay"
+  },
+  {
+    "feature": "player_settings",
+    "key": "skip_filler_episodes",
+    "type": "boolean",
+    "group": "Playback",
+    "title": "Skip filler episodes"
   },
   {
     "feature": "player_settings",
