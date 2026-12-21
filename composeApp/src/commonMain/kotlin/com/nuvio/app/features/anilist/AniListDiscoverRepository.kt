@@ -279,12 +279,15 @@ data class AniListDiscoverPage(val items: List<MetaPreview>, val nextPage: Int?)
         if (ContentModeRepository.mode.value == ContentMode.Manga) {
             return fetchAniListPage(page, request, forceRefresh)
         }
-        // MAL and the Anivio API browse by at most one genre, so they get the first one and the
-        // filters they cannot express are dropped rather than failing the page.
+        // MAL and the Anivio API browse by at most one genre, so they get the first picked name
+        // and the filters they cannot express are dropped rather than failing the page. A tag
+        // still goes through when no genre is picked, as the single-select row always sent it:
+        // dropping it would show an unfiltered page under an active tag.
+        val selection = filters.normalized()
         val result = com.nuvio.app.features.anime.PublicAnimeSource.discover(
             page = page,
             contentType = type,
-            genre = filters.normalized().genres.firstOrNull(),
+            genre = selection.genres.firstOrNull() ?: selection.tags.firstOrNull(),
             sort = sort.key,
             forceRefresh = forceRefresh,
         ) {

@@ -201,6 +201,9 @@ private fun DiscoverFiltersSheetContent(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // Without the weight a short screen gives this column all remaining height and
+                // pushes the Done button out of the sheet.
+                .weight(1f, fill = false)
                 .heightIn(max = tokens.breakpoints.largePhone)
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = NuvioTokens.Space.s8),
