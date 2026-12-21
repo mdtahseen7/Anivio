@@ -760,6 +760,8 @@ internal fun MainAppContent(
                                 type = deepLink.type,
                                 id = deepLink.id,
                                 title = routeTitle,
+                                focusEpisode = deepLink.episode,
+                                focusSeason = deepLink.season,
                             )
                         ) {
                             launchSingleTop = true

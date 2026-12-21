@@ -73,6 +73,7 @@ import {
   readPreference,
   validateBackup,
 } from "./sync.mjs";
+import { parseWatchLink, watchAppUrl } from "./watch-link.mjs";
 import MediaServers from "./MediaServers";
 import Covers from "./Covers";
 import CollectionBuilder from "./CollectionBuilder";
@@ -416,6 +417,8 @@ function App() {
           <DeviceLink session={session} />
         ) : path === "/party" ? (
           <PartyInvite key={route} code={new URLSearchParams(location.search).get("code")} />
+        ) : path === "/watch" ? (
+          <WatchInvite key={route} search={location.search} />
         ) : (
           <PublicPage path={path} />
         )}
@@ -3378,6 +3381,82 @@ function PartyInvite({ code }: { code: string | null }) {
           </>
         ) : (
           <p>This link needs a valid party code. Ask the host for a new invite.</p>
+        )}
+      </div>
+    </section>
+  );
+}
+// Shared titles and episodes from the app. Opens the matching anivio:// link, or offers the
+// download when Anivio isn't installed.
+function WatchInvite({ search }: { search: string }) {
+  const link = parseWatchLink(search);
+  const appUrl = link ? watchAppUrl(link) : "";
+  const [missed, setMissed] = useState(false);
+  useEffect(() => {
+    if (!appUrl) return;
+    // iOS Safari answers an unknown scheme with an "address is invalid" alert, so iPhone and
+    // iPad visitors open the app from the button instead of automatically.
+    const appleMobile =
+      /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (appleMobile) return;
+    let left = false;
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") left = true;
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    location.href = appUrl;
+    const timer = setTimeout(() => {
+      if (!left) setMissed(true);
+    }, 1500);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [appUrl]);
+
+  return (
+    <section className="narrow shell section">
+      <h1>{link?.title ?? "Open in Anivio"}</h1>
+      <div className="surface">
+        {link ? (
+          <>
+            {link.episode !== undefined && (
+              <div className="device-preview">
+                <Play size={24} aria-hidden="true" />
+                <div>
+                  <p>
+                    {link.season === undefined
+                      ? "Shared episode"
+                      : link.season === 0
+                        ? "Specials"
+                        : `Season ${link.season}`}
+                  </p>
+                  <strong>Episode {link.episode}</strong>
+                </div>
+              </div>
+            )}
+            <div className="hero-actions">
+              <a className="button primary" href={appUrl}>
+                Open in Anivio <ArrowUpRight size={17} />
+              </a>
+              <a className="button ghost" href="/#download">
+                <Download size={17} /> Get Anivio
+              </a>
+            </div>
+            <Message>
+              {missed ? "Anivio didn’t open? Install it first, then tap Open in Anivio." : ""}
+            </Message>
+          </>
+        ) : (
+          <>
+            <p>This link is incomplete. Ask whoever shared it for a new one.</p>
+            <div className="hero-actions">
+              <a className="button ghost" href="/#download">
+                <Download size={17} /> Get Anivio
+              </a>
+            </div>
+          </>
         )}
       </div>
     </section>
