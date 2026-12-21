@@ -94,6 +94,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 private const val TAG = "NuvioPlayer"
 private const val PLAYER_DIAGNOSTIC_TAG = "NuvioPlayerDiag"
 
+/** Data saver's frame-size cap, shared by the track selector and the quality picker so they can't drift. */
+private val DataSaverVideoCap = VideoSizeCap(maxWidth = 1280, maxHeight = 720)
+
 private class PlaybackDiagnostics {
     var prepareStartedAtMs: Long = 0L
     var attempt: Int = 0
@@ -406,7 +409,7 @@ private fun ExoPlayerSurface(
                 parameters = parameters.setTunnelingEnabled(true)
             }
             if (playerSettings.dataSaverEnabled) {
-                parameters = parameters.setMaxVideoSize(1280, 720)
+                parameters = parameters.setMaxVideoSize(DataSaverVideoCap.maxWidth, DataSaverVideoCap.maxHeight)
             }
             val captioningManager = context.getSystemService(Context.CAPTIONING_SERVICE)
                 as? android.view.accessibility.CaptioningManager
@@ -881,6 +884,15 @@ private fun ExoPlayerSurface(
 
                 override fun selectAudioTrack(index: Int) {
                     exoPlayer.selectTrackByIndex(C.TRACK_TYPE_AUDIO, index)
+                }
+
+                override fun getVideoQualities(): List<VideoQuality> =
+                    exoPlayer.extractVideoQualities(
+                        cap = DataSaverVideoCap.takeIf { playerSettings.dataSaverEnabled },
+                    )
+
+                override fun selectVideoQuality(id: String?) {
+                    exoPlayer.applyVideoQualityOverride(id)
                 }
 
                 override fun selectSubtitleTrack(index: Int) {
@@ -2188,6 +2200,61 @@ private fun ExoPlayer.extractAudioTracks(context: Context): List<AudioTrack> {
         idx++
     }
     return tracks
+}
+
+/**
+ * Video qualities of the current stream. Ids are "group:track" positions in [ExoPlayer.getCurrentTracks];
+ * a quality counts as pinned only while our single-track override for it is in effect.
+ */
+private fun ExoPlayer.extractVideoQualities(cap: VideoSizeCap?): List<VideoQuality> {
+    val overrides = trackSelectionParameters.overrides
+    val variants = mutableListOf<VideoVariant>()
+    currentTracks.groups.forEachIndexed { groupIndex, group ->
+        if (group.type != C.TRACK_TYPE_VIDEO) return@forEachIndexed
+        val pinnedTracks = overrides[group.mediaTrackGroup]?.trackIndices.orEmpty()
+        for (trackIndex in 0 until group.length) {
+            // Renditions this device can't decode would only fail if pinned.
+            if (!group.isTrackSupported(trackIndex)) continue
+            val format = group.getTrackFormat(trackIndex)
+            variants += VideoVariant(
+                id = "$groupIndex:$trackIndex",
+                width = format.width.coerceAtLeast(0),
+                height = format.height.coerceAtLeast(0),
+                bitrate = format.bitrate.takeIf { it > 0 },
+                isSelected = pinnedTracks.size == 1 && pinnedTracks[0] == trackIndex,
+            )
+        }
+    }
+    return buildVideoQualityOptions(variants, cap)
+}
+
+/**
+ * Pins one video rendition, or clears the video override (Auto) when [id] is null so adaptive
+ * selection, and Data saver's size cap with it, takes over again. A stale id is ignored rather
+ * than silently treated as Auto. HLS discards the old buffer on such a switch, so it shows at once.
+ */
+private fun ExoPlayer.applyVideoQualityOverride(id: String?) {
+    if (id == null) {
+        Log.d(TAG, "selectVideoQuality: auto")
+        trackSelectionParameters = trackSelectionParameters
+            .buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            .build()
+        return
+    }
+    val groupIndex = id.substringBefore(':').toIntOrNull()
+    val trackIndex = id.substringAfter(':', "").toIntOrNull()
+    val group = groupIndex?.let { currentTracks.groups.getOrNull(it) }
+        ?.takeIf { it.type == C.TRACK_TYPE_VIDEO }
+    if (group == null || trackIndex == null || trackIndex !in 0 until group.length) {
+        Log.w(TAG, "selectVideoQuality: no video track for id=$id")
+        return
+    }
+    Log.d(TAG, "selectVideoQuality: id=$id height=${group.getTrackFormat(trackIndex).height}")
+    trackSelectionParameters = trackSelectionParameters
+        .buildUpon()
+        .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, listOf(trackIndex)))
+        .build()
 }
 
 private fun ExoPlayer.applySubtitleTrackPreferences(

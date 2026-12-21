@@ -21,6 +21,10 @@ interface PlayerEngineController {
     fun setSubtitleUri(url: String)
     fun clearExternalSubtitle()
     fun clearExternalSubtitleAndSelect(trackIndex: Int)
+    /** Fixed qualities of an adaptive stream; engines that can't switch keep this empty, which hides the picker. */
+    fun getVideoQualities(): List<VideoQuality> = emptyList()
+    /** Pins the quality with [id] from [getVideoQualities]; null returns to adaptive (Auto) selection. */
+    fun selectVideoQuality(id: String?) {}
     fun applySubtitleStyle(style: SubtitleStyleState) {}
     fun applySubtitlePreferences(
         preferredLanguage: String,

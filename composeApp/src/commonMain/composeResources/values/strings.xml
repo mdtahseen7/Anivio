@@ -2248,6 +2248,12 @@
     <string name="player_video_settings_contrast">Contrast</string>
     <string name="player_video_settings_saturation">Saturation</string>
     <string name="player_video_settings_gamma">Gamma</string>
+    <!-- Player video quality picker -->
+    <string name="player_quality_title">Quality</string>
+    <string name="player_quality_auto">Auto</string>
+    <string name="player_quality_auto_description">Adjusts to your connection.</string>
+    <string name="player_quality_auto_playing">Adjusts to your connection. Now playing %1$s.</string>
+    <string name="player_quality_data_saver_note">Data saver limits quality to 720p.</string>
     <!-- iOS video output presets -->
     <string name="player_ios_preset_native_edr_label">Native EDR</string>
     <string name="player_ios_preset_native_edr_desc">Best for HDR-capable iPhones and iPads.</string>
