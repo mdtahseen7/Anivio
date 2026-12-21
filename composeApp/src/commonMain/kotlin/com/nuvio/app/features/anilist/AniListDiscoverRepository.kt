@@ -21,8 +21,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -320,21 +318,17 @@ data class AniListDiscoverPage(val items: List<MetaPreview>, val nextPage: Int?)
     }
 
     /**
-     * Resolves the chip row's vocabulary without holding up the grid. AniList's 18 genres and the
-     * curated tags below are two independent queries, so they run concurrently and publish whenever
-     * they land; both are pulled from the API so a name can never drift from what it actually
-     * accepts, and a bad entry here drops out silently instead of producing an empty grid.
+     * Resolves the chip row's vocabulary without holding up the grid, publishing whenever it lands.
+     * AniList's 18 genres and the curated tags below are both pulled from the API so a name can never
+     * drift from what it actually accepts, and a bad entry here drops out silently instead of
+     * producing an empty grid.
      */
     private fun ensureFiltersLoaded() {
         if (genres.isNotEmpty()) return
         if (filtersJob?.isActive == true) return
 
         filtersJob = scope.launch {
-            val (apiGenres, resolvedTags) = coroutineScope {
-                val genresDeferred = async { fetchGenres() }
-                val tagsDeferred = async { fetchTags() }
-                genresDeferred.await() to tagsDeferred.await()
-            }
+            val (apiGenres, resolvedTags) = fetchFilterVocabulary()
             if (apiGenres.isEmpty() && resolvedTags.isEmpty()) return@launch
 
             tagNames = resolvedTags.toSet()
@@ -346,34 +340,64 @@ data class AniListDiscoverPage(val items: List<MetaPreview>, val nextPage: Int?)
         }
     }
 
-    private suspend fun fetchGenres(): List<String> = runCatching {
-        AniListClient.query("query { GenreCollection }")["GenreCollection"]
-            ?.jsonArray
-            ?.mapNotNull { it.jsonPrimitive.content.takeIf { name -> name.isNotBlank() } }
-            .orEmpty()
-    }.onFailure { error ->
-        log.w(error) { "AniList genre list lookup failed" }
-    }.getOrDefault(emptyList())
+    /**
+     * Genres and curated tags as `(genres, tags)`, from **one** request: they were two separate
+     * queries, which cost Discover's first open an extra slot of AniList's per-minute budget.
+     *
+     * Each half still degrades on its own, as when they were separate: a collection AniList returns
+     * as `null` (a field-level error) empties only that half. A request that fails outright empties
+     * both, and since the caller then publishes nothing, the next load simply tries again.
+     */
+    private suspend fun fetchFilterVocabulary(): Pair<List<String>, List<String>> {
+        val data = runCatching {
+            AniListClient.query(ANILIST_DISCOVER_FILTERS_QUERY)
+        }.onFailure { error ->
+            log.w(error) { "AniList genre and tag list lookup failed" }
+        }.getOrNull() ?: return emptyList<String>() to emptyList<String>()
 
-    private suspend fun fetchTags(): List<String> = runCatching {
-        val collection = AniListClient
-            .query("query { MediaTagCollection { name isAdult isGeneralSpoiler } }")["MediaTagCollection"]
-            ?.jsonArray
-            .orEmpty()
-            .mapNotNull { element ->
-                val tag = element as? JsonObject ?: return@mapNotNull null
-                val name = tag["name"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
-                    ?: return@mapNotNull null
-                val isAdult = tag["isAdult"]?.jsonPrimitive?.content == "true"
-                val isSpoiler = tag["isGeneralSpoiler"]?.jsonPrimitive?.content == "true"
-                name.takeIf { !isAdult && !isSpoiler }
-            }
-            .toSet()
-        // Order follows CURATED_TAGS so the chip row reads deliberately rather than alphabetically.
-        CURATED_TAGS.filter { it in collection }
-    }.onFailure { error ->
-        log.w(error) { "AniList tag list lookup failed" }
-    }.getOrDefault(emptyList())
+        val genres = runCatching { parseAniListGenreCollection(data) }
+            .onFailure { error -> log.w(error) { "AniList genre list lookup failed" } }
+            .getOrDefault(emptyList())
+        val tags = runCatching { parseAniListCuratedTags(data) }
+            .onFailure { error -> log.w(error) { "AniList tag list lookup failed" } }
+            .getOrDefault(emptyList())
+        return genres to tags
+    }
+}
+
+/**
+ * Both filter vocabularies in one request, read by [parseAniListGenreCollection] and
+ * [parseAniListCuratedTags].
+ */
+private const val ANILIST_DISCOVER_FILTERS_QUERY =
+    "query { GenreCollection MediaTagCollection { name isAdult isGeneralSpoiler } }"
+
+/** AniList's genre names, blanks dropped. Throws when the collection is `null`. */
+internal fun parseAniListGenreCollection(data: JsonObject): List<String> =
+    data["GenreCollection"]
+        ?.jsonArray
+        ?.mapNotNull { it.jsonPrimitive.content.takeIf { name -> name.isNotBlank() } }
+        .orEmpty()
+
+/**
+ * The [CURATED_TAGS] AniList actually offers, minus adult and spoiler tags. Throws when the
+ * collection is `null`.
+ */
+internal fun parseAniListCuratedTags(data: JsonObject): List<String> {
+    val collection = data["MediaTagCollection"]
+        ?.jsonArray
+        .orEmpty()
+        .mapNotNull { element ->
+            val tag = element as? JsonObject ?: return@mapNotNull null
+            val name = tag["name"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            val isAdult = tag["isAdult"]?.jsonPrimitive?.content == "true"
+            val isSpoiler = tag["isGeneralSpoiler"]?.jsonPrimitive?.content == "true"
+            name.takeIf { !isAdult && !isSpoiler }
+        }
+        .toSet()
+    // Order follows CURATED_TAGS so the chip row reads deliberately rather than alphabetically.
+    return CURATED_TAGS.filter { it in collection }
 }
 
 private fun catalogOptions(type: String, genres: List<String>): List<DiscoverCatalogOption> =

@@ -147,7 +147,8 @@ internal data class CachedMediaDetail(
 internal object AniListMediaDetailDiskCache {
     // Bumped whenever the query's selection set grows: older entries decode fine but silently lack
     // the new field, so they must be discarded rather than served for another month.
-    // 2: `recommendations`. 3: `airingSchedule`.
+    // 2: `recommendations`. 3: `airingSchedule`. `tags` needed no bump: it is nullable, and an old
+    // entry's missing value reads as "not fetched", which its one reader handles.
     private const val VERSION = 3
     private const val FINISHED_MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
     private const val AIRING_MAX_AGE_MS = 24L * 60 * 60 * 1000
