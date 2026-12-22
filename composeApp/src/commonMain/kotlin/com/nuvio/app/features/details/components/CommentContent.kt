@@ -5,10 +5,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
@@ -121,19 +122,22 @@ private fun CommentPicture(media: CommentMedia, waitForTap: Boolean) {
         return
     }
 
-    var isLoading by remember(url) { mutableStateOf(true) }
+    // Unknown until the picture has loaded.
+    var aspectRatio by remember(url) { mutableStateOf<Float?>(null) }
     Box(contentAlignment = Alignment.CenterStart) {
-        if (isLoading) PicturePlaceholder()
+        if (aspectRatio == null) PicturePlaceholder()
         AsyncImage(
             model = url,
             contentDescription = "Picture in comment",
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 260.dp)
+                .sizeIn(maxWidth = 260.dp, maxHeight = 240.dp)
+                .then(aspectRatio?.let { Modifier.aspectRatio(it) } ?: Modifier.size(width = 200.dp, height = 120.dp))
                 .clip(RoundedCornerShape(12.dp)),
-            alignment = Alignment.CenterStart,
             contentScale = ContentScale.Fit,
-            onSuccess = { isLoading = false },
+            onSuccess = { loaded ->
+                val size = loaded.painter.intrinsicSize
+                aspectRatio = if (size.isSpecified && size.height > 0f && size.width > 0f) size.width / size.height else 5f / 3f
+            },
             onError = { failed = true },
         )
     }
@@ -145,7 +149,7 @@ private fun PicturePlaceholder() {
         modifier = Modifier
             .size(width = 200.dp, height = 120.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+            .background(CommentColors.fill),
         contentAlignment = Alignment.Center,
     ) {
         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -158,7 +162,7 @@ private fun PictureChip(label: String, onClick: () -> Unit) {
         text = label,
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(CommentColors.fill)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
         color = MaterialTheme.colorScheme.primary,

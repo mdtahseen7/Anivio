@@ -242,6 +242,11 @@ private fun DetailFloatingHeaderAction(
 }
 
 @Composable
-internal fun CinematicHeaderBackdrop(image: ImageBitmap?, screenHeight: Dp, alignment: Alignment = Alignment.Center) {
-    ArtworkBackdrop(image, alignment = alignment, modifier = Modifier.wrapContentHeight(align = Alignment.Top, unbounded = true).height(screenHeight))
+internal fun CinematicHeaderBackdrop(
+    image: ImageBitmap?,
+    screenHeight: Dp,
+    alignment: Alignment = Alignment.Center,
+    veil: () -> Float = { 0f },
+) {
+    ArtworkBackdrop(image, alignment = alignment, veil = veil, modifier = Modifier.wrapContentHeight(align = Alignment.Top, unbounded = true).height(screenHeight))
 }
