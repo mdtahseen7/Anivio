@@ -15,11 +15,12 @@ internal expect object DownloadsPlatformDownloader {
         request: DownloadPlatformRequest,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
         onSuccess: (localFileUri: String, totalBytes: Long?) -> Unit,
-        onFailure: (message: String) -> Unit,
+        onFailure: (message: String, canRetryAutomatically: Boolean) -> Unit,
     ): DownloadsTaskHandle
 
     fun removeFile(localFileUri: String?): Boolean
 
+    /** Deletes everything an unfinished download left behind, also when its last run is still ending. */
     fun removePartialFile(destinationFileName: String): Boolean
 
     /** Write raw bytes (e.g. a downloaded subtitle) into the downloads directory; returns its file URI. */

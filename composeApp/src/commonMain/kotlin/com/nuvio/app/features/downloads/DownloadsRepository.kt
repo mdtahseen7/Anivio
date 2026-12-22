@@ -31,6 +31,9 @@ object DownloadsRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val activeHandles = mutableMapOf<String, DownloadsTaskHandle>()
+
+    // Failed downloads that need the user first, such as a new link or free storage.
+    private val waitingForUser = MutableStateFlow<Set<String>>(emptySet())
     private var loadedProfileId: Int? = null
     private var nextDownloadOrdinal = 0L
 
@@ -204,18 +207,24 @@ object DownloadsRepository {
         )
 
         var replacedExisting = false
+        var continuedFileName: String? = null
         val currentItems = _uiState.value.items.toMutableList()
         val existing = currentItems.firstOrNull { it.logicalContentKey == logicalKey }
         if (existing != null) {
             replacedExisting = true
             activeHandles.remove(existing.id)?.cancel()
-            DownloadsPlatformDownloader.removeFile(playableLocalFileUri(existing) ?: existing.localFileUri)
-            DownloadsPlatformDownloader.removePartialFile(existing.fileName)
+            DownloadBackgroundExecution.cancel(ProfileRepository.activeProfileId, existing.id, DownloadWorkKind.ANIME)
+            if (existing.canContinueFrom(sourceUrl)) {
+                continuedFileName = existing.fileName
+            } else {
+                DownloadsPlatformDownloader.removeFile(playableLocalFileUri(existing) ?: existing.localFileUri)
+                DownloadsPlatformDownloader.removePartialFile(existing.fileName)
+            }
             currentItems.removeAll { it.id == existing.id }
         }
 
         val downloadId = nextDownloadId(now)
-        val fileName = buildFileName(
+        val fileName = continuedFileName ?: buildFileName(
             title = title,
             seasonNumber = seasonNumber,
             episodeNumber = episodeNumber,
@@ -315,6 +324,11 @@ object DownloadsRepository {
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
         if (item.status != DownloadStatus.Paused && item.status != DownloadStatus.Failed) return
 
+        waitingForUser.update { it - downloadId }
+        // A failed download can still have a scheduled retry that is waiting for its next turn, and
+        // scheduling again would keep that one. Drop it, so this retry starts right away.
+        DownloadBackgroundExecution.cancel(ProfileRepository.activeProfileId, downloadId, DownloadWorkKind.ANIME)
+
         val reset = item.copy(
             status = DownloadStatus.Queued,
             errorMessage = null,
@@ -349,6 +363,9 @@ object DownloadsRepository {
         return _uiState.value.items.firstOrNull { it.id == downloadId }?.status
     }
 
+    /** False when a failed download can't succeed until the user does something about it. */
+    internal fun canRetryAutomatically(downloadId: String): Boolean = downloadId !in waitingForUser.value
+
     fun cancelDownload(downloadId: String) {
         ensureLoaded()
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
@@ -381,6 +398,7 @@ object DownloadsRepository {
                     .flatMap { DownloadsCodec.decodeItems(DownloadsStorage.loadPayload(it.profileIndex).orEmpty()) }
             val sharedVideo = otherItems.any { it.fileName == episode.fileName || it.localFileUri == videoUri }
             if (!sharedVideo && !DownloadsPlatformDownloader.removeFile(videoUri)) return@launch
+            if (!sharedVideo) DownloadsPlatformDownloader.removePartialFile(episode.fileName)
 
             val sharedSubtitleNames = otherItems.flatMap(DownloadItem::subtitles)
                 .mapTo(hashSetOf()) { it.localFileUri.substringAfterLast('/') }
@@ -519,8 +537,9 @@ object DownloadsRepository {
                 }
                 pumpQueue()
             },
-            onFailure = { message ->
+            onFailure = { message, canRetryAutomatically ->
                 activeHandles.remove(item.id)
+                waitingForUser.update { if (canRetryAutomatically) it - item.id else it + item.id }
                 mutateItem(item.id) { current ->
                     if (current.status != DownloadStatus.Downloading) {
                         current
@@ -603,6 +622,15 @@ object DownloadsRepository {
             item
         }
     }
+
+    /**
+     * An unfinished HLS download of the same video keeps its file when it is added again from another
+     * link. The downloader checks whether the new link gives the same video, and starts over if not.
+     */
+    private fun DownloadItem.canContinueFrom(newSourceUrl: String): Boolean =
+        status != DownloadStatus.Completed &&
+            sourceUrl.isHlsPlaylistUrl() &&
+            newSourceUrl.isHlsPlaylistUrl()
 
     private fun DownloadItem.hasPlayableLocalFile(): Boolean =
         status == DownloadStatus.Completed &&

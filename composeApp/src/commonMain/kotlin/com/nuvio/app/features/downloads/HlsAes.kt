@@ -6,3 +6,5 @@ package com.nuvio.app.features.downloads
  * no-padding when padding validation fails. [key] and [iv] are each 16 bytes.
  */
 internal expect fun hlsAes128CbcDecrypt(data: ByteArray, key: ByteArray, iv: ByteArray): ByteArray
+
+internal expect fun sha256Hex(data: ByteArray): String

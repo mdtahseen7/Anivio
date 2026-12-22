@@ -1,5 +1,6 @@
 package com.nuvio.app.features.downloads
 
+import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -21,3 +22,6 @@ internal actual fun hlsAes128CbcDecrypt(data: ByteArray, key: ByteArray, iv: Byt
         }
     }
 }
+
+internal actual fun sha256Hex(data: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }

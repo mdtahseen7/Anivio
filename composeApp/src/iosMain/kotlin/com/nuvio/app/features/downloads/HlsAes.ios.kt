@@ -5,12 +5,15 @@ import com.nuvio.app.features.plugins.cryptointerop.kCCAlgorithmAES
 import com.nuvio.app.features.plugins.cryptointerop.kCCDecrypt
 import com.nuvio.app.features.plugins.cryptointerop.kCCOptionPKCS7Padding
 import com.nuvio.app.features.plugins.cryptointerop.kCCSuccess
+import com.nuvio.app.features.plugins.cryptointerop.CC_SHA256
+import com.nuvio.app.features.plugins.cryptointerop.CC_SHA256_DIGEST_LENGTH
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.convert
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
+import kotlinx.cinterop.refTo
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
 import platform.posix.size_tVar
@@ -51,4 +54,12 @@ internal actual fun hlsAes128CbcDecrypt(data: ByteArray, key: ByteArray, iv: Byt
     // PKCS7 first (RFC 8216); fall back to no-padding for block-aligned, unpadded providers.
     return run(usePadding = true) ?: run(usePadding = false)
     ?: error("AES-128 segment decryption failed")
+}
+
+@OptIn(ExperimentalForeignApi::class)
+internal actual fun sha256Hex(data: ByteArray): String {
+    val output = UByteArray(CC_SHA256_DIGEST_LENGTH.toInt())
+    // A pointer into an empty array is not allowed, so hash zero bytes of a one-byte array instead.
+    CC_SHA256((if (data.isEmpty()) ByteArray(1) else data).refTo(0), data.size.toUInt(), output.refTo(0))
+    return output.joinToString("") { it.toString(16).padStart(2, '0') }
 }

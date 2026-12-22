@@ -1,9 +1,12 @@
 package com.nuvio.app.features.downloads
 
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -40,12 +43,30 @@ internal fun mergeDownloadHeaders(vararg layers: Map<String, String>?): Map<Stri
         }
         .withDefaultDownloadHeaders()
 
+/** How long a download waits for a dropped connection, and how often it asks again about a refused link. */
+internal class HlsRetryPolicy(
+    /** Waits between attempts while the connection is down or the server is overloaded. */
+    val connectionDelaysMs: List<Long> = listOf(500, 1_000, 2_000, 4_000, 8_000, 15_000, 15_000, 15_000, 15_000, 15_000),
+    /** Waits between attempts when the server answers, but refuses or sends something unusable. */
+    val refusedDelaysMs: List<Long> = listOf(300, 600),
+)
+
+/** A part of a file, from `#EXT-X-BYTERANGE`. */
+internal data class HlsByteRange(val offset: Long, val length: Long)
+
+/** The server answered, but not with a usable piece of the video. */
+private class UnusableResponseException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
 /**
- * Downloads an HLS playlist (and all of its segments) to a caller-provided sink.
+ * Downloads an HLS playlist (and all of its segments) into one file.
  * Supports master playlists (picks the highest-bandwidth variant), media initialization
  * segments ([EXT-X-MAP]) and relative/absolute segment URIs. AES-128 encrypted playlists are
  * decrypted on the fly (key fetched from the EXT-X-KEY URI, IV explicit or derived from the
  * media sequence); SAMPLE-AES is rejected since it can only be undone inside the codec pipeline.
+ *
+ * Every finished segment is recorded, so a later run carries on after the last one. It only does so
+ * when the playlist still describes the same video and the server still sends the same bytes for what
+ * was saved. Otherwise it starts over, because joining two different versions gives a broken file.
  */
 internal object DownloadsHlsPipeline {
 
@@ -55,132 +76,252 @@ internal object DownloadsHlsPipeline {
     /** How many segments to fetch concurrently. Bounded so memory stays modest while hiding latency. */
     private const val SEGMENT_CONCURRENCY = 6
 
-    /** Per-segment fetch attempts before giving up, so a single dropped connection doesn't fail the job. */
-    private const val SEGMENT_RETRY_ATTEMPTS = 3
-
+    /**
+     * Returns once [files] holds the finished video. Throws a [DownloadFailure] when it can't get
+     * there; what was saved so far stays, and the next run continues from it.
+     */
     suspend fun run(
         playlistUrl: String,
         headers: Map<String, String>,
+        files: HlsDownloadFiles,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
-        appendChunk: (ByteArray) -> Unit,
-        isCancelled: () -> Boolean,
+        retry: HlsRetryPolicy = HlsRetryPolicy(),
     ) {
-        val mediaPlaylistUrl = resolveToMediaPlaylist(
-            playlistUrl = playlistUrl,
-            headers = headers,
-        )
-        val playlistBody = httpDownloadText(
-            url = mediaPlaylistUrl,
-            headers = headers,
-            maxBytes = MAX_PLAYLIST_BYTES,
-        )
-        val playlist = parseMediaPlaylist(playlistBody)
-            ?: error("Unsupported HLS playlist format")
+        if (files.wasFinished()) return
 
-        if (playlist.sampleAesEncrypted) {
-            error("Sample-AES encrypted HLS streams cannot be downloaded")
-        }
-
-        // Cache fetched AES-128 keys by their URI so a playlist that reuses one key fetches it once.
-        val keyCache = mutableMapOf<String, ByteArray>()
-        suspend fun keyBytesFor(keyUri: String): ByteArray =
-            keyCache.getOrPut(keyUri) {
-                val resolved = resolveSegmentUri(mediaPlaylistUrl, keyUri)
-                httpDownloadBytes(url = resolved, headers = headers).also {
-                    if (it.size != 16) error("Unexpected AES-128 key length ${it.size}")
-                }
+        var record = files.loadRecord()
+        if (record?.complete != true) {
+            val source = openSource(playlistUrl, headers, record?.variantBandwidth, retry)
+            if (record != null && !source.stillMatches(record)) {
+                files.discard()
+                record = null
+                onProgress(0L, null)
             }
-
-        var downloadedBytes = 0L
-
-        playlist.initializationUri?.let { initUri ->
-            if (isCancelled()) return
-            val uri = resolveSegmentUri(mediaPlaylistUrl, initUri)
-            // The init segment is not encrypted even in an AES-128 playlist, so it is appended as-is.
-            val chunk = downloadSegmentWithRetry(uri, headers)
-            appendChunk(chunk)
-            downloadedBytes += chunk.size
-            onProgress(downloadedBytes, null)
+            record = source.downloadRemaining(record, files, onProgress)
         }
 
-        val segments = playlist.segments
-        if (segments.isEmpty()) {
-            error("HLS playlist contains no segments")
-        }
-        if (segments.size > MAX_SEGMENTS) {
-            error("HLS playlist has too many segments to download")
-        }
-
-        // Estimate the total size once the first segment reveals the average segment size.
-        var estimatedTotalBytes: Long? = null
-
-        // Fetch segments in bounded-concurrency windows, then append them strictly in playlist order.
-        segments.chunked(SEGMENT_CONCURRENCY).forEach { window ->
-            if (isCancelled()) return
-            val chunks = coroutineScope {
-                window.map { segment ->
-                    async {
-                        val uri = resolveSegmentUri(mediaPlaylistUrl, segment.uri)
-                        val raw = downloadSegmentWithRetry(uri, headers)
-                        val encryption = segment.encryption
-                        if (encryption == null) {
-                            raw
-                        } else {
-                            val key = keyBytesFor(encryption.keyUri)
-                            hlsAes128CbcDecrypt(raw, key, encryption.iv)
-                        }
-                    }
-                }.awaitAll()
-            }
-            if (isCancelled()) return
-            chunks.forEach { chunk ->
-                appendChunk(chunk)
-                downloadedBytes += chunk.size
-                if (estimatedTotalBytes == null && segments.size > 1) {
-                    estimatedTotalBytes = chunk.size.toLong() * segments.size
-                }
-                onProgress(downloadedBytes, estimatedTotalBytes)
-            }
-        }
+        currentCoroutineContext().ensureActive()
+        check(record.savedBytes > 0L) { "Empty response body" }
+        files.finish()
     }
 
-    private suspend fun downloadSegmentWithRetry(
-        url: String,
-        headers: Map<String, String>,
-    ): ByteArray {
-        var lastError: Throwable? = null
-        repeat(SEGMENT_RETRY_ATTEMPTS) { attempt ->
-            try {
-                return httpDownloadBytes(url = url, headers = headers)
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (error: Throwable) {
-                lastError = error
-                delay(300L * (attempt + 1))
-            }
-        }
-        throw lastError ?: IllegalStateException("Segment download failed: $url")
+    /** True when the app was closed right after the video was finished, before that was noted. */
+    private fun HlsDownloadFiles.wasFinished(): Boolean {
+        val record = readRecord()?.let(HlsDownloadRecord::decode) ?: return false
+        return record.complete && partialLength() == 0L && finishedLength() == record.savedBytes
     }
 
-    private suspend fun resolveToMediaPlaylist(
+    private suspend fun openSource(
         playlistUrl: String,
         headers: Map<String, String>,
-    ): String {
-        val body = httpDownloadText(
-            url = playlistUrl,
-            headers = headers,
-            maxBytes = MAX_PLAYLIST_BYTES,
+        savedVariantBandwidth: Long?,
+        retry: HlsRetryPolicy,
+    ): HlsSource {
+        val body = fetchPlaylist(playlistUrl, headers, retry)
+        val variant = if (body.contains("#EXT-X-STREAM-INF")) {
+            val variants = parseMasterPlaylist(body)
+            variants.firstOrNull { it.bandwidth == savedVariantBandwidth }
+                ?: variants.maxByOrNull { it.bandwidth }
+                ?: throw DownloadFailure.Unsupported("Master playlist contains no variants")
+        } else {
+            null
+        }
+        val mediaPlaylistUrl = variant?.let { resolveSegmentUri(playlistUrl, it.uri) } ?: playlistUrl
+        val mediaBody = if (variant == null) body else fetchPlaylist(mediaPlaylistUrl, headers, retry)
+        val playlist = parseMediaPlaylist(mediaBody)
+            ?: throw DownloadFailure.Unsupported("Unsupported HLS playlist format")
+
+        if (playlist.sampleAesEncrypted) {
+            throw DownloadFailure.Unsupported("Sample-AES encrypted HLS streams cannot be downloaded")
+        }
+        if (playlist.segments.isEmpty()) {
+            throw DownloadFailure.Unsupported("HLS playlist contains no segments")
+        }
+        if (playlist.segments.size > MAX_SEGMENTS) {
+            throw DownloadFailure.Unsupported("HLS playlist has too many segments to download")
+        }
+        return HlsSource(mediaPlaylistUrl, playlist, variant?.bandwidth, headers, retry)
+    }
+
+    private suspend fun fetchPlaylist(
+        url: String,
+        headers: Map<String, String>,
+        retry: HlsRetryPolicy,
+    ): String = withRetry(retry) {
+        httpDownloadText(url = url, headers = headers, maxBytes = MAX_PLAYLIST_BYTES).also { body ->
+            if (!body.contains("#EXTM3U")) {
+                throw UnusableResponseException("Downloaded playlist is not a valid M3U8 document")
+            }
+        }
+    }
+
+    /** One opened media playlist, and how to get its pieces. */
+    private class HlsSource(
+        private val mediaPlaylistUrl: String,
+        private val playlist: MediaPlaylist,
+        private val variantBandwidth: Long?,
+        private val headers: Map<String, String>,
+        private val retry: HlsRetryPolicy,
+    ) {
+        private val segments = playlist.segments
+        private val structureHash = sha256Hex(playlist.structure().encodeToByteArray())
+        private val linksHash = sha256Hex(
+            (listOfNotNull(playlist.initializationUri) + segments.map { it.uri })
+                .joinToString("\n") { resolveSegmentUri(mediaPlaylistUrl, it) }
+                .encodeToByteArray(),
         )
-        if (!body.contains("#EXTM3U")) {
-            error("Downloaded playlist is not a valid M3U8 document")
+
+        // Fetched AES-128 keys by their URI, so a playlist that reuses one key fetches it once.
+        private val keys = mutableMapOf<String, ByteArray>()
+        private val keysLock = Mutex()
+
+        /**
+         * Whether [record] was saved from this same video. The playlist has to look the same, and the
+         * last saved segment has to come back identical. With new links, the first one has to as well.
+         * The hashes are of the decrypted bytes, so this also shows that the key still works.
+         */
+        suspend fun stillMatches(record: HlsDownloadRecord): Boolean {
+            if (record.structureHash != structureHash) return false
+            if (record.initialization != null && record.initialization.sha256 != sha256Hex(fetchInitialization())) {
+                return false
+            }
+            val last = record.lastSegment ?: return true
+            if (sha256Hex(fetchSegment(segments[record.savedSegments - 1])) != last.sha256) return false
+            return record.linksHash == linksHash ||
+                record.savedSegments == 1 ||
+                sha256Hex(fetchSegment(segments.first())) == record.firstSegment?.sha256
         }
-        if (body.contains("#EXT-X-STREAM-INF")) {
-            val bestVariant = parseMasterPlaylist(body)
-                .maxByOrNull { it.bandwidth }
-                ?: error("Master playlist contains no variants")
-            return resolveSegmentUri(playlistUrl, bestVariant.uri)
+
+        suspend fun downloadRemaining(
+            saved: HlsDownloadRecord?,
+            files: HlsDownloadFiles,
+            onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
+        ): HlsDownloadRecord {
+            var record = saved?.copy(linksHash = linksHash, variantBandwidth = variantBandwidth)
+                ?: HlsDownloadRecord(
+                    structureHash = structureHash,
+                    linksHash = linksHash,
+                    variantBandwidth = variantBandwidth,
+                )
+            if (saved != null) onProgress(record.savedBytes, record.estimatedTotalBytes)
+
+            fun save(bytes: ByteArray, next: HlsDownloadRecord) {
+                try {
+                    files.writePartial(record.savedBytes, bytes)
+                    files.writeRecord(next.encode())
+                } catch (error: DownloadStorageFullException) {
+                    throw DownloadFailure.StorageFull(error)
+                }
+                record = next
+                onProgress(record.savedBytes, record.estimatedTotalBytes)
+            }
+
+            if (playlist.initializationUri != null && record.initialization == null) {
+                val bytes = fetchInitialization()
+                currentCoroutineContext().ensureActive()
+                save(bytes, record.plusInitialization(bytes))
+            }
+
+            // Fetch in bounded-concurrency windows, but save strictly in playlist order. A window that
+            // fails halfway keeps the segments before the failed one.
+            segments.drop(record.savedSegments).chunked(SEGMENT_CONCURRENCY).forEach { window ->
+                supervisorScope {
+                    val pending = window.map { segment -> async { fetchSegment(segment) } }
+                    try {
+                        pending.forEach { segment ->
+                            val bytes = segment.await()
+                            ensureActive()
+                            save(bytes, record.plusSegment(bytes, segments.size))
+                        }
+                    } finally {
+                        pending.forEach { it.cancel() }
+                    }
+                }
+            }
+            return record
         }
-        return playlistUrl
+
+        // The init segment is not encrypted even in an AES-128 playlist, so it is used as-is.
+        private suspend fun fetchInitialization(): ByteArray =
+            fetchVideoBytes(checkNotNull(playlist.initializationUri), playlist.initializationRange)
+
+        private suspend fun fetchSegment(segment: MediaSegment): ByteArray {
+            val encryption = segment.encryption ?: return fetchVideoBytes(segment.uri, segment.range)
+            val key = keyFor(encryption.keyUri)
+            return fetchVideoBytes(segment.uri, segment.range) { raw ->
+                hlsAes128CbcDecrypt(raw, key, encryption.iv)
+            }
+        }
+
+        private suspend fun fetchVideoBytes(
+            uri: String,
+            range: HlsByteRange?,
+            decrypt: (ByteArray) -> ByteArray = { it },
+        ): ByteArray = withRetry(retry) {
+            val url = resolveSegmentUri(mediaPlaylistUrl, uri)
+            val raw = if (range == null) {
+                httpDownloadBytes(url = url, headers = headers)
+            } else {
+                httpDownloadRange(url = url, headers = headers, range = range).also {
+                    if (it.size.toLong() != range.length) {
+                        throw UnusableResponseException("The server ignored the byte range of a segment")
+                    }
+                }
+            }
+            if (raw.isEmpty()) throw UnusableResponseException("The server sent an empty segment")
+            if (raw.looksLikeWebPage()) throw UnusableResponseException("The server sent a web page instead of a segment")
+            try {
+                decrypt(raw)
+            } catch (error: Exception) {
+                throw UnusableResponseException("A segment could not be decrypted", error)
+            }
+        }
+
+        private suspend fun keyFor(keyUri: String): ByteArray = keysLock.withLock {
+            keys.getOrPut(keyUri) {
+                withRetry(retry) {
+                    httpDownloadBytes(url = resolveSegmentUri(mediaPlaylistUrl, keyUri), headers = headers).also {
+                        if (it.size != 16) throw UnusableResponseException("Unexpected AES-128 key length ${it.size}")
+                    }
+                }
+            }
+        }
+    }
+
+    /** Runs [request] until it works, waiting as [policy] says, and turns the last error into a [DownloadFailure]. */
+    private suspend fun <T> withRetry(policy: HlsRetryPolicy, request: suspend () -> T): T {
+        var connectionErrors = 0
+        var refusals = 0
+        while (true) {
+            val wait = try {
+                return request()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                // A cancelled request can surface as an ordinary network error.
+                currentCoroutineContext().ensureActive()
+                if (error.isRefusal()) {
+                    policy.refusedDelaysMs.getOrNull(refusals++) ?: throw DownloadFailure.LinkExpired(error)
+                } else {
+                    policy.connectionDelaysMs.getOrNull(connectionErrors++) ?: throw DownloadFailure.ConnectionLost(error)
+                }
+            }
+            delay(wait)
+        }
+    }
+
+    /** True when the server answered and asking for longer won't help. Timeouts and overload are not refusals. */
+    private fun Exception.isRefusal(): Boolean = when (this) {
+        is DownloadHttpException -> statusCode in 400..499 && statusCode !in setOf(408, 425, 429)
+        is UnusableResponseException -> true
+        // A malformed link or an oversized playlist.
+        is IllegalArgumentException, is IllegalStateException -> true
+        else -> false
+    }
+
+    private fun ByteArray.looksLikeWebPage(): Boolean {
+        val start = copyOf(minOf(size, 64)).decodeToString().trimStart().lowercase()
+        return start.startsWith("<!doctype html") || start.startsWith("<html")
     }
 
     private fun parseMasterPlaylist(body: String): List<MasterPlaylistVariant> {
@@ -300,6 +441,11 @@ internal object DownloadsHlsPipeline {
         if (!body.contains("#EXTM3U")) return null
 
         var initializationUri: String? = null
+        var initializationRange: HlsByteRange? = null
+        var duration = ""
+        var pendingRange: String? = null
+        var discontinuity = false
+        val rangeEnds = mutableMapOf<String, Long>()
         val segments = mutableListOf<MediaSegment>()
         var sampleAesEncrypted = false
 
@@ -316,6 +462,10 @@ internal object DownloadsHlsPipeline {
                     initializationUri = Regex("URI=\"([^\"]+)\"").find(line)
                         ?.groupValues
                         ?.get(1)
+                    initializationRange = Regex("BYTERANGE=\"([^\"]+)\"").find(line)
+                        ?.groupValues
+                        ?.get(1)
+                        ?.let { parseByteRange(it, defaultOffset = 0L) }
                 }
                 line.startsWith("#EXT-X-KEY:") -> {
                     val method = Regex("METHOD=([A-Za-z0-9-]+)").find(line)
@@ -340,7 +490,9 @@ internal object DownloadsHlsPipeline {
                         }
                     }
                 }
-                line.startsWith("#EXT-X-BYTERANGE") -> Unit
+                line.startsWith("#EXTINF:") -> duration = line.substringAfter(':').substringBefore(',').trim()
+                line.startsWith("#EXT-X-BYTERANGE:") -> pendingRange = line.substringAfter(':')
+                line == "#EXT-X-DISCONTINUITY" -> discontinuity = true
                 line.isNotEmpty() && !line.startsWith("#") -> {
                     val keyUri = currentKeyUri
                     val encryption = if (keyUri != null) {
@@ -351,17 +503,38 @@ internal object DownloadsHlsPipeline {
                     } else {
                         null
                     }
-                    segments += MediaSegment(uri = line, encryption = encryption)
+                    // A range without an offset starts where the previous range of the same file ended.
+                    val range = pendingRange?.let { parseByteRange(it, defaultOffset = rangeEnds[line] ?: 0L) }
+                    if (range != null) rangeEnds[line] = range.offset + range.length
+                    segments += MediaSegment(
+                        uri = line,
+                        encryption = encryption,
+                        range = range,
+                        duration = duration,
+                        discontinuity = discontinuity,
+                    )
                     mediaSequence++
+                    pendingRange = null
+                    duration = ""
+                    discontinuity = false
                 }
             }
         }
 
         return MediaPlaylist(
             initializationUri = initializationUri,
+            initializationRange = initializationRange,
+            mediaSequence = parseStartMediaSequence(body),
             segments = segments,
             sampleAesEncrypted = sampleAesEncrypted,
         )
+    }
+
+    /** Parses `length[@offset]`. */
+    private fun parseByteRange(value: String, defaultOffset: Long): HlsByteRange? {
+        val length = value.substringBefore('@').trim().toLongOrNull() ?: return null
+        val offset = value.substringAfter('@', "").trim().toLongOrNull() ?: defaultOffset
+        return HlsByteRange(offset, length)
     }
 
     private fun parseStartMediaSequence(body: String): Long =
@@ -426,14 +599,30 @@ internal object DownloadsHlsPipeline {
     )
 
     private data class MediaPlaylist(
-        val initializationUri: String? = null,
-        val segments: List<MediaSegment> = emptyList(),
-        val sampleAesEncrypted: Boolean = false,
-    )
+        val initializationUri: String?,
+        val initializationRange: HlsByteRange?,
+        val mediaSequence: Long,
+        val segments: List<MediaSegment>,
+        val sampleAesEncrypted: Boolean,
+    ) {
+        /** Everything about the playlist that stays the same when only its links are refreshed. */
+        fun structure(): String = buildString {
+            append(mediaSequence).append('|').append(initializationUri != null).append('|').append(initializationRange)
+            segments.forEach { segment ->
+                append('\n').append(segment.duration)
+                append('|').append(segment.range)
+                append('|').append(segment.encryption != null)
+                append('|').append(segment.discontinuity)
+            }
+        }
+    }
 
     private data class MediaSegment(
         val uri: String,
-        val encryption: SegmentEncryption? = null,
+        val encryption: SegmentEncryption?,
+        val range: HlsByteRange?,
+        val duration: String,
+        val discontinuity: Boolean,
     )
 
     private class SegmentEncryption(
@@ -464,4 +653,11 @@ expect suspend fun httpDownloadText(
 expect suspend fun httpDownloadBytes(
     url: String,
     headers: Map<String, String>,
+): ByteArray
+
+/** Downloads one part of a file. Returns fewer bytes when the server can't provide the whole part. */
+internal expect suspend fun httpDownloadRange(
+    url: String,
+    headers: Map<String, String>,
+    range: HlsByteRange,
 ): ByteArray
