@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
@@ -36,6 +38,7 @@ object AuthRepository {
     private var initialized = false
     private var sessionStatusJob: Job? = null
     private var validatedRemoteUserId: String? = null
+    private val refreshMutex = Mutex()
 
     fun initialize() {
         if (initialized) return
@@ -72,11 +75,26 @@ object AuthRepository {
                             _state.value = AuthState.Loading
                         }
                     }
-                    is SessionStatus.RefreshFailure -> {
-                        _state.value = AuthState.Unauthenticated
-                    }
+                    is SessionStatus.RefreshFailure -> keepSignedInWhileRefreshFails()
                 }
             }
+        }
+    }
+
+    /**
+     * The session couldn't be refreshed because the server is out of reach, and Supabase keeps retrying.
+     * The account stays signed in meanwhile. After a cold start nothing is signed in yet, so the stored
+     * session says who it is.
+     */
+    private suspend fun keepSignedInWhileRefreshFails() {
+        if (_state.value is AuthState.Authenticated) return
+        val user = runCatching { SupabaseProvider.client.auth.sessionManager.loadSession()?.user }
+            .onFailure { error -> log.w(error) { "Unable to read the stored session" } }
+            .getOrNull()
+        _state.value = if (user == null) {
+            AuthState.Unauthenticated
+        } else {
+            AuthState.Authenticated(userId = user.id, email = user.email, isAnonymous = false)
         }
     }
 
@@ -96,15 +114,14 @@ object AuthRepository {
             // race with the first sync call — the refresh token is still fine. Wiping everything
             // at this point destroyed the user's logins and local data for no reason, so attempt
             // a refresh-and-retry first and only wipe when the refresh token itself is rejected.
-            val refreshed = runCatching { SupabaseProvider.client.auth.refreshCurrentSession() }
-                .onFailure { refreshError ->
-                    log.w(refreshError) { "Session refresh after auth rejection failed" }
+            when (refreshSessionAfterRejection(source = "Session validation")) {
+                SessionRefreshOutcome.Refreshed -> Unit
+                SessionRefreshOutcome.Unavailable -> return true
+                SessionRefreshOutcome.Rejected -> {
+                    log.w(e) { "Stored Supabase session no longer belongs to an active account; clearing local auth" }
+                    clearLocalSessionAfterRemoteInvalidation()
+                    return false
                 }
-                .isSuccess
-            if (!refreshed) {
-                log.w(e) { "Stored Supabase session no longer belongs to an active account; clearing local auth" }
-                clearLocalSessionAfterRemoteInvalidation()
-                return false
             }
             runCatching {
                 SupabaseProvider.client.auth.retrieveUserForCurrentSession(false)
@@ -226,20 +243,40 @@ object AuthRepository {
 
         // Same protection as validateRemoteSession: an expired access token reaching a sync call
         // before the auto-refresher produces a 401 even though the refresh token is still valid.
-        // Try to recover the session first; only wipe when recovery is impossible.
-        val refreshed = runCatching { SupabaseProvider.client.auth.refreshCurrentSession() }
-            .onFailure { refreshError ->
-                log.w(refreshError) { "$source: session refresh after auth rejection failed" }
+        // Try to recover the session first; only wipe when the server refuses the refresh token. A
+        // refresh that fails because the server is out of reach says nothing about the account.
+        when (refreshSessionAfterRejection(source)) {
+            SessionRefreshOutcome.Refreshed -> {
+                log.i { "$source failed with an auth rejection but the session recovered via refresh; keeping local data" }
+                return false
             }
-            .isSuccess
-        if (refreshed) {
-            log.i { "$source failed with an auth rejection but the session recovered via refresh; keeping local data" }
-            return false
+            SessionRefreshOutcome.Unavailable -> return false
+            SessionRefreshOutcome.Rejected -> Unit
         }
 
         log.w(error) { "$source failed because the current Supabase account/session is no longer valid; clearing local auth" }
         clearLocalSessionAfterRemoteInvalidation()
         return true
+    }
+
+    private suspend fun refreshSessionAfterRejection(source: String): SessionRefreshOutcome = refreshMutex.withLock {
+        val auth = SupabaseProvider.client.auth
+        val refreshToken = auth.currentSessionOrNull()?.refreshToken
+        try {
+            auth.refreshCurrentSession()
+            SessionRefreshOutcome.Refreshed
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            log.w(error) { "$source: session refresh after auth rejection failed" }
+            // Supabase's own refresh may have used the same token first; then the session is fine.
+            val currentToken = auth.currentSessionOrNull()?.refreshToken
+            if (currentToken != null && currentToken != refreshToken) {
+                SessionRefreshOutcome.Refreshed
+            } else {
+                error.toFailedRefreshOutcome()
+            }
+        }
     }
 
     private suspend fun clearLocalSessionAfterRemoteInvalidation() {
@@ -301,15 +338,6 @@ object AuthRepository {
             "foreign key" in message &&
                 ("auth.users" in message || "user_id" in message)
             )
-    }
-
-    private inline fun <reified T : Throwable> Throwable.findCause(): T? {
-        var current: Throwable? = this
-        while (current != null) {
-            if (current is T) return current
-            current = current.cause
-        }
-        return null
     }
 
     private fun Throwable.safeAuthErrorDescription(): String? =

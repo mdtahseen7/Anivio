@@ -1,5 +1,6 @@
 package com.nuvio.app.features.anime
 
+import com.nuvio.app.core.network.createPlatformHttpEngine
 import com.nuvio.app.core.network.retryAfterDelayMillis
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.anilist.AniListCacheStorage
@@ -34,7 +35,7 @@ internal object AnimeEpisodeAnnotationsRepository {
 
     private val json = Json { ignoreUnknownKeys = true }
     private val client by lazy {
-        HttpClient {
+        HttpClient(createPlatformHttpEngine()) {
             install(HttpTimeout) {
                 requestTimeoutMillis = REQUEST_TIMEOUT_MS
                 connectTimeoutMillis = REQUEST_TIMEOUT_MS

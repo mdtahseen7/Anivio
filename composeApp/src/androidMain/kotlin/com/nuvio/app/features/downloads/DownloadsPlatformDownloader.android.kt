@@ -3,6 +3,7 @@ package com.nuvio.app.features.downloads
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import com.nuvio.app.core.network.NetworkErrorInterceptor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,7 @@ private val downloadHttpClient = OkHttpClient.Builder()
     .retryOnConnectionFailure(true)
     .followRedirects(true)
     .followSslRedirects(true)
+    .addInterceptor(NetworkErrorInterceptor())
     .build()
 
 internal actual object DownloadsPlatformDownloader {
