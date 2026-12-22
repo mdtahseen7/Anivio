@@ -10,13 +10,16 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.features.anime.AnimeEpisodeAnnotationsRepository
 import com.nuvio.app.features.anime.fillerPageForEpisode
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.expectedRelease
 import com.nuvio.app.features.details.isReleasedBy
 import com.nuvio.app.features.discord.DiscordAuth
 import com.nuvio.app.features.discord.DiscordWatchingActivity
+import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamRequest
 import com.nuvio.app.features.p2p.P2pStreamingEngine
@@ -60,7 +63,9 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     }
     LaunchedEffect(nextEpisodeInfo?.videoId, playerSettingsUiState.preloadNextEpisode, playerSettingsUiState.dataSaverEnabled) {
         val next = nextEpisodeInfo
-        if (playerSettingsUiState.preloadNextEpisode && !playerSettingsUiState.dataSaverEnabled && next?.hasAired == true) {
+        if (playerSettingsUiState.preloadNextEpisode && !playerSettingsUiState.dataSaverEnabled && next?.hasAired == true &&
+            playerMetaVideos.none { it.id == next.videoId && !it.isReleasedBy(CurrentDateProvider.todayIsoDate()) }
+        ) {
             PlayerStreamsRepository.loadEpisodeStreams(
                 type = contentType ?: parentMetaType, videoId = next.videoId,
                 season = next.season, episode = next.episode,
@@ -651,6 +656,14 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 metaId = parentMetaId,
                 episode = nextVideo,
             )
+            val released = nextVideo.isReleasedBy(CurrentDateProvider.todayIsoDate())
+            // A downloaded episode can be played whatever its release date says.
+            val canPlay = released || DownloadsRepository.findPlayableDownload(
+                parentMetaId = parentMetaId,
+                seasonNumber = nextSeason,
+                episodeNumber = nextEpisode,
+                videoId = nextVideo.id,
+            ) != null
             NextEpisodeInfo(
                 videoId = nextVideo.id,
                 season = nextSeason,
@@ -659,10 +672,10 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 thumbnail = nextVideo.thumbnail,
                 overview = nextVideo.overview,
                 released = nextVideo.released,
-                hasAired = PlayerNextEpisodeRules.hasEpisodeAired(nextVideo.released),
+                hasAired = canPlay,
                 isWatched = isWatched,
-                unairedMessage = if (!PlayerNextEpisodeRules.hasEpisodeAired(nextVideo.released)) {
-                    "$airsPrefix ${nextVideo.released ?: tbaLabel}"
+                unairedMessage = if (!canPlay) {
+                    "$airsPrefix ${nextVideo.expectedRelease?.let(::formatReleaseDateForDisplay) ?: tbaLabel}"
                 } else null,
             )
         } else null

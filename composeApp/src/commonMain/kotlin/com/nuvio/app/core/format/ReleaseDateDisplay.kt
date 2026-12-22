@@ -3,13 +3,20 @@ package com.nuvio.app.core.format
 import com.nuvio.app.core.i18n.localizedMonthName
 import com.nuvio.app.core.time.parseEpisodeReleaseLocalDate
 
+private val YearMonthRegex = Regex("""^(\d{4})-(\d{2})$""")
+
 /**
  * Formats ISO calendar dates (yyyy-MM-dd or yyyy-MM-ddTHH:mm:ss…) for UI as "2025 February 1".
- * Other strings (e.g. year-only "2024", human text from addons) are returned unchanged.
+ * A month without a day ("2027-04") becomes "2027 April". Other strings (e.g. year-only "2024", human
+ * text from addons) are returned unchanged.
  */
 fun formatReleaseDateForDisplay(raw: String): String {
     val trimmed = raw.trim()
     if (trimmed.isEmpty()) return raw
+    YearMonthRegex.matchEntire(trimmed)?.let { match ->
+        val month = match.groupValues[2].toInt().takeIf { it in 1..12 } ?: return raw
+        return "${match.groupValues[1]} ${localizedMonthName(month)}"
+    }
     val datePart = parseEpisodeReleaseLocalDate(trimmed) ?: return raw
     val parts = datePart.split('-')
     if (parts.size != 3) return raw

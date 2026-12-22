@@ -41,8 +41,10 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.Shield
+import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.FilledIconButton
@@ -50,6 +52,7 @@ import androidx.compose.material3.IconButtonDefaults
 import com.nuvio.app.features.cloudflare.CfCaptchaPickerSheet
 import com.nuvio.app.features.cloudflare.CfClearanceRepository
 import com.nuvio.app.features.cloudflare.buildCfCaptchaProviders
+import com.nuvio.app.features.details.NotOutYet
 import com.nuvio.app.features.plugins.PluginRepository
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -132,6 +135,7 @@ fun StreamsScreen(
     resumeProgressFraction: Float? = null,
     manualSelection: Boolean = false,
     startFromBeginning: Boolean = false,
+    notOutYet: NotOutYet? = null,
     onStreamSelected: (stream: StreamItem, resumePositionMs: Long?, resumeProgressFraction: Float?) -> Unit = { _, _, _ -> },
     onStreamActionOpen: (
         stream: StreamItem,
@@ -144,7 +148,15 @@ fun StreamsScreen(
     onSetupSources: (() -> Unit)? = null,
 ) {
     val useNativeNavigation = LocalUseNativeNavigation.current
-    val uiState by StreamsRepository.uiState.collectAsStateWithLifecycle()
+    val searchState by StreamsRepository.uiState.collectAsStateWithLifecycle()
+    val uiState = if (notOutYet == null) {
+        searchState
+    } else {
+        StreamsUiState(
+            emptyStateReason = StreamsEmptyStateReason.NotOutYet,
+            expectedRelease = notOutYet.expected,
+        )
+    }
     val playerSettings by remember {
         PlayerSettingsRepository.ensureLoaded()
         PlayerSettingsRepository.uiState
@@ -307,7 +319,11 @@ fun StreamsScreen(
         }
     }
 
-    LaunchedEffect(type, videoId, seasonNumber, episodeNumber, manualSelection) {
+    LaunchedEffect(type, videoId, seasonNumber, episodeNumber, manualSelection, notOutYet) {
+        if (notOutYet != null) {
+            StreamsRepository.clear()
+            return@LaunchedEffect
+        }
         StreamsRepository.load(
             type = type,
             videoId = videoId,
@@ -342,7 +358,8 @@ fun StreamsScreen(
         isEpisode &&
         !isEpisodeWatched &&
         !episodeThumbnail.isNullOrBlank()
-    val reloadStreams: () -> Unit = {
+    val reloadStreams: () -> Unit = reload@{
+        if (notOutYet != null) return@reload
         StreamsRepository.reload(
             type = type,
             videoId = videoId,
@@ -1008,7 +1025,11 @@ internal fun StreamList(
 
             !hasAnyStreams && !uiState.isAnyLoading -> {
                 item {
-                    EmptyStateBlock(reason = uiState.emptyStateReason, onSetupSources = onSetupSources)
+                    EmptyStateBlock(
+                        reason = uiState.emptyStateReason,
+                        expectedRelease = uiState.expectedRelease,
+                        onSetupSources = onSetupSources,
+                    )
                 }
             }
 
@@ -1372,6 +1393,7 @@ private fun LoadingStateBlock(modifier: Modifier = Modifier) {
 @Composable
 private fun EmptyStateBlock(
     reason: StreamsEmptyStateReason?,
+    expectedRelease: String? = null,
     modifier: Modifier = Modifier,
     onSetupSources: (() -> Unit)? = null,
 ) {
@@ -1394,6 +1416,13 @@ private fun EmptyStateBlock(
             message = stringResource(Res.string.streams_empty_load_failed_message)
         }
 
+        StreamsEmptyStateReason.NotOutYet -> {
+            title = stringResource(Res.string.release_not_out_yet)
+            message = expectedRelease
+                ?.let { stringResource(Res.string.streams_empty_not_out_expected_message, formatReleaseDateForDisplay(it)) }
+                ?: stringResource(Res.string.streams_empty_not_out_message)
+        }
+
         StreamsEmptyStateReason.NoStreamsFound, null -> {
             title = stringResource(Res.string.compose_player_no_streams_found)
             message = stringResource(Res.string.streams_empty_no_streams_message)
@@ -1408,7 +1437,7 @@ private fun EmptyStateBlock(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
-            imageVector = Icons.Rounded.SearchOff,
+            imageVector = if (reason == StreamsEmptyStateReason.NotOutYet) Icons.Rounded.Schedule else Icons.Rounded.SearchOff,
             contentDescription = null,
             modifier = Modifier.size(48.dp),
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),

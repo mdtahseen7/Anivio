@@ -10,8 +10,12 @@ import com.nuvio.app.core.anivio.backgroundUrl
 import com.nuvio.app.core.anivio.logoUrl
 import com.nuvio.app.core.anivio.posterUrl
 import com.nuvio.app.core.anilist.stripAniListMarkup
+import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.anilist.parseAniListMediaId
 import com.nuvio.app.features.anime.animeDisplaySeason
+import com.nuvio.app.features.anime.releaseFacts
+import com.nuvio.app.features.anime.titleHold
+import com.nuvio.app.features.anime.withReleaseFacts
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaCompany
 import com.nuvio.app.features.details.MetaLink
@@ -77,6 +81,8 @@ object AnivioMetaSource {
         extras: AnivioMediaExtras?,
     ): MetaDetails {
         val displayTitle = title?.english ?: title?.romaji ?: title?.native ?: id
+        val now = EpisodeReleaseDatePlatform.nowEpochMs()
+        val releaseFacts = releaseFacts(checkedAtEpochMs = now)
         val relatedTitles = extras?.relations.orEmpty()
             .filter { it.relationType?.uppercase() in STORY_RELATIONS }
             .sortedBy { STORY_RELATIONS.indexOf(it.relationType?.uppercase()) }
@@ -126,7 +132,8 @@ object AnivioMetaSource {
                 episodeCount = this.episodes,
                 episodes = episodes,
                 displaySeasonNumber = animeDisplaySeason(displayTitle),
-            ),
+            ).withReleaseFacts(releaseFacts, now),
+            releaseHold = releaseFacts.titleHold(),
         )
     }
 

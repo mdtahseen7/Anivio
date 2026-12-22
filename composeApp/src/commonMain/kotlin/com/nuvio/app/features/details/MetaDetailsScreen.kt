@@ -125,6 +125,7 @@ import com.nuvio.app.features.details.components.EpisodeDownloadSheet
 import com.nuvio.app.features.details.components.EpisodeWatchedActionSheet
 import com.nuvio.app.features.details.components.SeasonWatchedActionSheet
 import com.nuvio.app.features.details.components.TrailerPlayerPopup
+import com.nuvio.app.features.details.components.notOutYetLabel
 import com.nuvio.app.features.anilist.AniListListRepository
 import com.nuvio.app.features.anilist.aniListMediaIdOf
 import com.nuvio.app.features.anilist.parseAniListMediaId
@@ -758,9 +759,22 @@ fun MetaDetailsScreen(
                 val resumeText = stringResource(Res.string.action_resume)
                 val readText = stringResource(Res.string.action_read)
                 val isMangaDetails = meta.mangaInfo != null
-                val playButtonLabel = remember(movieProgress, seriesAction, meta.type, hasEpisodes, playText, resumeText, readText, isMangaDetails) {
+                // With no released episode left to offer, the button is about the next one still to come.
+                val upcomingEpisode = remember(seriesAction, meta.videos, todayIsoDate) {
+                    if (seriesAction != null) null else meta.nextEpisodeToCome(todayIsoDate)
+                }
+                val isTitleNotOut = !hasEpisodes && movieProgress == null &&
+                    meta.releaseState() == ReleaseState.NOT_OUT
+                val notOutLabel = when {
+                    isMangaDetails -> null
+                    upcomingEpisode != null -> upcomingEpisode.notOutYetLabel()
+                    isTitleNotOut -> notOutYetLabel(meta.releaseHold?.expected)
+                    else -> null
+                }
+                val playButtonLabel = remember(movieProgress, seriesAction, meta.type, hasEpisodes, playText, resumeText, readText, isMangaDetails, notOutLabel) {
                     when {
                         isMangaDetails -> readText
+                        notOutLabel != null -> notOutLabel
                         (meta.type == "series" || hasEpisodes) && seriesAction != null ->
                             seriesAction.label
                         meta.type != "series" && !hasEpisodes && movieProgress != null ->
@@ -828,6 +842,25 @@ fun MetaDetailsScreen(
                             )
                         }
 
+                        upcomingEpisode != null -> {
+                            onPlay?.invoke(
+                                meta.type,
+                                upcomingEpisode.id,
+                                meta.id,
+                                meta.type,
+                                meta.name,
+                                meta.logo,
+                                meta.poster,
+                                meta.background,
+                                upcomingEpisode.season,
+                                upcomingEpisode.episode,
+                                upcomingEpisode.title,
+                                upcomingEpisode.thumbnail,
+                                upcomingEpisode.overview,
+                                null,
+                            )
+                        }
+
                         else -> {
                             onPlay?.invoke(
                                 meta.type,
@@ -851,7 +884,7 @@ fun MetaDetailsScreen(
                 val manualPlayHandler = onPlayManually
                 val showManualPlayOption = manualPlayHandler != null && StreamAutoPlayPolicy.isEffectivelyEnabled(playerSettingsUiState)
                 val onPrimaryPlayLongClick: (() -> Unit)? = manualPlayHandler
-                    ?.takeIf { showManualPlayOption }
+                    ?.takeIf { showManualPlayOption && notOutLabel == null }
                     ?.let { manualPlay ->
                         {
                             when {
@@ -1136,6 +1169,7 @@ fun MetaDetailsScreen(
                                     contentHorizontalPadding = contentHorizontalPadding,
                                     contentMaxWidth = if (isTablet) contentMaxWidth else Dp.Unspecified,
                                     playButtonLabel = playButtonLabel,
+                                    isPrimaryPlayable = notOutLabel == null,
                                     isSaved = isSaved,
                                     isWatched = isWatched,
                                     isNotifySubscribed = isNotifySubscribed,
@@ -1852,6 +1886,7 @@ private fun LazyListScope.configuredMetaSectionItems(
     contentHorizontalPadding: Dp,
     contentMaxWidth: Dp,
     playButtonLabel: String,
+    isPrimaryPlayable: Boolean,
     isSaved: Boolean,
     isWatched: Boolean,
     isNotifySubscribed: Boolean,
@@ -1919,6 +1954,7 @@ private fun LazyListScope.configuredMetaSectionItems(
                     isTablet = isTablet,
                     horizontalScrollPadding = contentHorizontalPadding,
                     playButtonLabel = playButtonLabel,
+                    isPrimaryPlayable = isPrimaryPlayable,
                     isSaved = isSaved,
                     isWatched = isWatched,
                     isNotifySubscribed = isNotifySubscribed,
@@ -2080,6 +2116,7 @@ private fun ConfiguredMetaSections(
     isTablet: Boolean,
     horizontalScrollPadding: Dp,
     playButtonLabel: String,
+    isPrimaryPlayable: Boolean,
     isSaved: Boolean,
     isWatched: Boolean,
     isNotifySubscribed: Boolean,
@@ -2185,6 +2222,7 @@ private fun ConfiguredMetaSections(
                         }
                     },
                     isTablet = isTablet,
+                    isPlayable = isPrimaryPlayable,
                     onPlayClick = onPrimaryPlayClick,
                     onPlayLongClick = if (showManualPlayOption) onPrimaryPlayLongClick else null,
                 )

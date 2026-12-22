@@ -81,6 +81,7 @@ import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.details.SeasonViewMode
 import com.nuvio.app.features.details.SeasonViewModeStorage
 import com.nuvio.app.features.details.formatRuntimeFromMinutes
+import com.nuvio.app.features.details.expectedRelease
 import com.nuvio.app.features.details.isReleasedBy
 import com.nuvio.app.features.details.metaVideoSeasonEpisodeComparator
 import com.nuvio.app.features.details.normalizeSeasonNumber
@@ -828,7 +829,11 @@ private fun EpisodeHorizontalCard(
 ) {
     val cardShape = RoundedCornerShape(metrics.cornerRadius)
     val ratingLabel = remember(imdbRating) { imdbRating?.takeIf { it > 0.0 }?.let(::formatEpisodeRating) }
-    val formattedDate = remember(video.released) { video.released?.let { formatReleaseDateForDisplay(it) } }
+    val dateLabel = if (isUnreleased) {
+        video.notOutYetLabel()
+    } else {
+        remember(video.released) { video.released?.let { formatReleaseDateForDisplay(it) } }
+    }
     val runtimeLabel = remember(video.runtime) { video.runtime?.takeIf { it > 0 }?.let(::formatEpisodeRuntime) }
     val imageUrl = video.thumbnail ?: fallbackImage
     val visibleProgressEntry = progressEntry?.takeIf { it.durationMs > 0L && !it.isCompleted }
@@ -944,7 +949,7 @@ private fun EpisodeHorizontalCard(
                 )
             }
 
-            if (runtimeLabel != null || ratingLabel != null || formattedDate != null) {
+            if (runtimeLabel != null || ratingLabel != null || dateLabel != null) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -967,9 +972,9 @@ private fun EpisodeHorizontalCard(
                         )
                     }
                     Spacer(modifier = Modifier.weight(1f))
-                    formattedDate?.let { date ->
+                    dateLabel?.let { label ->
                         Text(
-                            text = if (isUnreleased) stringResource(Res.string.cw_airs_date, date) else date,
+                            text = label,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = metrics.metaTextSize),
                             color = Color.White.copy(alpha = 0.78f),
                             maxLines = 1,
@@ -999,6 +1004,15 @@ private fun EpisodeHorizontalCard(
         }
     }
 }
+
+/** "Airs 2027 January 5", or "Not out yet" when no date is known. */
+@Composable
+internal fun MetaVideo.notOutYetLabel(): String = notOutYetLabel(expectedRelease)
+
+@Composable
+internal fun notOutYetLabel(expected: String?): String = expected
+    ?.let { stringResource(Res.string.cw_airs_date, formatReleaseDateForDisplay(it)) }
+    ?: stringResource(Res.string.release_not_out_yet)
 
 @Composable
 private fun UpcomingEpisodeBadge(modifier: Modifier = Modifier) {
@@ -1254,7 +1268,11 @@ private fun EpisodeListCard(
 ) {
     val cardShape = RoundedCornerShape(sizing.cardRadius)
     val ratingLabel = remember(imdbRating) { imdbRating?.takeIf { it > 0.0 }?.let(::formatEpisodeRating) }
-    val formattedDate = remember(video.released) { video.released?.let { formatReleaseDateForDisplay(it) } }
+    val dateLabel = if (isUnreleased) {
+        video.notOutYetLabel()
+    } else {
+        remember(video.released) { video.released?.let { formatReleaseDateForDisplay(it) } }
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -1353,14 +1371,14 @@ private fun EpisodeListCard(
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                if (formattedDate != null || ratingLabel != null) {
+                if (dateLabel != null || ratingLabel != null) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        formattedDate?.let { date ->
+                        dateLabel?.let { label ->
                             Text(
-                                text = if (isUnreleased) stringResource(Res.string.cw_airs_date, date) else date,
+                                text = label,
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     fontSize = sizing.metaTextSize,
                                     fontWeight = FontWeight.Medium,

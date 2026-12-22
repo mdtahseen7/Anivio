@@ -142,6 +142,8 @@ internal data class CachedMediaDetail(
      * lag.
      */
     val isFresh: Boolean,
+    /** When this copy was read from AniList. */
+    val storedAtEpochMs: Long,
 )
 
 internal object AniListMediaDetailDiskCache {
@@ -192,6 +194,7 @@ internal object AniListMediaDetailDiskCache {
         return CachedMediaDetail(
             detail = entry.detail,
             isFresh = age <= maxAgeFor(entry.detail.status),
+            storedAtEpochMs = entry.storedAtEpochMs,
         )
     }
 
@@ -202,9 +205,15 @@ internal object AniListMediaDetailDiskCache {
      * outage. A month-old synopsis renders; a failed request renders an error screen, and that was
      * the actual complaint.
      */
-    fun getStale(mediaId: Int): AniListMediaDetail? {
+    fun getStale(mediaId: Int): CachedMediaDetail? {
         ensureLoaded()
-        return entries[mediaId.toString()]?.detail
+        return entries[mediaId.toString()]?.let { entry ->
+            CachedMediaDetail(
+                detail = entry.detail,
+                isFresh = false,
+                storedAtEpochMs = entry.storedAtEpochMs,
+            )
+        }
     }
 
     fun put(mediaId: Int, detail: AniListMediaDetail, nowMs: Long) {

@@ -48,6 +48,8 @@ data class MetaDetails(
     val links: List<MetaLink> = emptyList(),
     val videos: List<MetaVideo> = emptyList(),
     val animeEpisodeIds: AnimeEpisodeIds? = null,
+    /** Set while the title as a whole has not come out. Episodes carry their own [MetaVideo.releaseHold]. */
+    val releaseHold: ReleaseHold? = null,
 )
 
 data class MangaInfo(
@@ -134,7 +136,7 @@ data class MetaVideo(
      * [released] is only a calendar date, which is not enough to notify on: an episode airing 23:30
      * JST is a different date in half the world, and firing a reminder in the morning of the air date
      * fires it before the episode exists. AniList's `airingSchedule` carries the real timestamp, so
-     * it is kept alongside rather than folded into [released].
+     * it is kept alongside [released], which holds the same instant when the show's record gave one.
      */
     val airingAtEpochMs: Long? = null,
     val streams: List<StreamItem> = emptyList(),
@@ -143,6 +145,8 @@ data class MetaVideo(
     val isFiller: Boolean = false,
     val hasDub: Boolean? = null,
     val hasSub: Boolean? = null,
+    /** Set when the show's record says this episode is not out and [released] alone cannot say so. */
+    val releaseHold: ReleaseHold? = null,
 ) {
     val seasonForDisplay: Int? get() = displaySeasonNumber ?: season
 }

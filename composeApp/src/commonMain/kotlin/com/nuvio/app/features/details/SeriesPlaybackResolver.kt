@@ -1,6 +1,5 @@
 package com.nuvio.app.features.details
 
-import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.watched.WatchedItem
 import com.nuvio.app.features.watched.normalizeWatchedMarkedAtEpochMs
 import com.nuvio.app.features.watched.watchedItemKey
@@ -14,7 +13,6 @@ import com.nuvio.app.features.watching.domain.WatchingSeriesPrimaryAction
 import com.nuvio.app.features.watching.domain.WatchingWatchedRecord
 import com.nuvio.app.features.watching.domain.buildPlaybackVideoId
 import com.nuvio.app.features.watching.domain.decideSeriesPrimaryAction
-import com.nuvio.app.features.watching.domain.isReleasedBy
 import com.nuvio.app.features.watching.domain.latestCompletedSeriesEpisode
 import com.nuvio.app.features.watching.domain.playLabel
 import com.nuvio.app.features.watching.domain.resumeLabel
@@ -52,6 +50,12 @@ internal fun MetaDetails.firstPlayableEpisode(): MetaVideo? =
 internal fun MetaDetails.firstReleasedPlayableEpisode(todayIsoDate: String): MetaVideo? =
     sortedPlayableEpisodes().firstOrNull { video ->
         video.isReleasedBy(todayIsoDate)
+    }
+
+/** The first episode that has not come out, for a show with nothing released left to play. */
+internal fun MetaDetails.nextEpisodeToCome(todayIsoDate: String): MetaVideo? =
+    sortedPlayableEpisodes().firstOrNull { video ->
+        normalizeSeasonNumber(video.season) > 0 && video.available && !video.isReleasedBy(todayIsoDate)
     }
 
 internal fun MetaDetails.nextReleasedEpisodeAfter(
@@ -125,7 +129,7 @@ internal fun MetaDetails.nextReleasedEpisodeAfter(
                 todayIsoDate = todayIsoDate,
                 releasedDate = episode.released,
                 showUnairedNextUp = showUnairedNextUp,
-                available = episode.available,
+                available = episode.isAvailableByDate,
             )
         }
     return candidates.firstOrNull { normalizeSeasonNumber(it.season) > 0 }
@@ -204,19 +208,9 @@ internal fun MetaVideo.upNextLabel(): String =
 internal fun WatchProgressEntry.resumeLabel(): String =
     resumeLabel(seasonNumber = seasonNumber, episodeNumber = episodeNumber)
 
-internal fun MetaVideo.isReleasedBy(todayIsoDate: String): Boolean {
-    // An exact broadcast instant beats any date parsing. AniList publishes one for airing anime, and
-    // it is the difference between "airs later today" and "already out" — which a date-only value
-    // cannot express at all.
-    airingAtEpochMs?.let { airingAt ->
-        return available && airingAt <= EpisodeReleaseDatePlatform.nowEpochMs()
-    }
-    return isReleasedBy(
-        todayIsoDate = todayIsoDate,
-        releasedDate = released,
-        available = available,
-    )
-}
+/** Whether this episode has come out: what decides labels, Up Next and anything that starts by itself. */
+@Suppress("UNUSED_PARAMETER")
+internal fun MetaVideo.isReleasedBy(todayIsoDate: String): Boolean = releaseState() == ReleaseState.OUT
 
 internal data class CompletedSeriesEpisode(
     val seasonNumber: Int,
@@ -244,7 +238,7 @@ private fun MetaVideo.toDomainReleasedEpisode(): WatchingReleasedEpisode =
         title = title,
         thumbnail = thumbnail,
         releasedDate = released,
-        available = available,
+        available = isAvailableByDate,
     )
 
 private fun WatchProgressEntry.toDomainProgressRecord(): WatchingProgressRecord =

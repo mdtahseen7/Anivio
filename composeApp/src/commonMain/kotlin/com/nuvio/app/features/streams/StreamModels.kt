@@ -288,6 +288,9 @@ enum class StreamsEmptyStateReason {
     NoCompatibleAddons,
     NoStreamsFound,
     StreamFetchFailed,
+
+    /** Nothing was searched, because this has not come out. */
+    NotOutYet,
 }
 
 data class StreamsUiState(
@@ -297,6 +300,8 @@ data class StreamsUiState(
     val selectedFilter: String? = null,
     val isAnyLoading: Boolean = false,
     val emptyStateReason: StreamsEmptyStateReason? = null,
+    /** The release date to show with [StreamsEmptyStateReason.NotOutYet], if one is known. */
+    val expectedRelease: String? = null,
     val autoPlayStream: StreamItem? = null,
     val autoPlayCandidates: List<StreamItem> = emptyList(),
     val isDirectAutoPlayFlow: Boolean = false,

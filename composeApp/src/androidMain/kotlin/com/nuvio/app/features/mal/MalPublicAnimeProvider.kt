@@ -14,14 +14,21 @@ import com.nuvio.app.core.mal.MalPublicAnimeNode
 import com.nuvio.app.core.mal.MalAnimePage
 import com.nuvio.app.core.mal.MalClient
 import com.nuvio.app.core.anivio.AnivioClient
+import com.nuvio.app.core.anivio.AnivioMedia
 import com.nuvio.app.core.anivio.backgroundUrl
 import com.nuvio.app.core.anivio.logoUrl
 import com.nuvio.app.core.anivio.posterUrl
+import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.anime.AnimeEnrichment
 import com.nuvio.app.features.anime.PublicAnimeFallbackProvider
 import com.nuvio.app.features.anime.PublicAnimeMetaResult
+import com.nuvio.app.features.anime.ShowReleaseFacts
+import com.nuvio.app.features.anime.ShowReleasePhase
 import com.nuvio.app.features.anime.buildEnrichedEpisodes
 import com.nuvio.app.features.anime.loadAnimeEnrichment
+import com.nuvio.app.features.anime.releaseFacts
+import com.nuvio.app.features.anime.supplementedBy
+import com.nuvio.app.features.anime.titleHold
 import com.nuvio.app.features.anivio.enrichPreviewPostersWithAnivio
 import com.nuvio.app.features.catalog.CatalogPage
 import com.nuvio.app.features.details.MetaCompany
@@ -156,7 +163,7 @@ object MalPublicAnimeProvider : PublicAnimeFallbackProvider {
             isMovie = anime.contentType(contentType) == "movie",
             expectedEpisodeCount = anime.episodeCount?.takeIf { it > 0 },
             anivioMedia = anivioMedia,
-        )
+        ).copy(releaseFacts = anime.releaseFacts(anivioMedia, EpisodeReleaseDatePlatform.nowEpochMs()))
         return PublicAnimeMetaResult(
             meta = anime.toMetaDetails(canonicalId, contentType, enrichment),
             // Lets the app fall through to its external metadata path exactly as the AniList
@@ -253,8 +260,18 @@ object MalPublicAnimeProvider : PublicAnimeFallbackProvider {
             links = listOf(MetaLink("MyAnimeList", "external", "https://myanimelist.net/anime/$id")),
             animeEpisodeIds = AnimeEpisodeIds(aniListId = parseAniListMediaId(canonicalId), malId = id),
             videos = episodes,
+            releaseHold = enrichment.releaseFacts?.titleHold(),
         )
     }
+
+    /** MAL says whether a show has started but not when the next episode airs; Anivio fills that in. */
+    private fun MalPublicAnimeNode.releaseFacts(anivioMedia: AnivioMedia?, nowEpochMs: Long): ShowReleaseFacts =
+        ShowReleaseFacts(
+            phase = ShowReleasePhase.of(status),
+            episodeCount = episodeCount?.takeIf { it > 0 },
+            startDate = startDate?.takeIf { it.isNotBlank() },
+            checkedAtEpochMs = nowEpochMs,
+        ).supplementedBy(anivioMedia?.releaseFacts(nowEpochMs))
 
     /**
      * Serves the two rows Kitsu does better, or null to let MAL handle the request.

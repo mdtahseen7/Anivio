@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.anime.animeEpisodeSeasonForDisplay
 import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.features.downloads.DownloadsRepository
@@ -34,6 +35,8 @@ import com.nuvio.app.features.p2p.formatP2pSpeed
 import com.nuvio.app.features.player.skip.NextEpisodeHold
 import com.nuvio.app.features.party.PartyRepository
 import com.nuvio.app.features.settings.IncognitoModeRepository
+import com.nuvio.app.features.streams.ReleaseGate
+import com.nuvio.app.features.streams.message
 import com.nuvio.app.features.watchprogress.isWatchProgressComplete
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
@@ -700,7 +703,18 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
                 onDownloadedEpisodeSelected = { item, video -> switchToDownloadedEpisode(item, video) },
             )
         },
-        onEpisodeStreamsRequested = { episode ->
+        onEpisodeStreamsRequested = request@{ episode ->
+            val notOutYet = ReleaseGate.notOutYet(
+                metaType = parentMetaType,
+                metaId = parentMetaId,
+                videoId = episode.id,
+                season = episode.season,
+                episode = episode.episode,
+            )
+            if (notOutYet != null) {
+                scope.launch { NuvioToastController.show(notOutYet.message()) }
+                return@request
+            }
             PlayerStreamsRepository.loadEpisodeStreams(
                 type = contentType ?: parentMetaType,
                 videoId = episode.id,
