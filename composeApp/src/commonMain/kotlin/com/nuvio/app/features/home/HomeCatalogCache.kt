@@ -39,7 +39,11 @@ internal fun isHomeRowFresh(
  */
 internal object HomeCatalogCache {
     private const val VERSION = 2
-    private const val ARTWORK_VERSION = 2
+    /**
+     * 3: earlier versions could hold another show's logo (a fuzzy title search, or a film looked up
+     * under a series id) and count a failed request as "no artwork".
+     */
+    private const val ARTWORK_VERSION = 3
 
     /** Old enough that the rows are more likely wrong than useful; refetched from scratch instead. */
     private const val MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
@@ -174,11 +178,13 @@ internal object HomeCatalogCache {
                 artworkVersion = ARTWORK_VERSION,
                 storedAtEpochMs = nowEpochMs,
                 rows = rows,
-                heroArtwork = heroArtwork.entries
-                    .take(MAX_HERO_ARTWORK_ENTRIES)
+                // Newest last, so past the cap it is the oldest that go: keeping the oldest instead
+                // meant that what was found today was forgotten by the next launch.
+                heroArtwork = heroArtwork.entries.toList()
+                    .takeLast(MAX_HERO_ARTWORK_ENTRIES)
                     .map { (key, item) -> StoredHomeHeroArtwork(key = key, item = item) },
-                attemptedArtwork = attemptedArtwork.entries
-                    .take(MAX_ATTEMPT_ENTRIES)
+                attemptedArtwork = attemptedArtwork.entries.toList()
+                    .takeLast(MAX_ATTEMPT_ENTRIES)
                     .map { (key, attemptedAt) ->
                         StoredHeroArtworkAttempt(key = key, attemptedAtEpochMs = attemptedAt)
                     },

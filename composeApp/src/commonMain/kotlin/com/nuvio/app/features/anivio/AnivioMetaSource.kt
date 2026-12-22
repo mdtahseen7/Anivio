@@ -9,9 +9,11 @@ import com.nuvio.app.core.anivio.AnivioMediaExtras
 import com.nuvio.app.core.anivio.backgroundUrl
 import com.nuvio.app.core.anivio.logoUrl
 import com.nuvio.app.core.anivio.posterUrl
+import com.nuvio.app.core.anilist.AniZipClient
 import com.nuvio.app.core.anilist.stripAniListMarkup
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.anilist.parseAniListMediaId
+import com.nuvio.app.features.anime.AnimeTitleLogos
 import com.nuvio.app.features.anime.animeDisplaySeason
 import com.nuvio.app.features.anime.releaseFacts
 import com.nuvio.app.features.anime.titleHold
@@ -32,6 +34,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 object AnivioMetaSource {
     private const val EPISODE_LIST_TIMEOUT_MS = 3_000L
     private const val EXTRAS_TIMEOUT_MS = 3_000L
+    private const val LOGO_TIMEOUT_MS = 5_000L
     private const val MAX_RELATED_ITEMS = 12
     private val STORY_RELATIONS = listOf("PREQUEL", "SEQUEL")
 
@@ -71,7 +74,20 @@ object AnivioMetaSource {
                 null
             }
         }
-        return media.toMetaDetails(id = id, type = type, episodes = episodes, extras = extras)
+        val meta = media.toMetaDetails(id = id, type = type, episodes = episodes, extras = extras)
+        // Same search as the home page and the AniList path, so an AniList outage costs no logo.
+        val isMovie = type.equals("movie", ignoreCase = true)
+        val logo = AnimeTitleLogos.known(mediaId) ?: withTimeoutOrNull(LOGO_TIMEOUT_MS) {
+            AnimeTitleLogos.find(
+                aniListId = mediaId,
+                title = meta.name,
+                year = media.seasonYear,
+                isMovie = isMovie,
+                aniZip = AniZipClient.mappingsWithFallbacks(mediaId, isMovie) { media.idMal },
+                anivioLogo = media.logoUrl,
+            )
+        }
+        return meta.copy(logo = logo ?: meta.logo)
     }
 
     private fun AnivioMedia.toMetaDetails(

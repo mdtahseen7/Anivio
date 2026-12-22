@@ -7,8 +7,11 @@ import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.addons.fetchAddonResponseText
+import com.nuvio.app.features.anime.AnimeTitleLogos
 import com.nuvio.app.features.anime.PublicAnimeSource
+import com.nuvio.app.features.anilist.isAniListId
 import com.nuvio.app.features.anilist.isAniListMediaId
+import com.nuvio.app.features.anilist.parseAniListMediaId
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.features.mdblist.MdbListMetadataService
@@ -53,6 +56,11 @@ object MetaDetailsRepository {
         val metaScreenSettingsFingerprint = buildMetaScreenSettingsFingerprint(mdbListSettings)
 
         if (cachedMetaByRequestKey[requestKey]?.baseMeta?.needsReload() == true) {
+            cachedMetaByRequestKey.remove(requestKey)
+        }
+        // Only when the title is opened anew: reloading the page being looked at would blank it.
+        val isOnScreen = currentState.meta?.type == type && currentState.meta.id == id
+        if (!isOnScreen && cachedMetaByRequestKey[requestKey]?.baseMeta?.needsLogoRetry() == true) {
             cachedMetaByRequestKey.remove(requestKey)
         }
 
@@ -528,6 +536,10 @@ object MetaDetailsRepository {
 
     private fun MetaDetails.hasReloadableReleaseHold(): Boolean =
         hasOutdatedReleaseHold() && !NetworkStatusRepository.uiState.value.isOfflineLike
+
+    /** Kept without a logo, but one has turned up since or a logo source had not answered. */
+    private fun MetaDetails.needsLogoRetry(): Boolean =
+        logo.isNullOrBlank() && isAniListId(id) && AnimeTitleLogos.worthAnotherLook(parseAniListMediaId(id))
 
     private fun MetaDetails.needsEpisodeRetry(): Boolean =
         !type.equals("movie", ignoreCase = true) &&

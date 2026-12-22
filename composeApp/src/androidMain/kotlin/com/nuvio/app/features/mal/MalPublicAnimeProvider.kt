@@ -4,7 +4,6 @@ import com.nuvio.app.features.anime.AnimeEpisodeIds
 
 import com.nuvio.app.core.anilist.AniZipClient
 import com.nuvio.app.core.anilist.artworkUrl
-import com.nuvio.app.core.anilist.clearLogoUrl
 import com.nuvio.app.core.anilist.fanartUrl
 import com.nuvio.app.core.anilist.KitsuAnime
 import com.nuvio.app.core.anilist.KitsuClient
@@ -20,6 +19,7 @@ import com.nuvio.app.core.anivio.logoUrl
 import com.nuvio.app.core.anivio.posterUrl
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.anime.AnimeEnrichment
+import com.nuvio.app.features.anime.AnimeTitleLogos
 import com.nuvio.app.features.anime.PublicAnimeFallbackProvider
 import com.nuvio.app.features.anime.PublicAnimeMetaResult
 import com.nuvio.app.features.anime.ShowReleaseFacts
@@ -164,8 +164,17 @@ object MalPublicAnimeProvider : PublicAnimeFallbackProvider {
             expectedEpisodeCount = anime.episodeCount?.takeIf { it > 0 },
             anivioMedia = anivioMedia,
         ).copy(releaseFacts = anime.releaseFacts(anivioMedia, EpisodeReleaseDatePlatform.nowEpochMs()))
+        val meta = anime.toMetaDetails(canonicalId, contentType, enrichment)
+        val logo = AnimeTitleLogos.find(
+            aniListId = parseAniListMediaId(canonicalId),
+            title = meta.name,
+            year = anime.season?.year ?: anime.startDate?.take(4)?.toIntOrNull(),
+            isMovie = meta.type == "movie",
+            aniZip = aniZip,
+            anivioLogo = anivioMedia?.logoUrl,
+        )
         return PublicAnimeMetaResult(
-            meta = anime.toMetaDetails(canonicalId, contentType, enrichment),
+            meta = meta.copy(logo = logo),
             // Lets the app fall through to its external metadata path exactly as the AniList
             // provider does, instead of dead-ending on MAL's thin record.
             externalFallbackId = aniZip?.imdbId(),
@@ -246,9 +255,6 @@ object MalPublicAnimeProvider : PublicAnimeFallbackProvider {
                 ?: enrichment.tvdbArtwork.backgroundUrl
                 ?: enrichment.aniZip?.fanartUrl()
                 ?: pictures.firstOrNull()?.large,
-            logo = enrichment.anivioMedia?.logoUrl
-                ?: enrichment.tvdbArtwork.clearLogoUrl
-                ?: enrichment.aniZip?.clearLogoUrl(),
             description = synopsis,
             releaseInfo = season?.year?.toString() ?: startDate?.take(4),
             lastAirDate = endDate,

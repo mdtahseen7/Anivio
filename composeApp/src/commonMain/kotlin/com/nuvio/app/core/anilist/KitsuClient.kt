@@ -3,6 +3,7 @@ package com.nuvio.app.core.anilist
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -106,7 +107,10 @@ object KitsuClient {
                 if (response.data.size < PAGE_SIZE || response.links?.next == null) break
             }
         }.onFailure { error ->
+            if (error is CancellationException) throw error
             log.w(error) { "Kitsu episode lookup failed for anime/$kitsuId" }
+            // Use the pages that did arrive, but ask again next time rather than keep half a season.
+            return collected.toMap()
         }
 
         val result = collected.toMap()

@@ -12,8 +12,6 @@ import com.nuvio.app.core.anilist.AniZipClient
 import com.nuvio.app.core.anilist.CachedMediaDetail
 import com.nuvio.app.core.anilist.AniZipResponse
 import com.nuvio.app.core.anilist.anilistId
-import com.nuvio.app.core.anilist.FanartClient
-import com.nuvio.app.core.anilist.clearLogoUrl
 import com.nuvio.app.core.anilist.fanartUrl
 import com.nuvio.app.core.anilist.imdbId
 import com.nuvio.app.core.anilist.malId
@@ -41,6 +39,7 @@ import com.nuvio.app.core.anivio.posterUrl
 import com.nuvio.app.features.anime.AnimeEnrichment
 import com.nuvio.app.features.anime.ShowReleaseFacts
 import com.nuvio.app.features.anime.ShowReleasePhase
+import com.nuvio.app.features.anime.AnimeTitleLogos
 import com.nuvio.app.features.anime.buildEnrichedEpisodes
 import com.nuvio.app.features.anime.isOvertaken
 import com.nuvio.app.features.anime.loadAnimeEnrichment
@@ -243,6 +242,12 @@ object AniListMetaSource {
         val mappedSeason = aniZip?.mappedSeasonNumber()
         val externalFallbackId = aniZip?.imdbId()
 
+        // With TMDB artwork on, a first season's logo comes from TMDB in the user's language and
+        // replaces any other, so nothing else is put on screen ahead of it.
+        val tmdbLogoFirst = tmdbReplacesLogo(aniZip)
+        val earlyLogo = if (tmdbLogoFirst) null else AnimeTitleLogos.known(mediaId) ?: aniZip?.aniZipLogoUrl()
+        var shownLogo: String? = null
+
         coroutineScope {
             // Everything past this point needs ids from ani.zip, so it cannot start any earlier —
             // but it is all optional polish. Shared with the MAL provider so the two cannot drift.
@@ -254,12 +259,16 @@ object AniListMetaSource {
                     expectedEpisodeCount = resolvedMedia.episodes,
                     nextAiringEpisodeNumber = resolvedMedia.nextAiringEpisode?.episode,
                 ).copy(airingScheduleByEpisode = resolvedMedia.airingScheduleByEpisode())
-                val fanartLogo = if (!isMovie && aniZip?.tvdbId() == null && aniZip?.tmdbId() == null) {
-                    TvdbClient.searchSeriesId(resolvedMedia.preferredTitle().orEmpty())
-                        ?.let { tvdbId -> FanartClient.tvArtwork(tvdbId).logoUrl }
-                } else {
-                    null
-                }
+                suspend fun findLogo() = AnimeTitleLogos.find(
+                    aniListId = mediaId,
+                    title = resolvedMedia.preferredTitle().orEmpty(),
+                    year = resolvedMedia.seasonYear ?: resolvedMedia.startDate?.year,
+                    isMovie = isMovie,
+                    aniZip = aniZip,
+                    anivioLogo = anivioMedia?.logoUrl,
+                    askTmdb = !tmdbLogoFirst,
+                )
+                val logoDeferred = if (tmdbLogoFirst) null else async { findLogo() }
                 val base = resolvedMedia.toMetaDetails(
                     itemId = id,
                     itemType = type,
@@ -268,11 +277,13 @@ object AniListMetaSource {
                     tvdbEpisodes = enrichment.tvdbEpisodes,
                     tvdbArtwork = enrichment.tvdbArtwork,
                     anivioMedia = anivioMedia,
-                    fanartLogo = fanartLogo,
+                    logo = null,
                     mappedSeason = mappedSeason,
                     releaseFacts = releaseFacts,
                 )
-                enrichWithTmdb(meta = base, aniZip = aniZip)
+                val enriched = enrichWithTmdb(meta = base, aniZip = aniZip)
+                enriched.logo?.let { AnimeTitleLogos.remember(mediaId, it) }
+                enriched.copy(logo = enriched.logo ?: if (logoDeferred != null) logoDeferred.await() else findLogo())
             }
 
             // Raced rather than simply published early. Wave 1 alone already renders a complete-
@@ -286,6 +297,7 @@ object AniListMetaSource {
                 return@coroutineScope AniListMetaResult(settled, externalFallbackId)
             }
 
+            shownLogo = earlyLogo.takeIf { onPartialMeta != null }
             onPartialMeta?.invoke(
                 resolvedMedia.toMetaDetails(
                     itemId = id,
@@ -295,17 +307,28 @@ object AniListMetaSource {
                     tvdbEpisodes = emptyMap(),
                     tvdbArtwork = TvdbArtwork(),
                     anivioMedia = anivioMedia,
-                    fanartLogo = null,
+                    logo = earlyLogo,
                     mappedSeason = mappedSeason,
                     releaseFacts = releaseFacts,
                 ),
             )
 
+            // A logo already on screen stays: swapping it for another source's version of the same
+            // logo a second later reads as a glitch. Other pages then use the one shown here.
+            val enriched = enrichedDeferred.await()
+            shownLogo?.let { AnimeTitleLogos.remember(mediaId, it) }
             AniListMetaResult(
-                meta = enrichedDeferred.await(),
+                meta = enriched.copy(logo = shownLogo ?: enriched.logo),
                 externalFallbackId = externalFallbackId,
             )
         }
+    }
+
+    /** Whether [enrichWithTmdb] will ask TMDB for show artwork, and so for a logo. */
+    private fun tmdbReplacesLogo(aniZip: AniZipResponse?): Boolean {
+        val settings = TmdbSettingsRepository.snapshot()
+        return settings.enabled && settings.hasApiKey && settings.useArtwork &&
+            aniZip?.tmdbId() != null && !aniZip.isLaterSeason()
     }
 
     /**
@@ -393,7 +416,7 @@ object AniListMetaSource {
         tvdbEpisodes: Map<Int, TvdbEpisode>,
         tvdbArtwork: TvdbArtwork,
         anivioMedia: AnivioMedia?,
-        fanartLogo: String?,
+        logo: String?,
         mappedSeason: Int?,
         releaseFacts: ShowReleaseFacts,
     ): MetaDetails {
@@ -418,10 +441,7 @@ object AniListMetaSource {
                 ?: bannerImage?.takeIf { it.isNotBlank() }
                 ?: aniZip?.fanartUrl()
                 ?: anivioMedia?.backgroundUrl,
-            logo = fanartLogo
-                ?: tvdbArtwork.clearLogoUrl
-                ?: aniZip?.aniZipLogoUrl()
-                ?: anivioMedia?.logoUrl,
+            logo = logo,
             description = description?.stripAniListMarkup(),
             releaseInfo = (seasonYear ?: startDate?.year)?.toString(),
             lastAirDate = endDate?.toIsoDateOrNull(),

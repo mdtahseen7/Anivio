@@ -1110,6 +1110,15 @@ object TmdbMetadataService {
         }
     }
 
+    /** One season's episodes by TMDB episode number, for callers that know which season they need. */
+    internal suspend fun seasonEpisodes(
+        tmdbId: String,
+        seasonNumber: Int,
+        language: String,
+    ): Map<Int, TmdbEpisodeEnrichment> =
+        fetchEpisodeEnrichment(tmdbId, listOf(seasonNumber), language)
+            .mapKeys { (key, _) -> key.second }
+
     private suspend fun fetchEpisodeEnrichment(
         tmdbId: String,
         seasonNumbers: List<Int>,
@@ -1741,7 +1750,7 @@ private fun List<MetaPerson>.dedupePeople(): List<MetaPerson> {
 
 private fun buildImageUrl(path: String?, size: String): String? {
     val clean = path?.trim()?.takeIf(String::isNotBlank) ?: return null
-    return "https://image.tmdb.org/t/p/${dataSaverTmdbImageSize(size)}$clean"
+    return tmdbImageUrl(clean, size)
 }
 
 private fun List<TmdbImage>.selectBestLocalizedImagePath(normalizedLanguage: String): String? {
