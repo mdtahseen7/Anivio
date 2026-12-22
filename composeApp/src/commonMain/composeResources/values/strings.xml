@@ -2743,7 +2743,7 @@
     <string name="settings_licenses_attributions_anizip_title">ani.zip</string>
     <string name="settings_licenses_attributions_anizip_body">Anivio uses api.ani.zip to map AniList ids onto TMDB, TheTVDB and Kitsu, and for episode titles and stills. Anivio is not affiliated with or endorsed by ani.zip.</string>
     <string name="settings_licenses_attributions_fribb_title">Fribb anime-lists</string>
-    <string name="settings_licenses_attributions_fribb_body">When ani.zip has no link for a title, Anivio uses Fribb's anime-lists to find its TheTVDB and TMDB season. The list is made available under the Open Database License (ODbL) v1.0. Anivio is not affiliated with or endorsed by its authors.</string>
+    <string name="settings_licenses_attributions_fribb_body">When ani.zip has no link for a title, Anivio uses its own copy of Fribb's anime-lists to find its TheTVDB and TMDB season, with gaps filled from AniBridge's mappings (MIT License). The list is made available under the Open Database License (ODbL) v1.0. Anivio is not affiliated with or endorsed by its authors.</string>
     <string name="settings_licenses_attributions_kitsu_title">Kitsu</string>
     <string name="settings_licenses_attributions_kitsu_body">Anivio uses the Kitsu API for per-episode thumbnails on Continue Watching cards. Anivio is not affiliated with or endorsed by Kitsu.</string>
     <string name="settings_licenses_attributions_fanart_title">fanart.tv</string>
