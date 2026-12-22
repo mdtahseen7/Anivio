@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.network_empty_response_body
 import nuvio.composeapp.generated.resources.network_request_failed_http
+import nuvio.composeapp.generated.resources.network_response_too_large
 import org.jetbrains.compose.resources.getString
 import okhttp3.Cache
 import okhttp3.ResponseBody
@@ -236,16 +237,35 @@ private fun readResponseBodyLimited(body: ResponseBody?, maxBytes: Int): String 
     return if (readResult.truncated) "$decoded\n...[truncated]" else decoded
 }
 
-private fun readResponseBody(body: ResponseBody?): String {
-    if (body == null) return ""
-    val bytes = body.bytes()
-    return runCatching {
+/**
+ * The most a manifest, catalog, plugin file or other text response may hold once decompressed. The
+ * largest one the app is known to load, Fribb's anime list, is about 6 MB.
+ */
+internal const val TextResponseMaxBytes = 16 * 1024 * 1024
+
+private fun decodeText(body: ResponseBody, bytes: ByteArray): String =
+    runCatching {
         val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
         String(bytes, charset)
     }.getOrElse {
         String(bytes, Charsets.UTF_8)
     }
+
+/**
+ * Reads a whole text body, or returns null if it's over [TextResponseMaxBytes]. It isn't cut off,
+ * because callers parse the text or save it as plugin code, and half of either is worse than none.
+ */
+internal fun readResponseBody(body: ResponseBody?): String? {
+    if (body == null) return ""
+    // The announced length saves a pointless download. It can be missing or wrong, so count as well.
+    if (body.contentLength() > TextResponseMaxBytes) return null
+    val result = readAtMostBytes(body.byteStream(), TextResponseMaxBytes)
+    return if (result.truncated) null else decodeText(body, result.bytes)
 }
+
+/** Reads the start of an error page, which is all that's needed to recognise it. */
+internal fun readErrorBody(body: ResponseBody?): String =
+    if (body == null) "" else decodeText(body, readAtMostBytes(body.byteStream(), DefaultRawHttpResponseMaxBytes).bytes)
 
 /**
  * Merges a stored Cloudflare clearance (cookie + its matching User-Agent) into [headers] when the
@@ -282,13 +302,14 @@ private suspend fun executeTextRequest(
     }.build()
 
     AddonHttpClientProvider.get().newCall(request).execute().use { response ->
-        val payload = readResponseBody(response.body)
         if (!response.isSuccessful) {
-            if (isCloudflareChallenge(response.code, payload)) {
+            if (isCloudflareChallenge(response.code, readErrorBody(response.body))) {
                 CfClearanceRepository.noteChallengeHost(url)
             }
             error(runBlocking { getString(Res.string.network_request_failed_http, response.code) })
         }
+        val payload = readResponseBody(response.body)
+            ?: error(runBlocking { getString(Res.string.network_response_too_large, TextResponseMaxBytes / (1024 * 1024)) })
         if (payload.isBlank()) {
             throw IllegalStateException(runBlocking { getString(Res.string.network_empty_response_body) })
         }
