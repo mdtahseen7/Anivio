@@ -1859,6 +1859,8 @@
     <string name="streams_empty_no_addons_message">Install an addon first to load streams for this title.</string>
     <string name="streams_empty_no_stream_addon_message">Your installed addons do not provide streams for this type of title.</string>
     <string name="streams_empty_no_stream_addon_title">No stream addon available</string>
+    <string name="streams_empty_not_out_message">Links will show up here once it comes out.</string>
+    <string name="streams_empty_not_out_expected_message">Expected %1$s. Links will show up here once it comes out.</string>
     <string name="streams_empty_no_streams_message">None of your installed addons returned streams for this title.</string>
     <string name="streams_episode_badge">S%1$d E%2$d</string>
     <string name="streams_episode_fallback_title">Episode</string>
@@ -2577,6 +2579,8 @@
     <string name="updates_no_channel_release">No update has been published yet.</string>
     <string name="updates_release_missing_title">Release has no tag or name</string>
     <!-- Continue Watching air date display -->
+    <string name="release_not_out_yet">Not out yet</string>
+    <string name="release_not_out_yet_expected">Not out yet. Expected %1$s.</string>
     <string name="cw_airs_date">Airs %1$s</string>
     <string name="cw_airs_today">Airs Today</string>
     <string name="cw_airs_tomorrow">Airs Tomorrow</string>

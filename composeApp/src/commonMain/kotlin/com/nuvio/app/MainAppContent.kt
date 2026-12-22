@@ -47,6 +47,8 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 import com.nuvio.app.core.ui.LocalPosterClickAnchor
+import com.nuvio.app.features.streams.ReleaseGate
+import com.nuvio.app.features.streams.message
 import com.nuvio.app.navigation.PosterNavigationState
 import com.nuvio.app.navigation.posterNavigationEntry
 import com.nuvio.app.core.auth.AuthRepository
@@ -986,6 +988,7 @@ internal fun MainAppContent(
             resumeProgressFraction: Float?,
             manualSelection: Boolean,
             startFromBeginning: Boolean,
+            skipReleaseCheck: Boolean = false,
         ) {
             val targetResumePositionMs = if (startFromBeginning) 0L else (resumePositionMs ?: 0L)
             val targetResumeProgressFraction = if (startFromBeginning) null else resumeProgressFraction
@@ -1041,6 +1044,21 @@ internal fun MainAppContent(
                 }
             }
 
+            // Every way of opening something ends up here, so this is where one that is not out stops.
+            if (!skipReleaseCheck) {
+                val notOutYet = ReleaseGate.notOutYet(
+                    metaType = parentMetaType,
+                    metaId = parentMetaId,
+                    videoId = videoId,
+                    season = seasonNumber,
+                    episode = episodeNumber,
+                )
+                if (notOutYet != null) {
+                    coroutineScope.launch { NuvioToastController.show(notOutYet.message()) }
+                    return
+                }
+            }
+
             val streamLaunchId = StreamLaunchStore.put(
                 StreamLaunch(
                     profileId = activePlaybackProfileId,
@@ -1061,6 +1079,7 @@ internal fun MainAppContent(
                     resumeProgressFraction = targetResumeProgressFraction,
                     manualSelection = manualSelection,
                     startFromBeginning = startFromBeginning,
+                    skipReleaseCheck = skipReleaseCheck,
                 ),
             )
             navController.navigate(
@@ -1090,6 +1109,8 @@ internal fun MainAppContent(
                 resumeProgressFraction = null,
                 manualSelection = true,
                 startFromBeginning = resumePositionMs == null,
+                // The host is already playing it.
+                skipReleaseCheck = true,
             )
         }
 

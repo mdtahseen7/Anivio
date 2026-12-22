@@ -1,6 +1,7 @@
 package com.nuvio.app.features.details
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.buildAddonResourceUrl
@@ -51,7 +52,7 @@ object MetaDetailsRepository {
         val mdbListSettings = MdbListSettingsRepository.snapshot()
         val metaScreenSettingsFingerprint = buildMetaScreenSettingsFingerprint(mdbListSettings)
 
-        if (cachedMetaByRequestKey[requestKey]?.baseMeta?.needsEpisodeRetry() == true) {
+        if (cachedMetaByRequestKey[requestKey]?.baseMeta?.needsReload() == true) {
             cachedMetaByRequestKey.remove(requestKey)
         }
 
@@ -59,7 +60,7 @@ object MetaDetailsRepository {
             cachedEntry.metaScreenMeta
                 ?.takeIf {
                     cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint &&
-                        !it.needsEpisodeRetry()
+                        !it.needsReload()
                 }
                 ?.let { cachedMeta ->
                     _uiState.value = MetaDetailsUiState(meta = cachedMeta.withUnreleasedFilter())
@@ -68,7 +69,7 @@ object MetaDetailsRepository {
                 }
 
             val cachedBaseMeta = cachedEntry.baseMeta
-            if (!shouldEnrichForMetaScreen(cachedBaseMeta, id, mdbListSettings) && !cachedBaseMeta.needsEpisodeRetry()) {
+            if (!shouldEnrichForMetaScreen(cachedBaseMeta, id, mdbListSettings) && !cachedBaseMeta.needsReload()) {
                 _uiState.value = MetaDetailsUiState(meta = cachedBaseMeta.withUnreleasedFilter())
                 activeRequestKey = requestKey
                 return
@@ -101,7 +102,7 @@ object MetaDetailsRepository {
             return
         }
 
-        if (currentState.meta?.type == type && currentState.meta.id == id && !currentState.isLoading && !currentState.meta.needsEpisodeRetry()) {
+        if (currentState.meta?.type == type && currentState.meta.id == id && !currentState.isLoading && !currentState.meta.needsReload()) {
             log.d { "Skipping reload for cached meta — type=$type id=$id" }
             activeRequestKey = requestKey
             return
@@ -228,7 +229,8 @@ object MetaDetailsRepository {
 
     suspend fun fetch(type: String, id: String, cacheResult: Boolean = true): MetaDetails? {
         val requestKey = "$type:$id"
-        cachedMetaByRequestKey[requestKey]?.let { return it.baseMeta }
+        val cached = cachedMetaByRequestKey[requestKey]?.baseMeta
+        if (cached != null && !cached.hasReloadableReleaseHold()) return cached
 
         if (isAniListMediaId(id) || id.startsWith("mal:", ignoreCase = true)) {
             val publicMeta = PublicAnimeSource.details(id = id, contentType = type)
@@ -259,7 +261,7 @@ object MetaDetailsRepository {
             if (cacheResult) {
                 cachedMetaByRequestKey[requestKey] = CachedMetaEntry(baseMeta = result)
             }
-        }
+        } ?: cached
     }
 
     private const val FETCH_TIMEOUT_MS = 5_000L
@@ -517,6 +519,15 @@ object MetaDetailsRepository {
             collectionItems = collectionItems.filterReleasedItems(todayIsoDate),
         )
     }
+
+    /**
+     * A copy in memory lives as long as the app does. One that still calls something unreleased after
+     * the day it was read, or after its date has passed, is loaded again unless there is no network.
+     */
+    private fun MetaDetails.needsReload(): Boolean = needsEpisodeRetry() || hasReloadableReleaseHold()
+
+    private fun MetaDetails.hasReloadableReleaseHold(): Boolean =
+        hasOutdatedReleaseHold() && !NetworkStatusRepository.uiState.value.isOfflineLike
 
     private fun MetaDetails.needsEpisodeRetry(): Boolean =
         !type.equals("movie", ignoreCase = true) &&

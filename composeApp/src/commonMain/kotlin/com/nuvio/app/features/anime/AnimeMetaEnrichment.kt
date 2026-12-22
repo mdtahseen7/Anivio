@@ -11,6 +11,7 @@ import com.nuvio.app.core.anilist.episodeDerivedSeason
 import com.nuvio.app.core.anilist.kitsuId
 import com.nuvio.app.core.anilist.mappedSeasonNumber
 import com.nuvio.app.core.anilist.tvdbId
+import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.anilist.ANILIST_SEASON
 import com.nuvio.app.features.details.MetaVideo
 import kotlinx.coroutines.async
@@ -38,6 +39,8 @@ data class AnimeEnrichment(
      */
     val airingScheduleByEpisode: Map<Int, Long> = emptyMap(),
     val nextAiringEpisodeNumber: Int? = null,
+    /** What the provider says about how far the show has come out. Null leaves every episode to its date. */
+    val releaseFacts: ShowReleaseFacts? = null,
 )
 
 /**
@@ -176,6 +179,9 @@ private fun AniZipResponse.episodeGaps(
  * `S`-prefixed keys. [episodeCount] is allowed to be null or zero — MAL reports `num_episodes = 0`
  * for anything still airing, so falling through to ani.zip's count is what keeps a currently-airing
  * show from rendering with no episodes at all.
+ *
+ * The count can include episodes that have not come out, or a whole season that has only been announced,
+ * so [AnimeEnrichment.releaseFacts] has the last word on which ones are out.
  */
 fun buildEnrichedEpisodes(
     videoIdPrefix: String,
@@ -183,6 +189,7 @@ fun buildEnrichedEpisodes(
     enrichment: AnimeEnrichment,
     seriesPoster: String?,
     seriesTitle: String? = null,
+    nowEpochMs: Long = EpisodeReleaseDatePlatform.nowEpochMs(),
     fallbackTitle: (Int) -> String,
 ): List<MetaVideo> {
     val aniZip = enrichment.aniZip
@@ -225,5 +232,5 @@ fun buildEnrichedEpisodes(
             rating = episode?.ratingValue,
             airingAtEpochMs = enrichment.airingScheduleByEpisode[number],
         )
-    }
+    }.withReleaseFacts(enrichment.releaseFacts, nowEpochMs)
 }

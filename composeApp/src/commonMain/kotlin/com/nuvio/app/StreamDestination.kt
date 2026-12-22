@@ -28,6 +28,7 @@ import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.debrid.toastMessage
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.NotOutYet
 import com.nuvio.app.features.p2p.P2pConsentDialog
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.party.PartyRepository
@@ -38,6 +39,7 @@ import com.nuvio.app.features.player.PlayerLaunchStore
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.sanitizePlaybackHeaders
 import com.nuvio.app.features.player.sanitizePlaybackResponseHeaders
+import com.nuvio.app.features.streams.ReleaseGate
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamLaunchStore
@@ -105,6 +107,19 @@ internal fun StreamDestination(
         mutableStateOf(!shouldResolveEpisodeVideoId)
     }
 
+    // Known at once when the title is in memory, and checked again below once it has been loaded.
+    fun currentNotOutYet(): NotOutYet? {
+        if (launch.skipReleaseCheck) return null
+        return ReleaseGate.notOutYet(
+            metaType = launch.parentMetaType ?: launch.type,
+            metaId = launch.parentMetaId ?: launch.videoId,
+            videoId = launch.videoId,
+            season = launch.seasonNumber,
+            episode = launch.episodeNumber,
+        )
+    }
+    var notOutYet by remember(route.launchId) { mutableStateOf(currentNotOutYet()) }
+
     LaunchedEffect(
         launch.videoId,
         launch.parentMetaId,
@@ -134,6 +149,7 @@ internal fun StreamDestination(
             ?.takeIf { it.isNotBlank() }
 
         effectiveVideoId = resolvedVideoId ?: launch.videoId
+        notOutYet = currentNotOutYet()
         hasResolvedVideoId = true
     }
 
@@ -257,7 +273,7 @@ internal fun StreamDestination(
     var reuseHandled by rememberSaveable(launch.videoId, effectiveVideoId) { mutableStateOf(false) }
     var reuseNavigated by remember { mutableStateOf(false) }
     LaunchedEffect(effectiveVideoId, hasResolvedVideoId, playerSettings.streamReuseLastLinkEnabled, launch.manualSelection) {
-        if (!hasResolvedVideoId) return@LaunchedEffect
+        if (!hasResolvedVideoId || notOutYet != null) return@LaunchedEffect
         if (reuseHandled) return@LaunchedEffect
         reuseHandled = true
         if (launch.manualSelection) return@LaunchedEffect
@@ -359,7 +375,7 @@ internal fun StreamDestination(
         reuseHandled,
         launch.manualSelection,
     ) {
-        if (!reuseHandled) return@LaunchedEffect
+        if (!reuseHandled || notOutYet != null) return@LaunchedEffect
         if (launch.manualSelection) return@LaunchedEffect
         if (reuseNavigated) return@LaunchedEffect
         if (autoPlayHandled) return@LaunchedEffect
@@ -720,6 +736,7 @@ internal fun StreamDestination(
                 resumeProgressFraction = launch.resumeProgressFraction,
                 manualSelection = launch.manualSelection,
                 startFromBeginning = launch.startFromBeginning,
+                notOutYet = notOutYet,
                 onStreamSelected = { stream, resolvedResumePositionMs, resolvedResumeProgressFraction ->
                     openSelectedStream(
                         stream = stream,

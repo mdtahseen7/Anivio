@@ -9,6 +9,7 @@ import com.nuvio.app.core.anilist.AniListUnavailableException
 import com.nuvio.app.core.anilist.AniListMediaDetail
 import com.nuvio.app.core.anilist.AniListStaffEdge
 import com.nuvio.app.core.anilist.AniZipClient
+import com.nuvio.app.core.anilist.CachedMediaDetail
 import com.nuvio.app.core.anilist.AniZipResponse
 import com.nuvio.app.core.anilist.anilistId
 import com.nuvio.app.core.anilist.FanartClient
@@ -38,8 +39,13 @@ import com.nuvio.app.core.anivio.backgroundUrl
 import com.nuvio.app.core.anivio.logoUrl
 import com.nuvio.app.core.anivio.posterUrl
 import com.nuvio.app.features.anime.AnimeEnrichment
+import com.nuvio.app.features.anime.ShowReleaseFacts
+import com.nuvio.app.features.anime.ShowReleasePhase
 import com.nuvio.app.features.anime.buildEnrichedEpisodes
+import com.nuvio.app.features.anime.isOvertaken
 import com.nuvio.app.features.anime.loadAnimeEnrichment
+import com.nuvio.app.features.anime.releaseFacts
+import com.nuvio.app.features.anime.titleHold
 import com.nuvio.app.features.details.MetaCompany
 import com.nuvio.app.features.details.AnimeReview
 import com.nuvio.app.features.details.MetaDetails
@@ -194,7 +200,7 @@ object AniListMetaSource {
                 val mangaBakaDeferred = async { MangaBakaClient.findByAniListId(mediaId) }
                 mediaDeferred.await() to mangaBakaDeferred.await()
             }
-            val resolvedMedia = media ?: return@withContext null
+            val resolvedMedia = media?.detail ?: return@withContext null
             return@withContext AniListMetaResult(
                 meta = resolvedMedia
                     .toMangaMetaDetails(itemId = id, itemType = type)
@@ -216,7 +222,7 @@ object AniListMetaSource {
                     anilistId = mediaId,
                     isMovie = type.equals("movie", ignoreCase = true),
                     forceRefresh = forceRefresh,
-                ) { mediaDeferred.await()?.idMal }
+                ) { mediaDeferred.await()?.detail?.idMal }
             }
             val anivioDeferred = async {
                 if (anivioSettings.anivioAssetsEnabled) {
@@ -227,7 +233,8 @@ object AniListMetaSource {
             }
             Triple(mediaDeferred.await(), aniZipDeferred.await(), anivioDeferred.await())
         }
-        val resolvedMedia = media ?: return@withContext null
+        val resolvedMedia = media?.detail ?: return@withContext null
+        val releaseFacts = resolvedMedia.releaseFacts(checkedAtEpochMs = media.storedAtEpochMs)
         // AniList creates a separate media entry for every cour, while related entries can point
         // to a different season of the same franchise. Never borrow a prequel's ani.zip mapping:
         // its external ids and episode data would make an unmapped sequel render as that prequel.
@@ -263,6 +270,7 @@ object AniListMetaSource {
                     anivioMedia = anivioMedia,
                     fanartLogo = fanartLogo,
                     mappedSeason = mappedSeason,
+                    releaseFacts = releaseFacts,
                 )
                 enrichWithTmdb(meta = base, aniZip = aniZip)
             }
@@ -289,6 +297,7 @@ object AniListMetaSource {
                     anivioMedia = anivioMedia,
                     fanartLogo = null,
                     mappedSeason = mappedSeason,
+                    releaseFacts = releaseFacts,
                 ),
             )
 
@@ -307,13 +316,25 @@ object AniListMetaSource {
      * a 429, or AniList being down — a stale cached copy is served instead of failing. That is the
      * difference between a details screen that renders slightly old scores and one that shows an
      * error and has to be retried.
+     *
+     * The copy comes back with the time it was read, because "not released yet" is only as good as the
+     * record is recent.
      */
-    private suspend fun fetchMediaDetail(mediaId: Int, isManga: Boolean, forceRefresh: Boolean): AniListMediaDetail? {
+    private suspend fun fetchMediaDetail(mediaId: Int, isManga: Boolean, forceRefresh: Boolean): CachedMediaDetail? {
         val now = EpisodeReleaseDatePlatform.nowEpochMs()
+        var forceNetwork = forceRefresh
         if (!forceRefresh) {
             val cached = AniListMediaDetailDiskCache.peek(mediaId, now)
-            if (cached != null) {
-                if (cached.isFresh) return cached.detail
+            // Which episodes are out rests on this record, so it is not served once an air date it was
+            // waiting for has passed, or when it is a day old and still says "not released". Showing
+            // the old answer first would hide an episode that has just come out.
+            val facts = cached?.detail?.releaseFacts(checkedAtEpochMs = cached.storedAtEpochMs)
+            forceNetwork = !isManga && facts != null && (
+                facts.isOvertaken(now) ||
+                    (!cached.isFresh && facts.phase == ShowReleasePhase.NOT_YET_RELEASED)
+                )
+            if (cached != null && !forceNetwork) {
+                if (cached.isFresh) return cached
                 // Past its window but still usable. Render it now and revalidate behind the screen:
                 // for an airing show the only fields that moved are the score and the next air date,
                 // so blocking the whole details page on that trade is the wrong one — especially
@@ -328,12 +349,12 @@ object AniListMetaSource {
                         log.d(error) { "Background revalidation of Media $mediaId failed" }
                     }
                 }
-                return cached.detail
+                return cached
             }
         }
 
         return try {
-            requestMediaDetail(mediaId, isManga, forceRefresh)
+            requestMediaDetail(mediaId, isManga, forceNetwork)
         } catch (error: AniListRateLimitedException) {
             AniListMediaDetailDiskCache.getStale(mediaId)?.also {
                 log.i { "AniList throttled Media $mediaId; serving stale cached detail" }
@@ -352,21 +373,16 @@ object AniListMetaSource {
     }
 
     /** The network half of [fetchMediaDetail]: fetch, decode, persist. Throws on failure. */
-    private suspend fun requestMediaDetail(mediaId: Int, isManga: Boolean, forceRefresh: Boolean): AniListMediaDetail? {
+    private suspend fun requestMediaDetail(mediaId: Int, isManga: Boolean, forceRefresh: Boolean): CachedMediaDetail? {
         val data = AniListClient.query(
             query = "query { Media(id: $mediaId, type: ${if (isManga) "MANGA" else "ANIME"}) { $ANILIST_MEDIA_DETAIL_FIELDS } }",
             forceRefresh = forceRefresh,
         )
         val mediaObject = data["Media"] as? JsonObject ?: return null
-        return AniListClient.json
-            .decodeFromJsonElement(AniListMediaDetail.serializer(), mediaObject)
-            .also { detail ->
-                AniListMediaDetailDiskCache.put(
-                    mediaId,
-                    detail,
-                    EpisodeReleaseDatePlatform.nowEpochMs(),
-                )
-            }
+        val detail = AniListClient.json.decodeFromJsonElement(AniListMediaDetail.serializer(), mediaObject)
+        val readAt = EpisodeReleaseDatePlatform.nowEpochMs()
+        AniListMediaDetailDiskCache.put(mediaId, detail, readAt)
+        return CachedMediaDetail(detail = detail, isFresh = true, storedAtEpochMs = readAt)
     }
 
     private fun AniListMediaDetail.toMetaDetails(
@@ -379,6 +395,7 @@ object AniListMetaSource {
         anivioMedia: AnivioMedia?,
         fanartLogo: String?,
         mappedSeason: Int?,
+        releaseFacts: ShowReleaseFacts,
     ): MetaDetails {
         val staffEdges = staff?.edges.orEmpty()
         val animationStudios = studios?.nodes.orEmpty()
@@ -465,8 +482,10 @@ object AniListMetaSource {
                     anivioMedia = anivioMedia,
                     seriesPoster = coverImage?.extraLarge ?: coverImage?.large,
                     seriesTitle = preferredTitle(),
+                    releaseFacts = releaseFacts,
                 )
             },
+            releaseHold = releaseFacts.titleHold(),
         )
     }
 
@@ -630,6 +649,7 @@ object AniListMetaSource {
         anivioMedia: AnivioMedia?,
         seriesPoster: String?,
         seriesTitle: String?,
+        releaseFacts: ShowReleaseFacts,
     ): List<MetaVideo> = buildEnrichedEpisodes(
         videoIdPrefix = "$ANILIST_ID_PREFIX$mediaId",
         episodeCount = episodeCount,
@@ -639,6 +659,7 @@ object AniListMetaSource {
             tvdbEpisodes = tvdbEpisodes,
             anivioMedia = anivioMedia,
             airingScheduleByEpisode = airingScheduleByEpisode,
+            releaseFacts = releaseFacts,
         ),
         seriesPoster = seriesPoster,
         seriesTitle = seriesTitle,
@@ -702,6 +723,9 @@ object AniListMetaSource {
         // anime licensors and distributors; AniList names the actual animation studio).
         val merged = enriched.copy(
             name = meta.name,
+            // TMDB's status is the whole show's, so a season that has only been announced would read
+            // "Returning Series".
+            status = if (meta.releaseHold != null) meta.status else enriched.status,
             productionCompanies = mergeCompanies(meta.productionCompanies, enriched.productionCompanies),
             // Belt and braces alongside the disabled toggle above: whatever TMDB returned, the
             // AniList rail is the one with ids this app can open.

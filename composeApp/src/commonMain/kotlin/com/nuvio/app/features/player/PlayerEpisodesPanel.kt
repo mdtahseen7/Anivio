@@ -54,6 +54,7 @@ import com.nuvio.app.features.anime.rememberAnimeEpisodeAnnotations
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.details.components.EpisodeAnnotationBadges
+import com.nuvio.app.features.details.components.notOutYetLabel
 import com.nuvio.app.features.details.isReleasedBy
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamCard
@@ -438,10 +439,16 @@ private fun EpisodeRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (episode.isReleasedBy(CurrentDateProvider.todayIsoDate())) EpisodeAnnotationBadges(episode)
-            episode.released?.takeIf { it.isNotBlank() }?.let { released ->
+            val isReleased = episode.isReleasedBy(CurrentDateProvider.todayIsoDate())
+            if (isReleased) EpisodeAnnotationBadges(episode)
+            val dateLabel = if (isReleased) {
+                episode.released?.takeIf { it.isNotBlank() }?.let(::formatReleaseDateForDisplay)
+            } else {
+                episode.notOutYetLabel()
+            }
+            dateLabel?.let { label ->
                 Text(
-                    text = formatReleaseDateForDisplay(released),
+                    text = label,
                     color = tokens.colors.textMuted,
                     style = MaterialTheme.typography.bodySmall,
                 )
