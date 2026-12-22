@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,7 +54,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -476,62 +474,6 @@ private fun DantotsuCommentCard(
             }
         }
     }
-}
-
-@Composable
-private fun CommentContent(content: String) {
-    val uriHandler = LocalUriHandler.current
-    val urls = Regex("https?://\\S+").findAll(content)
-        .map { it.value.trimEnd('.', ',', ')', ']', '}') }
-        .toList()
-    val mediaUrl = urls.firstOrNull(::isInlineKlipyMediaUrl)
-    val pageUrl = urls.firstOrNull { it.contains("klipy.com/", ignoreCase = true) }
-    val visibleText = content
-        .replace(mediaUrl.orEmpty(), "")
-        .replace(pageUrl.orEmpty(), "")
-        .trim()
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (visibleText.isNotBlank()) {
-            Text(visibleText, style = MaterialTheme.typography.bodyMedium)
-        }
-        if (mediaUrl != null) {
-            AsyncImage(
-                model = mediaUrl,
-                contentDescription = "Comment GIF",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 260.dp)
-                    .clip(RoundedCornerShape(12.dp)),
-                contentScale = ContentScale.Fit,
-            )
-        } else if (pageUrl != null) {
-            // Legacy comments may contain only a Klipy share page. Keep that link usable while
-            // newer direct static.klipy.com media URLs render inline above.
-            Text(
-                text = "GIF link",
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable { uriHandler.openUri(pageUrl) }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
-}
-
-private fun isInlineKlipyMediaUrl(url: String): Boolean {
-    val normalized = url.substringBefore('?').lowercase()
-    val isKlipyHost = listOf(
-        "static.klipy.com/",
-        "static.klipy.co/",
-        "static1.klipy.com/",
-        "static2.klipy.com/",
-    ).any { normalized.contains(it) }
-    return isKlipyHost && listOf(".gif", ".webp", ".png", ".jpg", ".jpeg")
-        .any(normalized::endsWith)
 }
 
 @Composable
