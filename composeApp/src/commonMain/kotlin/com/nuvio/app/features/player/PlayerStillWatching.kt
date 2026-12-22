@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.player.skip.NextEpisodeHold
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -74,6 +75,9 @@ internal fun PlayerScreenRuntime.onStillWatchingPlaybackChanged(isPlaying: Boole
         cancelStillWatchingPrompt()
         consecutiveAutoPlayCount = 0
         shouldPlay = true
+        // They chose to keep watching this episode: treat it like closing the card, so autoplay
+        // waits for the real end instead of starting again on the next position update.
+        nextEpisodeHold = NextEpisodeHold.DISMISSED
         showNextEpisodeCard = false
     }
 }

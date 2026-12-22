@@ -31,6 +31,7 @@ import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.p2p.P2pStreamingState
 import com.nuvio.app.features.p2p.formatP2pMegabytes
 import com.nuvio.app.features.p2p.formatP2pSpeed
+import com.nuvio.app.features.player.skip.NextEpisodeHold
 import com.nuvio.app.isIos
 import com.nuvio.app.features.party.PartyRepository
 import com.nuvio.app.features.settings.IncognitoModeRepository
@@ -559,15 +560,14 @@ private fun BoxScope.RenderPlaybackOverlays(
         nextEpisodeAutoPlayCountdown = nextEpisodeAutoPlayCountdown,
         blurUnwatchedEpisodes = metaScreenSettingsUiState.blurUnwatchedEpisodes,
         onPlayNextEpisode = {
-            nextEpisodeAutoPlayJob?.cancel()
+            cancelNextEpisodeAutoPlay()
             playNextEpisode()
         },
         onDismissNextEpisode = {
-            nextEpisodeAutoPlayJob?.cancel()
+            cancelNextEpisodeAutoPlay()
+            // Keep it closed until the video reaches its end (see NextEpisodePrompt).
+            nextEpisodeHold = NextEpisodeHold.DISMISSED
             showNextEpisodeCard = false
-            nextEpisodeAutoPlaySearching = false
-            nextEpisodeAutoPlaySourceName = null
-            nextEpisodeAutoPlayCountdown = null
         },
             errorMessage = errorMessage,
             isFindingRecoverySource = isFindingRecoverySource,
