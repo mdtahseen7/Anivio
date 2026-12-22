@@ -42,6 +42,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
@@ -89,7 +90,9 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.util.concurrent.Executors
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val TAG = "NuvioPlayer"
 private const val PLAYER_DIAGNOSTIC_TAG = "NuvioPlayerDiag"
@@ -116,6 +119,7 @@ actual fun PlatformPlayerSurface(
     modifier: Modifier,
     playWhenReady: Boolean,
     initialPositionMs: Long?,
+    initialProgressFraction: Float?,
     initialPositionRequestKey: String?,
     resizeMode: PlayerResizeMode,
     useNativeController: Boolean,
@@ -143,6 +147,8 @@ actual fun PlatformPlayerSurface(
     var activeEngine by remember(playerSourceKey, playerSettings.androidPlaybackEngine, playbackEngine) {
         mutableStateOf((playbackEngine ?: playerSettings.androidPlaybackEngine).initialAndroidEngine())
     }
+    // Where ExoPlayer got to, so that libmpv carries on from there instead of from the start.
+    val lastPositionMs = remember(playerSourceKey) { longArrayOf(0L) }
 
     when (activeEngine) {
         ResolvedAndroidPlaybackEngine.ExoPlayer -> ExoPlayerSurface(
@@ -156,19 +162,20 @@ actual fun PlatformPlayerSurface(
             modifier = modifier,
             playWhenReady = playWhenReady,
             initialPositionMs = initialPositionMs,
+            initialProgressFraction = initialProgressFraction,
             initialPositionRequestKey = initialPositionRequestKey,
             resizeMode = resizeMode,
             useNativeController = useNativeController,
             onInitialPositionHandled = onInitialPositionHandled,
             onControllerReady = onControllerReady,
-            onSnapshot = onSnapshot,
+            onSnapshot = { snapshot ->
+                if (snapshot.positionMs > 0L) lastPositionMs[0] = snapshot.positionMs
+                onSnapshot(snapshot)
+            },
             onConnectionLost = onConnectionLost,
             onError = { message ->
                 if (message != null && playerSettings.androidPlaybackEngine == AndroidPlaybackEngine.Auto) {
                     Log.w(TAG, "ExoPlayer failed; falling back to libmpv: $message")
-                    initialPositionRequestKey?.let { key ->
-                        onInitialPositionHandled(key, false)
-                    }
                     activeEngine = ResolvedAndroidPlaybackEngine.Libmpv
                     onError(null)
                 } else {
@@ -177,9 +184,13 @@ actual fun PlatformPlayerSurface(
             },
         )
         ResolvedAndroidPlaybackEngine.Libmpv -> {
+            val startPositionMs = remember(playerSourceKey) {
+                lastPositionMs[0].takeIf { it > 0L } ?: initialPositionMs?.takeIf { it > 0L } ?: 0L
+            }
+            val startFraction = initialProgressFraction.resumeStartFraction(startPositionMs)
             LaunchedEffect(initialPositionRequestKey) {
                 initialPositionRequestKey?.let { key ->
-                    onInitialPositionHandled(key, false)
+                    onInitialPositionHandled(key, startPositionMs > 0L || startFraction != null)
                 }
             }
             LibmpvPlayerSurface(
@@ -193,6 +204,8 @@ actual fun PlatformPlayerSurface(
                 videoOutput = playerSettings.androidLibmpvVideoOutput,
                 hardwareDecodingEnabled = playerSettings.androidLibmpvHardwareDecodingEnabled,
                 yuv420pEnabled = playerSettings.androidLibmpvYuv420pEnabled,
+                startPositionMs = startPositionMs,
+                startFraction = startFraction,
                 onControllerReady = onControllerReady,
                 onSnapshot = onSnapshot,
                 onError = onError,
@@ -226,6 +239,7 @@ private fun ExoPlayerSurface(
     modifier: Modifier,
     playWhenReady: Boolean,
     initialPositionMs: Long?,
+    initialProgressFraction: Float?,
     initialPositionRequestKey: String?,
     resizeMode: PlayerResizeMode,
     useNativeController: Boolean,
@@ -295,6 +309,9 @@ private fun ExoPlayerSurface(
     var fallbackStartPositionMs by remember(playerSourceKey) { mutableStateOf<Long?>(null) }
     val effectiveDecoderPriority = decoderPriorityOverride ?: playerSettings.decoderPriority
     val enhancementSettings by PlayerSettingsRepository.uiState.collectAsState()
+    val fractionResume = remember(playerSourceKey) {
+        FractionResumeHold(initialProgressFraction.resumeStartFraction(initialPositionMs ?: 0L))
+    }
     var enhancementPipelineRequested by remember(playerSourceKey) { mutableStateOf(enhancementSettings.videoEnhancement != VideoEnhancement.Off) }
     var enhancementPipelineBlocked by remember(playerSourceKey) { mutableStateOf(false) }
     val useEnhancementPipeline = enhancementPipelineRequested && !enhancementPipelineBlocked
@@ -352,7 +369,7 @@ private fun ExoPlayerSurface(
             useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
             useLongReadTimeout = isLoopbackPlaybackSource(sourceUrl),
             externalSubtitles = externalSubtitles,
-        )
+        ).let(HlsParameterSetInitDataSource::Factory)
     }
 
     fun ExoPlayer.setPlaybackMediaItem(videoMediaItem: MediaItem, startPositionMs: Long? = null) {
@@ -514,10 +531,17 @@ private fun ExoPlayerSurface(
     }
 
     fun dispatchExoPlayerSnapshot() {
-        val raw = exoPlayer.snapshot()
+        val raw = exoPlayer.snapshot().withFractionResumeHold(fractionResume)
         val snapshot = if (exoPlayer.isCurrentMediaItemLive) raw else recovery?.snapshot(raw) ?: raw
         latestOnSnapshot.value(snapshot)
         nowPlayingController.syncPlayback(snapshot)
+    }
+
+    fun releaseFractionResumeHold() {
+        if (!fractionResume.isHolding) return
+        fractionResume.fraction = null
+        exoPlayer.playWhenReady = latestPlayWhenReady.value && context.canStartVideoPlayback()
+        dispatchExoPlayerSnapshot()
     }
 
     DisposableEffect(nowPlayingController) {
@@ -543,10 +567,11 @@ private fun ExoPlayerSurface(
             initialPositionRequestKey?.let { key ->
                 latestOnInitialPositionHandled.value(
                     key,
-                    requestedStartPositionMs != null,
+                    requestedStartPositionMs != null || fractionResume.isHolding,
                 )
             }
         }
+        if (fractionResume.isHolding) exoPlayer.playWhenReady = false
         exoPlayer.prepare()
     }
 
@@ -718,6 +743,12 @@ private fun ExoPlayerSurface(
                         "playWhenReady=${exoPlayer.playWhenReady} " +
                         "terminalError=${exoPlayer.playerError?.errorCodeName ?: "none"}",
                 )
+                if (playbackState == Player.STATE_READY && fractionResume.isHolding) {
+                    // After the seek, wait for its frame; a stream with no video has none to wait for.
+                    val awaitsVideoFrame = fractionResume.seekIssued &&
+                        exoPlayer.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+                    if (!awaitsVideoFrame) releaseFractionResumeHold()
+                }
                 if (playbackState == Player.STATE_READY) {
                     fallbackStartPositionMs = null
                     latestOnError.value(null)
@@ -738,7 +769,20 @@ private fun ExoPlayerSurface(
                 dispatchExoPlayerSnapshot()
             }
 
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                val fraction = fractionResume.fraction ?: return
+                val durationMs = exoPlayer.duration
+                if (fractionResume.seekIssued || durationMs <= 0L) return
+                if (exoPlayer.isCurrentMediaItemSeekable) {
+                    fractionResume.seekIssued = true
+                    exoPlayer.seekTo((durationMs.toDouble() * fraction.toDouble()).toLong())
+                } else {
+                    releaseFractionResumeHold()
+                }
+            }
+
             override fun onRenderedFirstFrame() {
+                if (fractionResume.seekIssued) releaseFractionResumeHold()
                 Log.i(
                     PLAYER_DIAGNOSTIC_TAG,
                     "firstFrame attempt=${playbackDiagnostics.attempt} " +
@@ -811,7 +855,8 @@ private fun ExoPlayerSurface(
     }
 
     LaunchedEffect(exoPlayer, playWhenReady) {
-        exoPlayer.playWhenReady = latestPlayWhenReady.value && context.canStartVideoPlayback()
+        exoPlayer.playWhenReady = latestPlayWhenReady.value && context.canStartVideoPlayback() &&
+            !fractionResume.isHolding
         syncPlayerViewKeepScreenOn()
         dispatchExoPlayerSnapshot()
     }
@@ -1145,6 +1190,8 @@ private fun LibmpvPlayerSurface(
     videoOutput: AndroidLibmpvVideoOutput,
     hardwareDecodingEnabled: Boolean,
     yuv420pEnabled: Boolean,
+    startPositionMs: Long,
+    startFraction: Float?,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
     onError: (String?) -> Unit,
@@ -1182,6 +1229,18 @@ private fun LibmpvPlayerSurface(
         playerViewRef?.setPaused(true)
     }
 
+    val errorLog = remember(playerViewRef) { MpvErrorLog() }
+    /** Stops [view] and shows the error, once per load. */
+    fun reportMpvError(view: NuvioLibmpvView, httpStatus: Int?) {
+        if (!view.markErrorReported()) return
+        coroutineScope.launch(Dispatchers.Main.immediate) {
+            val text = getString(Res.string.player_unable_to_play_stream)
+            latestOnError.value(if (httpStatus != null) "$text (HTTP $httpStatus)" else text)
+            view.setPaused(true)
+            view.keepScreenOn = false
+        }
+    }
+
     DisposableEffect(playerViewRef, nowPlayingController) {
         val view = playerViewRef ?: return@DisposableEffect onDispose {}
         fun dispatchSnapshot(updateKeepScreenOn: Boolean = false) {
@@ -1208,6 +1267,10 @@ private fun LibmpvPlayerSurface(
                         "mpv_property=eof-reached value=true attempt=${playbackDiagnostics.attempt} " +
                             "elapsedMs=${diagnosticElapsedSince(playbackDiagnostics.prepareStartedAtMs)}",
                     )
+                    coroutineScope.launch {
+                        view.snapshot()
+                        if (view.stoppedEarly) reportMpvError(view, httpStatus = null)
+                    }
                 }
                 if (property == "eof-reached" || property == "pause" || property == "paused-for-cache" || property == "seeking") {
                     dispatchSnapshot(updateKeepScreenOn = true)
@@ -1228,6 +1291,7 @@ private fun LibmpvPlayerSurface(
             override fun event(eventId: Int, data: MPVNode) {
                 when (eventId) {
                     MPV.mpvEvent.MPV_EVENT_START_FILE -> {
+                        errorLog.clear()
                         Log.i(
                             PLAYER_DIAGNOSTIC_TAG,
                             "mpv_event=START_FILE attempt=${playbackDiagnostics.attempt} " +
@@ -1242,6 +1306,7 @@ private fun LibmpvPlayerSurface(
                     }
                     MPV.mpvEvent.MPV_EVENT_FILE_LOADED,
                     MPV.mpvEvent.MPV_EVENT_PLAYBACK_RESTART -> {
+                        if (eventId == MPV.mpvEvent.MPV_EVENT_FILE_LOADED) view.onFileLoaded()
                         coroutineScope.launch(Dispatchers.Main.immediate) {
                             latestOnError.value(null)
                             val snapshot = view.snapshot()
@@ -1258,7 +1323,19 @@ private fun LibmpvPlayerSurface(
                         }
                     }
                     MPV.mpvEvent.MPV_EVENT_END_FILE -> {
+                        val failed = data.nodeString("reason") == "error"
+                        val failedLoad = view.currentLoadId()
+                        val httpStatus = errorLog.httpStatus()
                         coroutineScope.launch(Dispatchers.Main.immediate) {
+                            if (failed) {
+                                if (failedLoad != view.currentLoadId()) return@launch
+                                val retrying = view.retryWithOtherUserAgent(
+                                    httpStatus = httpStatus,
+                                    playWhenReady = latestPlayWhenReady.value && context.canStartVideoPlayback(),
+                                )
+                                if (retrying) return@launch
+                                reportMpvError(view, httpStatus)
+                            }
                             val snapshot = view.snapshot()
                             Log.w(
                                 PLAYER_DIAGNOSTIC_TAG,
@@ -1278,6 +1355,7 @@ private fun LibmpvPlayerSurface(
         }
         val logObserver = object : MPV.LogObserver {
             override fun logMessage(prefix: String, level: Int, text: String) {
+                errorLog.onLog(text)
                 Log.w(
                     PLAYER_DIAGNOSTIC_TAG,
                     "mpv_log level=$level prefix=${diagnosticPlayerMessage(prefix)} " +
@@ -1336,6 +1414,8 @@ private fun LibmpvPlayerSurface(
             requestHeaders = sanitizedSourceHeaders,
             externalSubtitles = externalSubtitles,
             playWhenReady = latestPlayWhenReady.value && context.canStartVideoPlayback(),
+            startPositionMs = startPositionMs,
+            startFraction = startFraction,
         )
     }
 
@@ -1368,6 +1448,45 @@ private fun LibmpvPlayerSurface(
             nowPlayingController?.syncPlayback(snapshot)
             view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
             delay(250L)
+        }
+    }
+
+    LaunchedEffect(playerViewRef, sourceUrl) {
+        val view = playerViewRef ?: return@LaunchedEffect
+        // libmpv itself never gives up on a server that accepts the request and then sends nothing.
+        // A torrent (loopback) is slow for good reasons, and files don't stall.
+        if (!sourceUrl.startsWith("http", ignoreCase = true) || isLoopbackPlaybackSource(sourceUrl)) return@LaunchedEffect
+        var loadId = view.currentLoadId()
+        var counters = MpvStartupWatchdog.Counters()
+        var lastCacheSec = 0.0
+        while (isActive) {
+            delay(MpvStartupWatchdog.POLL_INTERVAL_MS)
+            if (view.currentLoadId() != loadId) {
+                loadId = view.currentLoadId()
+                counters = MpvStartupWatchdog.Counters()
+                lastCacheSec = 0.0
+            }
+            val waiting = !view.isFileLoaded && !view.isErrorReported() &&
+                latestPlayWhenReady.value && context.canStartVideoPlayback()
+            val state = if (waiting) view.startupState() else null
+            val cacheSec = state?.cacheSec ?: 0.0
+            val step = MpvStartupWatchdog.step(
+                waiting = state != null,
+                idle = state?.idle == true,
+                cacheProgressing = MpvStartupWatchdog.cacheIsProgressing(lastCacheSec, cacheSec),
+                counters = counters,
+            )
+            lastCacheSec = maxOf(lastCacheSec, cacheSec)
+            counters = step.counters
+            if (step.gaveUp && view.currentLoadId() == loadId) {
+                Log.e(
+                    PLAYER_DIAGNOSTIC_TAG,
+                    "mpv_startup_timeout attempt=${playbackDiagnostics.attempt} " +
+                        "elapsedMs=${diagnosticElapsedSince(playbackDiagnostics.prepareStartedAtMs)}",
+                )
+                view.stopLoading()
+                reportMpvError(view, errorLog.httpStatus())
+            }
         }
     }
 
@@ -1432,7 +1551,24 @@ private class NuvioLibmpvView(
     private val released = AtomicBoolean(false)
     private var currentSourceUrl: String? = null
     private var currentSourceAudioUrl: String? = null
+    private var originalRequestHeaders: Map<String, String> = emptyMap()
     private var currentRequestHeaders: Map<String, String> = emptyMap()
+    private var userAgentRetried = false
+    private var startPositionMs = 0L
+    private var startFraction: Float? = null
+    /** Counts loads, so that a late event or timeout of an earlier one can be told apart. */
+    private val loadId = AtomicInteger(0)
+    private val errorReportedLoadId = AtomicInteger(-1)
+    /** mpv has opened the current file and read its tracks. */
+    @Volatile
+    var isFileLoaded = false
+        private set
+    /** The stream broke off well before its end, which mpv reports as the end of the file. */
+    @Volatile
+    var stoppedEarly = false
+        private set
+    /** Kept because mpv forgets the position as soon as a file fails. */
+    private var lastPositionMs = 0L
     private var currentExternalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle> = emptyList()
     @Volatile
     private var latestSnapshot = PlayerPlaybackSnapshot()
@@ -1449,6 +1585,7 @@ private class NuvioLibmpvView(
             mpv.setOptionString("vf", "format=yuv420p")
         }
         mpv.setOptionString("msg-level", "all=warn")
+        mpv.setOptionString("user-agent", PlayerPlaybackNetworking.DEFAULT_USER_AGENT)
         mpv.setOptionString("tls-verify", "yes")
         mpv.setOptionString("tls-ca-file", "${context.filesDir.path}/cacert.pem")
         mpv.setOptionString("demuxer-max-bytes", "${libmpvCacheBytes()}").logIfMpvError("demuxer-max-bytes")
@@ -1462,6 +1599,9 @@ private class NuvioLibmpvView(
     override fun postInitOptions() = Unit
 
     override fun observeProperties() {
+        // BaseMPVView sets "once", with which libmpv shuts down after a file that fails to open and
+        // no later load, retry included, does anything.
+        mpv.setOptionString("idle", "yes").logIfMpvError("idle")
         val props = mapOf(
             "pause" to MPV.mpvFormat.MPV_FORMAT_FLAG,
             "paused-for-cache" to MPV.mpvFormat.MPV_FORMAT_FLAG,
@@ -1484,31 +1624,84 @@ private class NuvioLibmpvView(
         requestHeaders: Map<String, String>,
         externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
         playWhenReady: Boolean,
+        startPositionMs: Long,
+        startFraction: Float?,
     ) = withContext(mpvDispatcher) {
         if (!released.get()) {
             val sameSource =
                 currentSourceUrl == sourceUrl &&
                     currentSourceAudioUrl == sourceAudioUrl &&
-                    currentRequestHeaders == requestHeaders &&
+                    originalRequestHeaders == requestHeaders &&
                     currentExternalSubtitles == externalSubtitles
             currentSourceUrl = sourceUrl
             currentSourceAudioUrl = sourceAudioUrl
-            currentRequestHeaders = requestHeaders
+            originalRequestHeaders = requestHeaders
             currentExternalSubtitles = externalSubtitles
             if (!sameSource) {
+                this@NuvioLibmpvView.startPositionMs = startPositionMs
+                this@NuvioLibmpvView.startFraction = startFraction
+                resetUserAgentNow()
                 loadCurrentSourceNow(playWhenReady = playWhenReady)
             } else {
-                applyRequestHeadersNow(requestHeaders)
+                applyRequestHeadersNow(currentRequestHeaders)
                 setPausedNow(!playWhenReady)
             }
         }
     }
 
-    private fun loadCurrentSourceNow(playWhenReady: Boolean) {
+    private fun resetUserAgentNow() {
+        val url = currentSourceUrl ?: return
+        currentRequestHeaders = PlayerPlaybackNetworking.resolvePlaybackHeadersForUrl(url, originalRequestHeaders)
+        userAgentRetried = false
+    }
+
+    /**
+     * Loads the source again with the other User-Agent when the host turned this one away, as
+     * [PlayerPlaybackNetworking.UserAgentFallbackInterceptor] does for ExoPlayer. False when there
+     * is nothing left to try.
+     */
+    suspend fun retryWithOtherUserAgent(httpStatus: Int?, playWhenReady: Boolean): Boolean {
+        if (released.get()) return false
+        return withContext(mpvDispatcher) {
+            val url = currentSourceUrl
+            if (released.get() || url == null) return@withContext false
+            when {
+                !userAgentRetried && currentRequestHeaders != originalRequestHeaders &&
+                    httpStatus in PlayerPlaybackNetworking.UA_REJECTION_CODES -> {
+                    PlayerPlaybackNetworking.forgetFallbackUserAgentHost(url)
+                    currentRequestHeaders = originalRequestHeaders
+                }
+                PlayerPlaybackNetworking.shouldRetryWithFallbackUserAgent(
+                    httpStatus = httpStatus,
+                    headers = currentRequestHeaders,
+                    alreadyRetried = userAgentRetried,
+                ) -> currentRequestHeaders = PlayerPlaybackNetworking.withFallbackUserAgent(currentRequestHeaders)
+                else -> return@withContext false
+            }
+            userAgentRetried = true
+            Log.w(PLAYER_DIAGNOSTIC_TAG, "mpv_user_agent_retry httpStatus=$httpStatus")
+            loadCurrentSourceNow(playWhenReady = playWhenReady, resumePositionMs = lastPositionMs)
+            true
+        }
+    }
+
+    private fun loadCurrentSourceNow(playWhenReady: Boolean, resumePositionMs: Long = 0L) {
         val sourceUrl = currentSourceUrl ?: return
+        loadId.incrementAndGet()
+        isFileLoaded = false
+        stoppedEarly = false
+        lastPositionMs = 0L
         applyRequestHeadersNow(currentRequestHeaders)
         setPausedNow(!playWhenReady)
-        mpv.command("loadfile", sourceUrl.toMpvSource(), "replace")
+        val startOption = mpvStartOption(
+            positionMs = resumePositionMs.takeIf { it > 0L } ?: startPositionMs,
+            fraction = startFraction,
+        )
+        if (startOption != null) {
+            mpv.command("loadfile", sourceUrl.toMpvSource(), "replace", "-1", startOption)
+        } else {
+            mpv.command("loadfile", sourceUrl.toMpvSource(), "replace")
+        }
         currentSourceAudioUrl?.takeIf { it.isNotBlank() }?.let { sourceAudioUrl ->
             mpv.command("audio-add", sourceAudioUrl.toMpvSource(), "auto")
         }
@@ -1517,6 +1710,43 @@ private class NuvioLibmpvView(
             mpv.command("sub-add", subtitle.url, flag)
         }
         setPausedNow(!playWhenReady)
+    }
+
+    fun currentLoadId(): Int = loadId.get()
+
+    /** True the first time it is called for the current load. */
+    fun markErrorReported(): Boolean = loadId.get().let { errorReportedLoadId.getAndSet(it) != it }
+
+    fun isErrorReported(): Boolean = errorReportedLoadId.get() == loadId.get()
+
+    fun onFileLoaded() {
+        isFileLoaded = true
+        executeMpv {
+            val url = currentSourceUrl ?: return@executeMpv
+            if (userAgentRetried && currentRequestHeaders != originalRequestHeaders) {
+                PlayerPlaybackNetworking.rememberFallbackUserAgentHost(url)
+            }
+        }
+    }
+
+    class StartupState(val idle: Boolean, val cacheSec: Double)
+
+    suspend fun startupState(): StartupState? {
+        if (released.get()) return null
+        return withContext(mpvDispatcher) {
+            if (released.get()) return@withContext null
+            runCatching {
+                if (mpv.getPropertyDouble("time-pos") != null) isFileLoaded = true
+                StartupState(
+                    idle = mpv.getPropertyBoolean("idle-active") == true,
+                    cacheSec = mpv.getPropertyDouble("demuxer-cache-duration") ?: 0.0,
+                )
+            }.getOrNull()
+        }
+    }
+
+    fun stopLoading() {
+        executeMpv { mpv.command("stop") }
     }
 
     private fun String.toMpvSource(): String =
@@ -1553,11 +1783,23 @@ private class NuvioLibmpvView(
         val paused = mpv.getPropertyBoolean("pause") ?: true
         val pausedForCache = mpv.getPropertyBoolean("paused-for-cache") ?: false
         val idle = mpv.getPropertyBoolean("core-idle") ?: false
-        val ended = mpv.getPropertyBoolean("eof-reached") ?: false
+        val reachedEof = mpv.getPropertyBoolean("eof-reached") ?: false
         val seeking = mpv.getPropertyBoolean("seeking") ?: false
         val cacheBufferingState = mpv.getPropertyInt("cache-buffering-state")
         val durationMs = mpv.getPropertyDouble("duration").toMillis()
-        val positionMs = mpv.getPropertyDouble("time-pos").toMillis()
+        val positionMs = mpv.getPropertyDouble("time-pos")
+            ?.let { timePos ->
+                mpvPlaybackPositionSec(
+                    timePosSec = timePos,
+                    audioPtsSec = mpv.getPropertyDouble("audio-pts"),
+                    seeking = seeking,
+                    audioDelaySec = mpv.getPropertyDouble("audio-delay") ?: 0.0,
+                ).toMillis()
+            }
+            ?.also { lastPositionMs = it }
+            ?: lastPositionMs
+        stoppedEarly = reachedEof && isEarlyMpvEnd(currentSourceUrl, positionMs, durationMs)
+        val ended = reachedEof && !stoppedEarly
         val cachePositionMs = mpv.getPropertyDouble("demuxer-cache-time").toMillis()
         val isCacheBuffering = cacheBufferingState != null && cacheBufferingState in 0 until 100
         val isLoading = pausedForCache ||
@@ -1645,7 +1887,11 @@ private class NuvioLibmpvView(
 
              override fun retry() {
                  val canPlay = context.canStartVideoPlayback()
-                 executeMpv { loadCurrentSourceNow(playWhenReady = canPlay) }
+                 executeMpv {
+                     val resumePositionMs = lastPositionMs
+                     resetUserAgentNow()
+                     loadCurrentSourceNow(playWhenReady = canPlay, resumePositionMs = resumePositionMs)
+                 }
              }
 
              override suspend fun getMediaInfo(): PlayerMediaInfo = mediaInfo()
@@ -1816,14 +2062,9 @@ private class NuvioLibmpvView(
     }
 
     private fun applyRequestHeadersNow(headers: Map<String, String>) {
-        val userAgent = headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
-        if (!userAgent.isNullOrBlank()) {
-            mpv.setPropertyString("user-agent", userAgent)
-        }
-        val serialized = headers
-            .filterKeys { !it.equals("User-Agent", ignoreCase = true) }
-            .map { (key, value) -> "${key}: ${value.replace(",", "\\,")}" }
-            .joinToString(",")
+        // Always set: it stays from the last file otherwise.
+        mpv.setPropertyString("user-agent", PlayerPlaybackNetworking.effectiveUserAgent(headers))
+        val serialized = mpvHeaderFields(headers)
         mpv.setPropertyString("http-header-fields", serialized)
     }
 
