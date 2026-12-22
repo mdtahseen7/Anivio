@@ -1,0 +1,114 @@
+name: Anime lists sync
+
+# Rebuilds Anivio's copy of Fribb's anime-lists (with the fixes in data/anime-lists/overrides.json)
+# and saves it as anime-list.json on the `anime-lists` branch. See data/anime-lists/README.md.
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+    inputs:
+      allow_shrink:
+        description: "Publish even if Fribb's list lost more than 10% of its useful rows"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - 'data/anime-lists/**'
+      - 'scripts/build-anime-list.py'
+      - 'scripts/test_build_anime_list.py'
+      - '.github/workflows/anime-lists-sync.yml'
+  pull_request:
+    paths:
+      - 'data/anime-lists/**'
+      - 'scripts/build-anime-list.py'
+      - 'scripts/test_build_anime_list.py'
+      - '.github/workflows/anime-lists-sync.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anime-lists-sync
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_URL: https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-mini.json
+  BRANCH: anime-lists
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test the build script
+        run: python scripts/test_build_anime_list.py
+      - name: Check the fixes file
+        run: python scripts/build-anime-list.py --check-overrides data/anime-lists/overrides.json
+      - name: Download Fribb's list
+        run: curl -fsSL --retry 3 --retry-delay 10 --max-time 180 -o "$RUNNER_TEMP/upstream.json" "$UPSTREAM_URL"
+      - name: Read the published copy
+        run: |
+          if git fetch --depth 1 origin "$BRANCH" 2>/dev/null; then
+            git show FETCH_HEAD:anime-list.json > "$RUNNER_TEMP/previous.json" || rm -f "$RUNNER_TEMP/previous.json"
+          else
+            echo "No published copy yet."
+          fi
+      - name: Build the copy
+        env:
+          ALLOW_SHRINK: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_shrink && '--allow-shrink' || '' }}
+        run: |
+          python scripts/build-anime-list.py \
+            --upstream "$RUNNER_TEMP/upstream.json" \
+            --overrides data/anime-lists/overrides.json \
+            --previous "$RUNNER_TEMP/previous.json" \
+            --out out/anime-list.json $ALLOW_SHRINK
+          cp data/anime-lists/BRANCH_README.md out/README.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: anime-list
+          path: out/
+          retention-days: 3
+
+  publish:
+    needs: build
+    # Pull requests only check the fixes; only main, the schedule and a manual run publish.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/download-artifact@v8
+        with:
+          name: anime-list
+          path: ${{ runner.temp }}/out
+      - name: Commit to the anime-lists branch if anything changed
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          dir="$RUNNER_TEMP/branch"
+          if git fetch --depth 1 origin "$BRANCH" 2>/dev/null; then
+            git worktree add -B "$BRANCH" "$dir" FETCH_HEAD
+          else
+            git worktree add --orphan -b "$BRANCH" "$dir"
+          fi
+          cp "$RUNNER_TEMP/out/anime-list.json" "$RUNNER_TEMP/out/README.md" "$dir/"
+          cd "$dir"
+          git add anime-list.json README.md
+          if git diff --cached --quiet; then
+            echo "The copy is already up to date."
+            exit 0
+          fi
+          rows=$(python3 -c 'import json; print(len(json.load(open("anime-list.json"))))')
+          git commit -q -m "Update anime-list.json ($rows rows)"
+          git push origin "HEAD:refs/heads/$BRANCH"
