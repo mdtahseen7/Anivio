@@ -799,12 +799,6 @@
     <string name="settings_playback_regex_preset_quality_4k_remux">4K / Remux</string>
     <string name="settings_playback_regex_preset_quality_720p_smaller">720p / Mindre</string>
     <string name="settings_playback_regex_preset_web_sources">WEB-kilder</string>
-    <string name="settings_playback_render_type">Libass render-modus</string>
-    <string name="settings_playback_render_type_cues">Standard cues</string>
-    <string name="settings_playback_render_type_effects_canvas">Effects Canvas</string>
-    <string name="settings_playback_render_type_effects_opengl">Effects OpenGL</string>
-    <string name="settings_playback_render_type_overlay_canvas">Overlay Canvas</string>
-    <string name="settings_playback_render_type_overlay_opengl">Overlay OpenGL (anbefalt)</string>
     <string name="settings_playback_reuse_last_link">Gjenbruk siste lenke</string>
     <string name="settings_playback_reuse_last_link_description">Auto-spill siste fungerende strøm for samme film/episode hvis cachen fortsatt er gyldig</string>
     <string name="settings_playback_secondary_audio_language">Sekundært lydspråk</string>

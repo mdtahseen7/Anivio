@@ -1,5 +1,8 @@
 <resources>
     <string name="enhancement_credits_title">Video enhancement credits</string>
+    <string name="libass_credit_title">nuvio-libass and libass</string>
+    <string name="libass_credit_body">Draws ASS/SSA subtitles in the ExoPlayer engine.</string>
+    <string name="libass_credit_license">nuvio-libass is GPL-3.0 and builds on Plezy (GPL-3.0) and libass-android (Apache-2.0). libass is under the ISC license.</string>
     <string name="enhancement_credit_anime4k_title">Anime4K</string>
     <string name="enhancement_credit_anime4k_body">On-device anime restoration and upscaling shaders by bloc97 and contributors. Copyright © 2019–2021 bloc97.</string>
     <string name="enhancement_credit_anime4k_license">MIT License. Copyright and permission notices are included with the bundled shader sources.</string>
