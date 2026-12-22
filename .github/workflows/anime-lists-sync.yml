@@ -1,7 +1,8 @@
 name: Anime lists sync
 
-# Rebuilds Anivio's copy of Fribb's anime-lists (with the fixes in data/anime-lists/overrides.json)
-# and saves it as anime-list.json on the `anime-lists` branch. See data/anime-lists/README.md.
+# Rebuilds Anivio's copy of Fribb's anime-lists (with gaps filled from AniBridge's mappings and the
+# fixes in data/anime-lists/overrides.json) and saves it as anime-list.json on the `anime-lists`
+# branch. See data/anime-lists/README.md.
 
 on:
   schedule:
@@ -9,7 +10,11 @@ on:
   workflow_dispatch:
     inputs:
       allow_shrink:
-        description: "Publish even if Fribb's list lost more than 10% of its useful rows"
+        description: "Publish even if the copy would lose more than 10% of its useful rows"
+        type: boolean
+        default: false
+      skip_anibridge:
+        description: "Build without AniBridge, if its file is gone or broken (tick allow_shrink too)"
         type: boolean
         default: false
   push:
@@ -35,6 +40,7 @@ concurrency:
 
 env:
   UPSTREAM_URL: https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-mini.json
+  ANIBRIDGE_URL: https://github.com/anibridge/anibridge-mappings/releases/download/v3/mappings.min.json
   BRANCH: anime-lists
 
 jobs:
@@ -52,6 +58,9 @@ jobs:
         run: python scripts/build-anime-list.py --check-overrides data/anime-lists/overrides.json
       - name: Download Fribb's list
         run: curl -fsSL --retry 3 --retry-delay 10 --max-time 180 -o "$RUNNER_TEMP/upstream.json" "$UPSTREAM_URL"
+      - name: Download AniBridge's mappings
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.skip_anibridge) }}
+        run: curl -fsSL --retry 3 --retry-delay 10 --max-time 180 -o "$RUNNER_TEMP/anibridge.json" "$ANIBRIDGE_URL"
       - name: Read the published copy
         run: |
           if git fetch --depth 1 origin "$BRANCH" 2>/dev/null; then
@@ -62,9 +71,12 @@ jobs:
       - name: Build the copy
         env:
           ALLOW_SHRINK: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_shrink && '--allow-shrink' || '' }}
+          SKIP_ANIBRIDGE: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_anibridge }}
         run: |
+          anibridge=(--anibridge "$RUNNER_TEMP/anibridge.json")
+          if [ "$SKIP_ANIBRIDGE" = true ]; then anibridge=(); fi
           python scripts/build-anime-list.py \
-            --upstream "$RUNNER_TEMP/upstream.json" \
+            --upstream "$RUNNER_TEMP/upstream.json" "${anibridge[@]}" \
             --overrides data/anime-lists/overrides.json \
             --previous "$RUNNER_TEMP/previous.json" \
             --out out/anime-list.json $ALLOW_SHRINK

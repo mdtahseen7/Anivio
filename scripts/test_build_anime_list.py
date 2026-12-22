@@ -1,7 +1,10 @@
+import contextlib
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("anime_list", Path(__file__).with_name("build-anime-list.py"))
@@ -27,6 +30,22 @@ def filler(count, start=1_000_000):
 
 
 UPSTREAM = filler(anime_list.MIN_UPSTREAM_ROWS) + [ICEBLADE_TWO]
+
+
+def anibridge(entries, padding=anime_list.MIN_ANIBRIDGE_ENTRIES):
+    """An AniBridge file big enough to pass the size check, plus the given entries."""
+    document = {"$meta": {"schema_version": "3.0.3", "generated_on": "2026-12-21T08:28:59Z"}}
+    for n in range(padding):
+        document[f"anilist:{5_000_000 + n}"] = {f"tvdb_show:{5_000_000 + n}:s1": {"1-12": "1-12"}}
+    document.update(entries)
+    return document
+
+
+def fill(row, targets, others=(), overrides=()):
+    """What becomes of one Fribb row when AniBridge has these targets for its AniList id."""
+    index = {("anilist_id", row["anilist_id"]): anime_list.anibridge_links(targets)}
+    rows, _ = anime_list.fill_gaps([row, *others], index, overrides)
+    return rows[0]
 
 
 def find(rows, anilist_id=None, mal_id=None):
@@ -127,6 +146,131 @@ class OverridesTest(unittest.TestCase):
                 anime_list.validate_overrides(document)
 
 
+class EpisodeShiftTest(unittest.TestCase):
+    def test_one_plain_run(self):
+        for episodes, shift in (
+            ({"1-12": "1-12"}, 0), ({"1-12": "13-24"}, 12), ({"1": "3"}, 2), ({"1-": "1-"}, 0), ({"1-": "14-"}, 13),
+        ):
+            self.assertEqual(shift, anime_list.episode_shift(episodes), episodes)
+
+    def test_anything_one_season_and_offset_cannot_describe(self):
+        for episodes in (
+            {}, None, {"1-8": "1-8", "10-17": "9-16"}, {"2-13": "1-12"}, {"1-12": "1-13"}, {"1-12": "1-6,8-13"},
+            {"1-51": "1-102|-2"}, {"1-3": "1|3"}, {"1-12": "1-"}, {"1-": "1-12"}, {"1": "1-4"}, {"1-12": "0-11"}, {"x": "1"},
+        ):
+            self.assertIsNone(anime_list.episode_shift(episodes), episodes)
+
+
+class AniBridgeTest(unittest.TestCase):
+    EMPTY = {"type": "TV", "anilist_id": 10, "mal_id": 20}
+
+    def test_fills_ids_season_and_offset_for_both_sites(self):
+        row = fill(self.EMPTY, {
+            "mal:20": {"1-12": "1-12"}, "anidb:3:R": {"1-12": "1-12"},
+            "tvdb_show:7:s2": {"1-12": "1-12"}, "tmdb_show:8:s1": {"1-12": "13-24"},
+        })
+        self.assertEqual({
+            **self.EMPTY, "tvdb_id": 7, "themoviedb_id": {"tv": 8}, "season": {"tvdb": 2, "tmdb": 1},
+            "episode_offset": {"tmdb": 12},
+        }, row)
+
+    def test_fills_only_the_site_fribb_lacks(self):
+        half = {**self.EMPTY, "tvdb_id": 7, "season": {"tvdb": 2}, "episode_offset": {"tvdb": 12}}
+        row = fill(half, {"tvdb_show:7:s2": {"1-12": "13-24"}, "tmdb_show:8:s2": {"1-12": "1-12"}})
+        self.assertEqual({**half, "themoviedb_id": {"tv": 8}, "season": {"tvdb": 2, "tmdb": 2}}, row)
+
+    def test_fills_a_season_fribb_left_out_for_the_same_show(self):
+        row = fill({**self.EMPTY, "themoviedb_id": {"tv": 8}}, {"tmdb_show:8:s1": {"1-100": "1-100"}})
+        self.assertEqual({"tmdb": 1}, row["season"])
+
+    def test_nothing_is_used_when_the_two_lists_disagree(self):
+        extra = {"tmdb_show:8:s2": {"1-12": "1-12"}}
+        base = {**self.EMPTY, "tvdb_id": 7, "season": {"tvdb": 2}}
+        for row, targets in (
+            (base, {"tvdb_show:9:s2": {"1-12": "1-12"}}),
+            (base, {"tvdb_show:7:s1": {"1-12": "1-12"}}),
+            (base, {"tvdb_show:7:s2": {"1-12": "13-24"}}),
+            (base, {"mal:21": {"1-12": "1-12"}}),
+            ({**base, "season": {"tvdb": 0}}, {"tvdb_show:7:s2": {"1-12": "1-12"}}),
+            ({**self.EMPTY, "tvdb_id": 7, "episode_offset": {"tvdb": 277}}, {"tvdb_show:7:s8": {"1-12": "1-12"}}),
+        ):
+            self.assertEqual(row, fill(row, {**extra, **targets}), targets)
+
+    def test_specials_and_entries_spread_over_seasons_are_not_used(self):
+        self.assertEqual(self.EMPTY, fill(self.EMPTY, {"tvdb_show:7:s0": {"1-2": "1-2"}}))
+        self.assertEqual(self.EMPTY, fill(self.EMPTY, {
+            "tvdb_show:7:s1": {"1-12": "1-12"}, "tvdb_show:7:s2": {"13-24": "1-12"},
+        }))
+
+    def test_a_spot_another_anime_holds_is_left_alone(self):
+        targets = {"tvdb_show:7:s1": {"1-12": "1-12"}}
+        season_one = {"type": "TV", "anilist_id": 11, "mal_id": 21, "tvdb_id": 7, "season": {"tvdb": 1}}
+        self.assertEqual(self.EMPTY, fill(self.EMPTY, targets, [season_one]))
+        # The same anime listed twice by Fribb is not another anime.
+        twin = {"type": "TV", "mal_id": 20, "tvdb_id": 7, "season": {"tvdb": 1}}
+        self.assertEqual(7, fill({"type": "TV", "anilist_id": 10}, {**targets, "mal:20": {"1": "1"}}, [twin])["tvdb_id"])
+
+    def test_two_gaps_never_get_the_same_spot(self):
+        links = anime_list.anibridge_links({"tvdb_show:7:s1": {"1-12": "1-12"}})
+        rows, changed = anime_list.fill_gaps(
+            [self.EMPTY, {"anilist_id": 11, "mal_id": 21}], {("anilist_id", 10): links, ("anilist_id", 11): links},
+        )
+        self.assertEqual([("anilist_id", 10)], changed)
+        self.assertNotIn("tvdb_id", rows[1])
+
+    def test_films_get_a_film_id_only(self):
+        targets = {"tmdb_movie:9": {"1": "1"}, "tvdb_show:7:s1": {"1": "1"}}
+        film = {"type": "MOVIE", "anilist_id": 10}
+        self.assertEqual({**film, "themoviedb_id": {"movie": [9]}}, fill(film, targets))
+        under_series = {**film, "themoviedb_id": {"tv": 5}, "season": {"tmdb": 0}}
+        self.assertEqual({**under_series, "themoviedb_id": {"tv": 5, "movie": [9]}}, fill(under_series, targets))
+        known = {**film, "themoviedb_id": {"movie": [3]}}
+        self.assertEqual(known, fill(known, targets))
+        self.assertNotIn("themoviedb_id", fill(film, {"tmdb_movie:9": {"1": "1"}, "tmdb_movie:8": {"1": "1"}}))
+        self.assertNotIn("themoviedb_id", fill(self.EMPTY, {"tmdb_movie:9": {"1": "1"}}))
+
+    def test_a_fixed_or_removed_anime_gets_nothing(self):
+        targets = {"tvdb_show:7:s2": {"1-12": "1-12"}, "mal:20": {"1-12": "1-12"}}
+        for fix in ({"anilist_id": 10, "tvdb_id": 5}, {"mal_id": 20, "season": {"tvdb": 1}}, {"mal_id": 20, "remove": True}):
+            self.assertEqual(self.EMPTY, fill(self.EMPTY, targets, overrides=[fix]), fix)
+        self.assertEqual(7, fill(self.EMPTY, targets, overrides=[{"anilist_id": 10, "kitsu_id": 5}])["tvdb_id"])
+
+    def test_build_adds_gaps_and_fixes_still_win(self):
+        gap = {"type": "TV", "anilist_id": 10, "mal_id": 20, "kitsu_id": 30}
+        document = anibridge({
+            "anilist:10": {"tvdb_show:7:s2": {"1-12": "1-12"}},
+            "anilist:12": {"tvdb_show:900000:s1": {"1-12": "1-12"}, "mal:22": {"1-12": "1-12"}},
+            "mal:23": {"tvdb_show:6:s1": {"1-12": "1-12"}},
+            "anilist:212503": {"tvdb_show:1:s1": {"1-12": "1-12"}},
+        })
+        upstream = UPSTREAM + [gap, {"type": "OVA", "mal_id": 23}]
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            rows = anime_list.build(upstream, [], anibridge=document)
+            fixed = anime_list.build(upstream, [{"anilist_id": 10, "tvdb_id": 5, "season": {"tvdb": 1}}], anibridge=document)
+            removed = anime_list.build(upstream, [{"anilist_id": 10, "remove": True}], anibridge=document)
+        self.assertIn("AniBridge filled", output.getvalue())
+        self.assertEqual({**gap, "tvdb_id": 7, "season": {"tvdb": 2}}, find(rows, 10))
+        self.assertEqual({"anilist_id": 12, "mal_id": 22, "tvdb_id": 900000, "season": {"tvdb": 1}}, find(rows, 12))
+        self.assertEqual(6, find(rows, mal_id=23)["tvdb_id"])
+        self.assertEqual(419502, find(rows, 212503)["tvdb_id"])
+        self.assertEqual({"anilist_id": 10, "tvdb_id": 5, "season": {"tvdb": 1}}, find(fixed, 10))
+        self.assertIsNone(find(removed, 10))
+        without = {anime_list.row_key(row): row for row in anime_list.build(upstream, [])}
+        merged = {anime_list.row_key(row): row for row in rows}
+        self.assertEqual(without, {key: merged[key] for key in without})
+
+    def test_refuses_a_broken_or_shrunken_file(self):
+        for document in ([], {}, {"error": "x"}, anibridge({}, padding=100)):
+            with self.assertRaises(anime_list.SanityError):
+                anime_list.build(UPSTREAM, [], anibridge=document)
+
+    def test_warns_when_the_file_is_old(self):
+        document = anibridge({}, padding=0)
+        self.assertIsNone(anime_list.anibridge_warning(document, datetime(2026, 12, 22, tzinfo=timezone.utc)))
+        self.assertIn("days old", anime_list.anibridge_warning(document, datetime(2027, 3, 1, tzinfo=timezone.utc)))
+        self.assertIn("doesn't say", anime_list.anibridge_warning({}))
+
+
 class SanityTest(unittest.TestCase):
     def test_refuses_a_file_that_is_not_a_list(self):
         with self.assertRaises(anime_list.SanityError):
@@ -149,7 +293,7 @@ class SanityTest(unittest.TestCase):
 
 
 class CommandLineTest(unittest.TestCase):
-    def run_main(self, upstream, overrides, previous=None):
+    def run_main(self, upstream, overrides, previous=None, bridge=None):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             (tmp / "up.json").write_text(json.dumps(upstream))
@@ -160,6 +304,9 @@ class CommandLineTest(unittest.TestCase):
             if previous is not None:
                 (tmp / "prev.json").write_text(json.dumps(previous))
                 args += ["--previous", str(tmp / "prev.json")]
+            if bridge is not None:
+                (tmp / "bridge.json").write_text(json.dumps(bridge))
+                args += ["--anibridge", str(tmp / "bridge.json")]
             code = anime_list.main(args)
             return code, out.read_text()
 
@@ -175,6 +322,11 @@ class CommandLineTest(unittest.TestCase):
 
     def test_bad_upstream_leaves_the_copy_untouched(self):
         code, text = self.run_main([{"anilist_id": 1}], {"entries": []})
+        self.assertEqual(2, code)
+        self.assertEqual("GOOD COPY", text)
+
+    def test_bad_anibridge_file_leaves_the_copy_untouched(self):
+        code, text = self.run_main(UPSTREAM, {"entries": []}, bridge={"error": "gone"})
         self.assertEqual(2, code)
         self.assertEqual("GOOD COPY", text)
 
