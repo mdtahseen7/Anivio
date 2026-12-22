@@ -2481,6 +2481,7 @@
     <string name="network_empty_response_body">Empty response body</string>
     <string name="network_please_check_connection">Please check your connection and try again.</string>
     <string name="network_request_failed_http">Request failed with HTTP %1$d</string>
+    <string name="network_response_too_large">Response is larger than %1$d MB</string>
     <string name="player_addon_subtitle_display_format">%1$s (%2$s)</string>
     <string name="player_error_mpv_unavailable">MPV player engine not available. Please rebuild the app.</string>
     <string name="player_error_unable_to_play_stream">Unable to play this stream.</string>
