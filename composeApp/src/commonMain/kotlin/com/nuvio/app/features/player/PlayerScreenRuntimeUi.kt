@@ -32,7 +32,6 @@ import com.nuvio.app.features.p2p.P2pStreamingState
 import com.nuvio.app.features.p2p.formatP2pMegabytes
 import com.nuvio.app.features.p2p.formatP2pSpeed
 import com.nuvio.app.features.player.skip.NextEpisodeHold
-import com.nuvio.app.isIos
 import com.nuvio.app.features.party.PartyRepository
 import com.nuvio.app.features.settings.IncognitoModeRepository
 import com.nuvio.app.features.watchprogress.isWatchProgressComplete
@@ -230,7 +229,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 initialProgressFraction = activeInitialProgressFraction,
                 initialPositionRequestKey = initialPositionRequestKey,
                 resizeMode = if (partyPanelInset > 0.dp) PlayerResizeMode.Fit else resizeMode,
-                playbackEngine = playbackEngineOverride,
+                playbackEngine = activePlaybackEngine,
                 onInitialPositionHandled = { key, handled ->
                     if (active.value && playbackKey == activePlaybackKey && key == currentInitialPositionRequestKey()) {
                         initialSeekApplied = handled
@@ -240,10 +239,15 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     if (active.value && playbackKey == activePlaybackKey) {
                         playerController = controller
                         playerControllerSourceUrl = activeSourceUrl
+                        carriedPlaybackSpeed?.let(controller::setPlaybackSpeed)
+                        carriedPlaybackSpeed = null
                     }
                 },
                 onSnapshot = { snapshot ->
                     if (!active.value || playbackKey != activePlaybackKey) return@PlatformPlayerSurface
+                    keepSourceIfItStarted(snapshot)
+                    // The source has failed and the next one is being looked up.
+                    if (isFallingBackToNextSource && pendingFallbackMessage != null) return@PlatformPlayerSurface
                     if (offlineSource != null && isEpisode && !finishedOfflinePlayback.value &&
                         errorMessage == null && !IncognitoModeRepository.enabled.value &&
                         !snapshot.isLoading &&
@@ -263,27 +267,12 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 },
                 onConnectionLost = { message ->
                     if (active.value && playbackKey == activePlaybackKey) {
-                        errorMessage = message
-                        controlsVisible = !playerControlsLocked
+                        handlePlaybackFailure(message, PlaybackFailure.ConnectionLost)
                     }
                 },
                 onError = { message ->
                     if (!active.value || playbackKey != activePlaybackKey) return@PlatformPlayerSurface
-                    if (message != null && errorMessage == null) captureSameEpisodeResumePosition()
-                    if (message != null && tryRefreshCredentialedSourceAfterError(message)) {
-                        return@PlatformPlayerSurface
-                    }
-                    errorMessage = message
-                    if (message != null) {
-                        if (!isIos && playerSettingsUiState.autoSwitchPlaybackEngineOnError && automaticallySwitchedSource != activeSourceUrl) {
-                            automaticallySwitchedSource = activeSourceUrl
-                            switchPlaybackEngine()
-                            errorMessage = null
-                            return@PlatformPlayerSurface
-                        }
-                        controlsVisible = !playerControlsLocked
-                        removeFailedStreamFromCache()
-                    }
+                    if (message != null) handlePlaybackFailure(message) else if (!isFallingBackToNextSource) errorMessage = null
                 },
                 )
             }

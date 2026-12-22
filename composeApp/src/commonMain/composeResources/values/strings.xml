@@ -2487,6 +2487,10 @@
     <string name="player_error_try_next_server">Try next server</string>
     <string name="player_error_finding_next_server">Looking for another server…</string>
     <string name="player_error_no_alternate_server">No other server is available.</string>
+    <string name="player_error_other_servers_tried">%1$s\nOther servers tried: %2$d</string>
+    <string name="player_fallback_switching">That server didn't work. Trying %1$s.</string>
+    <string name="settings_playback_auto_fallback">Try the next server automatically</string>
+    <string name="settings_playback_auto_fallback_description">When a server Anivio picked doesn't play, switch to a similar one and keep your place.</string>
     <string name="plugins_badge_disabled">Plugins disabled</string>
     <string name="plugins_badge_enabled">Plugins enabled</string>
     <string name="plugins_badge_providers">%1$d providers</string>

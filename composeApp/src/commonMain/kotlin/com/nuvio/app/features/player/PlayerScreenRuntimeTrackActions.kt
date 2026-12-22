@@ -99,7 +99,8 @@ internal fun PlayerScreenRuntime.persistAddonSubtitlePreference(subtitle: AddonS
 
 internal fun PlayerScreenRuntime.restorePersistedTrackPreferenceIfNeeded() {
     if (trackPreferenceRestoreApplied) return
-    val preference = PlayerTrackPreferenceStorage.load(parentMetaId)
+    val carried = carriedTrackPreference
+    val preference = carried ?: PlayerTrackPreferenceStorage.load(parentMetaId)
     if (preference == null) {
         trackPreferenceRestoreApplied = true
         return
@@ -111,13 +112,20 @@ internal fun PlayerScreenRuntime.restorePersistedTrackPreferenceIfNeeded() {
             !preference.audioLanguage.isNullOrBlank() ||
             !preference.audioName.isNullOrBlank())
     ) {
-        val restoredAudioIndex = findPersistedAudioTrackIndex(audioTracks, preference)
+        // The same track by name first: a file can have several in one language.
+        val sameTrack = carried?.let {
+            audioTracks.firstOrNull { it.label == carried.audioName && it.language == carried.audioLanguage }
+        }
+        val restoredAudioIndex = sameTrack?.index ?: findPersistedAudioTrackIndex(audioTracks, preference)
         if (restoredAudioIndex >= 0 && restoredAudioIndex != selectedAudioIndex) {
             playerController?.selectAudioTrack(restoredAudioIndex)
             selectedAudioIndex = restoredAudioIndex
         }
-        preferredAudioSelectionApplied = true
+        // Without the carried language on this source, the usual language preference decides.
+        preferredAudioSelectionApplied = carried == null || restoredAudioIndex >= 0
     }
+    // Restored once its own tracks are known.
+    if (carried != null && audioTracks.isEmpty() && subtitleTracks.isEmpty()) return
 
     when (preference.subtitleType) {
         PersistedSubtitleSelectionType.DISABLED -> {
@@ -174,6 +182,41 @@ internal fun PlayerScreenRuntime.restorePersistedTrackPreferenceIfNeeded() {
     }
 
     trackPreferenceRestoreApplied = true
+    carriedTrackPreference = null
+}
+
+/**
+ * Remembers the audio, subtitles and speed in use, so that another source or engine for the same
+ * episode starts with them. Tracks go by language and name: their ids mean nothing elsewhere.
+ */
+internal fun PlayerScreenRuntime.carryPlaybackChoices() {
+    playbackSnapshot.playbackSpeed.takeIf { it > 0f && playbackSnapshot.durationMs > 0L }?.let { speed ->
+        carriedPlaybackSpeed = speedBoostRestoreSpeed ?: speed
+    }
+    val audio = audioTracks.firstOrNull { it.index == selectedAudioIndex }
+    val addonSubtitle = selectedAddonSubtitle.takeIf { useCustomSubtitles }
+    val subtitle = subtitleTracks.firstOrNull { it.index == selectedSubtitleIndex }
+    // Nothing has played yet: what an earlier switch carried, or the saved preference, still holds.
+    if (audio == null && addonSubtitle == null && subtitle == null) return
+    val choice = PersistedPlayerTrackPreference(audioLanguage = audio?.language, audioName = audio?.label)
+    carriedTrackPreference = when {
+        addonSubtitle != null -> choice.copy(
+            subtitleType = PersistedSubtitleSelectionType.ADDON,
+            subtitleLanguage = addonSubtitle.language,
+            subtitleName = addonSubtitle.display,
+            addonSubtitleId = addonSubtitle.id,
+            addonSubtitleUrl = addonSubtitle.url,
+            addonSubtitleAddonName = addonSubtitle.addonName,
+        )
+        subtitle != null -> choice.copy(
+            subtitleType = PersistedSubtitleSelectionType.INTERNAL,
+            subtitleLanguage = subtitle.language,
+            subtitleName = subtitle.label,
+            subtitleIsForced = subtitle.isForced,
+        )
+        isUserExplicitSubtitleSelection -> choice.copy(subtitleType = PersistedSubtitleSelectionType.DISABLED)
+        else -> choice
+    }
 }
 
 internal fun PlayerScreenRuntime.refreshTracks() {
