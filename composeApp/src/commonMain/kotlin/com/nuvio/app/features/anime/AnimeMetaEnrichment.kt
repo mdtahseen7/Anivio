@@ -7,15 +7,22 @@ import com.nuvio.app.core.anilist.TvdbArtwork
 import com.nuvio.app.core.anilist.TvdbClient
 import com.nuvio.app.core.anilist.TvdbEpisode
 import com.nuvio.app.core.anivio.AnivioMedia
-import com.nuvio.app.core.anilist.episodeDerivedSeason
 import com.nuvio.app.core.anilist.kitsuId
 import com.nuvio.app.core.anilist.mappedSeasonNumber
+import com.nuvio.app.core.anilist.tmdbId
+import com.nuvio.app.core.anilist.tmdbSeasonNumber
 import com.nuvio.app.core.anilist.tvdbId
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
+import com.nuvio.app.core.time.parseEpisodeReleaseEpochMs
 import com.nuvio.app.features.anilist.ANILIST_SEASON
 import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.tmdb.TmdbEpisodeEnrichment
+import com.nuvio.app.features.tmdb.TmdbMetadataService
+import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 
 /**
  * Per-title metadata gathered from the sources that sit behind whichever provider is active.
@@ -31,6 +38,8 @@ data class AnimeEnrichment(
     val kitsuEpisodes: Map<Int, KitsuEpisode> = emptyMap(),
     val tvdbEpisodes: Map<Int, TvdbEpisode> = emptyMap(),
     val tvdbArtwork: TvdbArtwork = TvdbArtwork(),
+    /** TMDB's synopses for episodes no other source describes, by this entry's episode number. */
+    val tmdbOverviews: Map<Int, String> = emptyMap(),
     val anivioMedia: AnivioMedia? = null,
     val mappedSeason: Int? = null,
     /**
@@ -68,7 +77,8 @@ suspend fun loadAnimeEnrichment(
     // ani.zip serves the same TVDB record these two lookups exist to supplement, so on a finished
     // show it usually already carries every title, still and overview. Asking anyway cost a TVDB
     // request plus up to five sequential Kitsu pages for data we had — the single largest source of
-    // avoidable traffic on a details open. Each is now requested only for what is actually missing.
+    // avoidable traffic on a details open. Each is now requested only for what is actually missing,
+    // a missing synopsis included.
     val gaps = aniZip.episodeGaps(expectedEpisodeCount, isMovie)
 
     // The one case where ani.zip having an image is not good enough. ani.zip and TVDB model a
@@ -77,7 +87,7 @@ suspend fun loadAnimeEnrichment(
     // single-cour show the two are the same show and the request is pure waste.
     val mapsToLaterSeason = !isMovie && (mappedSeason ?: 1) > 1
 
-    return coroutineScope {
+    val gathered = coroutineScope {
         // No error trapping here on purpose: KitsuClient and TvdbClient already log and degrade to
         // empty on failure, and wrapping them would also swallow CancellationException, which would
         // detach these requests from the caller's scope when a screen is closed mid-load.
@@ -97,11 +107,10 @@ suspend fun loadAnimeEnrichment(
             // nothing for a sequel: wrong stills and wrong titles look like corruption.
             if (seriesId == null || mappedSeason == null) {
                 emptyMap()
-            } else if (!gaps.needsTitles && !gaps.needsThumbnails) {
+            } else if (!gaps.needsTitles && !gaps.needsThumbnails && !gaps.needsOverviews) {
                 emptyMap()
             } else {
-                TvdbClient.episodes(seriesId = seriesId, seasonNumber = mappedSeason)
-                    .shiftedForFallbackOffset(aniZip)
+                TvdbClient.episodes(seriesId).forEntry(aniZip, expectedEpisodeCount)
             }
         }
         // Always worth asking: ani.zip offers one pre-picked image per type, this picks by score and
@@ -120,26 +129,150 @@ suspend fun loadAnimeEnrichment(
             mappedSeason = mappedSeason,
         )
     }
+    if (!gaps.needsOverviews) return gathered
+
+    // Kitsu and TMDB are only asked for synopses once ani.zip and TheTVDB have left some blank.
+    val episodeCount = entryEpisodeCount(expectedEpisodeCount, gathered)
+    val withoutSynopsis = gathered.missingOverviews(episodeCount).toSet()
+    val withKitsu = if (gathered.kitsuEpisodes.isEmpty() && withoutSynopsis.isNotEmpty()) {
+        val synopses = aniZip.kitsuId()?.let { KitsuClient.episodes(it, expectedEpisodeCount) }.orEmpty()
+            // This title's stills were complete without Kitsu, so only its words are used.
+            .filterKeys { it in withoutSynopsis }
+            .mapValues { (number, episode) -> KitsuEpisode(number = number, synopsis = episode.synopsis) }
+        gathered.copy(kitsuEpisodes = synopses)
+    } else {
+        gathered
+    }
+    val missing = withKitsu.missingOverviews(episodeCount)
+    if (missing.isEmpty()) return withKitsu
+    return withKitsu.copy(tmdbOverviews = tmdbOverviews(withKitsu, missing))
+}
+
+/** Episodes nobody has described yet. */
+private fun AnimeEnrichment.missingOverviews(episodeCount: Int): List<Int> =
+    (1..episodeCount).filter { overviewFor(it).isNullOrBlank() }
+
+private fun AnimeEnrichment.overviewFor(number: Int): String? =
+    aniZip?.episodes?.get(number.toString())?.overviewText
+        ?: tvdbEpisodes[number]?.overview
+        ?: kitsuEpisodes[number]?.synopsis
+        ?: tmdbOverviews[number]
+
+private suspend fun tmdbOverviews(enrichment: AnimeEnrichment, missing: List<Int>): Map<Int, String> {
+    val aniZip = enrichment.aniZip ?: return emptyMap()
+    val tmdbId = aniZip.tmdbId() ?: return emptyMap()
+    val season = aniZip.tmdbSeasonNumber() ?: return emptyMap()
+    val settings = TmdbSettingsRepository.snapshot()
+    // "Episode titles, overviews, thumbnails, and runtime from TMDB" has its own switch.
+    if (!settings.enabled || !settings.hasApiKey || !settings.useEpisodes) return emptyMap()
+    val episodes = withTimeoutOrNull(TMDB_SEASON_TIMEOUT_MS) {
+        TmdbMetadataService.seasonEpisodes(tmdbId, season, settings.language)
+    } ?: return emptyMap()
+    return pickTmdbOverviews(aniZip, missing, episodes) { number ->
+        aniZip.episodes[number.toString()]?.releasedDate
+            ?: enrichment.tvdbEpisodes[number]?.airDate
+            ?: enrichment.kitsuEpisodes[number]?.airDate
+    }
 }
 
 /**
- * Renumbers TheTVDB's season episodes to this entry's own numbering when the season came from
- * Fribb's anime-lists with an episode offset: a second cour filed as episodes 13 to 24 of a TheTVDB
- * season is this entry's episodes 1 to 12. Episodes before the offset belong to the earlier cour and
- * are dropped. ani.zip's own season mapping carries no offset, so it is left as it always was.
+ * TMDB's synopses for this entry's [missing] episodes, from the TMDB season it is mapped to.
+ *
+ * ani.zip's TMDB id comes with TheTVDB's season number, and the two sites do not always cut seasons
+ * in the same place: asking for "season 2" can then return other episodes. So a synopsis is only used
+ * when TMDB gives the episode the air date it is known to have, or, with a date missing on either
+ * side, when Fribb's list names the TMDB season outright. No synopsis beats another season's.
  */
-internal fun Map<Int, TvdbEpisode>.shiftedForFallbackOffset(aniZip: AniZipResponse): Map<Int, TvdbEpisode> {
-    if (aniZip.episodeDerivedSeason() != null) return this
-    val offset = aniZip.fallback?.tvdbEpisodeOffset?.takeIf { it > 0 } ?: return this
-    return entries
-        .filter { (number, _) -> number > offset }
-        .associate { (number, episode) -> (number - offset) to episode.copy(number = number - offset) }
+internal fun pickTmdbOverviews(
+    aniZip: AniZipResponse,
+    missing: List<Int>,
+    seasonEpisodes: Map<Int, TmdbEpisodeEnrichment>,
+    airDateOf: (Int) -> String?,
+): Map<Int, String> {
+    val listedSeason = aniZip.fallback?.tmdbSeason != null
+    val result = mutableMapOf<Int, String>()
+    for (number in missing) {
+        val tmdbNumber = if (listedSeason) {
+            number + (aniZip.fallback?.tmdbEpisodeOffset ?: 0)
+        } else {
+            aniZip.episodes[number.toString()]?.episodeNumber ?: number
+        }
+        val episode = seasonEpisodes[tmdbNumber] ?: continue
+        val overview = episode.overview?.takeIf { it.isNotBlank() } ?: continue
+        val ours = parseEpisodeReleaseEpochMs(airDateOf(number))
+        val theirs = parseEpisodeReleaseEpochMs(episode.airDate)
+        val matches = if (ours != null && theirs != null) {
+            abs(ours - theirs) <= SAME_AIR_DATE_MS
+        } else {
+            listedSeason
+        }
+        if (matches) result[number] = overview
+    }
+    return result
 }
+
+private const val TMDB_SEASON_TIMEOUT_MS = 5_000L
+
+/** Two days: databases disagree by one over time zones, and episodes are a week apart. */
+private const val SAME_AIR_DATE_MS = 2L * 24 * 60 * 60 * 1000
+
+/**
+ * This entry's episodes out of TheTVDB's list for the whole show, by this entry's own numbering.
+ *
+ * ani.zip names the TheTVDB season and episode of each episode it knows, which is exact even where a
+ * second cour continues the first one's numbering (its episode 1 is then TheTVDB's episode 13).
+ * Episodes ani.zip has not listed yet continue from there. Without an episode list from ani.zip, the
+ * season and offset come from Fribb's anime-lists. Nothing outside the mapped season is ever used for
+ * a guess, so a sequel cannot be shown with season 1's episodes, and nothing past
+ * [expectedEpisodeCount]: the rest of a split season belongs to the next entry.
+ */
+internal fun List<TvdbEpisode>.forEntry(
+    aniZip: AniZipResponse,
+    expectedEpisodeCount: Int?,
+): Map<Int, TvdbEpisode> {
+    val bySeasonAndNumber = associateBy { it.seasonNumber to it.number }
+    val listed = aniZip.episodes.mapNotNull { (key, episode) ->
+        val number = key.toIntOrNull() ?: return@mapNotNull null
+        val season = episode.seasonNumber ?: return@mapNotNull null
+        Triple(number, season, episode.episodeNumber ?: number)
+    }
+    val result = mutableMapOf<Int, TvdbEpisode>()
+    for ((number, season, tvdbNumber) in listed) {
+        bySeasonAndNumber[season to tvdbNumber]?.let { result[number] = it.copy(number = number) }
+    }
+
+    val lastListed = listed.maxByOrNull { it.first }
+    val season = lastListed?.second ?: aniZip.mappedSeasonNumber() ?: return result
+    val offset = lastListed?.let { (number, _, tvdbNumber) -> tvdbNumber - number }
+        ?: aniZip.fallback?.tvdbEpisodeOffset
+        ?: 0
+    for (episode in this) {
+        val number = episode.number - offset
+        val isNext = number > (lastListed?.first ?: 0) && number <= (expectedEpisodeCount?.takeIf { it > 0 } ?: number)
+        if (episode.seasonNumber == season && isNext) {
+            result[number] = episode.copy(number = number)
+        }
+    }
+    return result
+}
+
+/** The most episodes any source knows of; 0 when none says. */
+private fun entryEpisodeCount(episodeCount: Int?, enrichment: AnimeEnrichment): Int = listOfNotNull(
+    episodeCount?.takeIf { it > 0 },
+    enrichment.aniZip?.episodeCount?.takeIf { it > 0 },
+    enrichment.aniZip?.episodes?.keys?.mapNotNull(String::toIntOrNull)?.maxOrNull(),
+    enrichment.anivioMedia?.episodes?.takeIf { it > 0 },
+    enrichment.kitsuEpisodes.keys.maxOrNull(),
+    enrichment.tvdbEpisodes.keys.maxOrNull(),
+    enrichment.airingScheduleByEpisode.keys.maxOrNull(),
+    enrichment.nextAiringEpisodeNumber?.takeIf { it > 0 },
+).maxOrNull() ?: 0
 
 /** What ani.zip is missing for the episodes that will actually be rendered. */
 private data class AniZipEpisodeGaps(
     val needsTitles: Boolean,
     val needsThumbnails: Boolean,
+    val needsOverviews: Boolean,
 )
 
 /**
@@ -153,23 +286,29 @@ private fun AniZipResponse.episodeGaps(
     expectedEpisodeCount: Int?,
     isMovie: Boolean,
 ): AniZipEpisodeGaps {
-    if (isMovie) return AniZipEpisodeGaps(needsTitles = false, needsThumbnails = false)
+    if (isMovie) return AniZipEpisodeGaps(needsTitles = false, needsThumbnails = false, needsOverviews = false)
 
     val total = expectedEpisodeCount?.takeIf { it > 0 }
         ?: episodeCount?.takeIf { it > 0 }
         ?: episodes.keys.mapNotNull(String::toIntOrNull).maxOrNull()
         // Nothing to size the walk with. Ask both sources rather than render bare episodes.
-        ?: return AniZipEpisodeGaps(needsTitles = true, needsThumbnails = true)
+        ?: return AniZipEpisodeGaps(needsTitles = true, needsThumbnails = true, needsOverviews = true)
 
     var missingTitles = false
     var missingThumbnails = false
+    var missingOverviews = false
     for (number in 1..total) {
         val episode = episodes[number.toString()]
         if (episode?.displayTitle.isNullOrBlank()) missingTitles = true
         if (episode?.image.isNullOrBlank()) missingThumbnails = true
-        if (missingTitles && missingThumbnails) break
+        if (episode?.overviewText.isNullOrBlank()) missingOverviews = true
+        if (missingTitles && missingThumbnails && missingOverviews) break
     }
-    return AniZipEpisodeGaps(needsTitles = missingTitles, needsThumbnails = missingThumbnails)
+    return AniZipEpisodeGaps(
+        needsTitles = missingTitles,
+        needsThumbnails = missingThumbnails,
+        needsOverviews = missingOverviews,
+    )
 }
 
 /**
@@ -193,16 +332,7 @@ fun buildEnrichedEpisodes(
     fallbackTitle: (Int) -> String,
 ): List<MetaVideo> {
     val aniZip = enrichment.aniZip
-    val total = listOfNotNull(
-        episodeCount?.takeIf { it > 0 },
-        aniZip?.episodeCount?.takeIf { it > 0 },
-        aniZip?.episodes?.keys?.mapNotNull(String::toIntOrNull)?.maxOrNull(),
-        enrichment.anivioMedia?.episodes?.takeIf { it > 0 },
-        enrichment.kitsuEpisodes.keys.maxOrNull(),
-        enrichment.tvdbEpisodes.keys.maxOrNull(),
-        enrichment.airingScheduleByEpisode.keys.maxOrNull(),
-        enrichment.nextAiringEpisodeNumber?.takeIf { it > 0 },
-    ).maxOrNull() ?: return emptyList()
+    val total = entryEpisodeCount(episodeCount, enrichment).takeIf { it > 0 } ?: return emptyList()
     val displaySeason = animeDisplaySeason(seriesTitle, aniZip)
 
     return (1..total).map { number ->
@@ -227,7 +357,7 @@ fun buildEnrichedEpisodes(
             season = ANILIST_SEASON,
             displaySeasonNumber = displaySeason,
             episode = number,
-            overview = episode?.overviewText ?: tvdb?.overview ?: kitsu?.synopsis,
+            overview = enrichment.overviewFor(number),
             runtime = episode?.runtimeMinutes ?: tvdb?.runtimeMinutes ?: kitsu?.runtimeMinutes,
             rating = episode?.ratingValue,
             airingAtEpochMs = enrichment.airingScheduleByEpisode[number],

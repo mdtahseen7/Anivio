@@ -1,7 +1,7 @@
 package com.nuvio.app.core.anilist
 
 import com.nuvio.app.features.anime.animeDisplaySeason
-import com.nuvio.app.features.anime.shiftedForFallbackOffset
+import com.nuvio.app.features.anime.forEntry
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -191,8 +191,8 @@ class FribbFallbackTest {
     fun secondCourInTheSameTvdbSeasonIsRenumbered() {
         val row = icebladeTwoRow.copy(season = FribbSeasonNumbers(2, 2), episodeOffset = FribbSeasonNumbers(12, 12))
         val merged = assertNotNull(mergeFribbFallback(null, row, icebladeTwo, isMovie = false))
-        val tvdbSeason = (1..24).associateWith { n -> TvdbEpisode(number = n, seasonNumber = 2, title = "tvdb $n") }
-        val shifted = tvdbSeason.shiftedForFallbackOffset(merged)
+        val tvdbSeason = (1..24).map { n -> TvdbEpisode(number = n, seasonNumber = 2, title = "tvdb $n") }
+        val shifted = tvdbSeason.forEntry(merged, expectedEpisodeCount = 12)
         assertEquals((1..12).toSet(), shifted.keys)
         assertEquals("tvdb 13", shifted[1]?.title)
         assertEquals(1, shifted[1]?.number)
@@ -205,8 +205,9 @@ class FribbFallbackTest {
             episodes = episodesInSeason(2),
             fallback = FallbackSeasonMapping(tvdbSeason = 2, tvdbEpisodeOffset = 12),
         )
-        val tvdbSeason = (1..12).associateWith { n -> TvdbEpisode(number = n, seasonNumber = 2) }
-        assertSame(tvdbSeason, tvdbSeason.shiftedForFallbackOffset(zip))
+        val tvdbSeason = (1..12).map { n -> TvdbEpisode(number = n, seasonNumber = 2, title = "tvdb $n") }
+        val own = tvdbSeason.forEntry(zip, expectedEpisodeCount = 12)
+        assertEquals(tvdbSeason.associateBy { it.number }, own)
     }
 
     @Test

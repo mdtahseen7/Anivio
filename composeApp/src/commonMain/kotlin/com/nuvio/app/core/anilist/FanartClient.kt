@@ -3,6 +3,7 @@ package com.nuvio.app.core.anilist
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.addons.httpRequestRaw
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
@@ -49,17 +50,22 @@ object FanartClient {
     private val MOVIE_LOGO_KEYS = listOf("hdmovielogo", "movielogo")
     private val MOVIE_BACKGROUND_KEYS = listOf("movie4kbackground", "moviebackground")
 
-    suspend fun tvArtwork(tvdbId: String): FanartArtwork =
+    /**
+     * Null means fanart.tv gave no answer (offline, throttled, down), which callers must not remember
+     * as "no artwork". An empty [FanartArtwork] is a real answer.
+     */
+    suspend fun tvArtwork(tvdbId: String): FanartArtwork? =
         artwork("tv/$tvdbId", TV_LOGO_KEYS, TV_BACKGROUND_KEYS)
 
-    suspend fun movieArtwork(tmdbId: String): FanartArtwork =
+    /** Keyed by TMDB movie id; null as [tvArtwork]. */
+    suspend fun movieArtwork(tmdbId: String): FanartArtwork? =
         artwork("movies/$tmdbId", MOVIE_LOGO_KEYS, MOVIE_BACKGROUND_KEYS)
 
     private suspend fun artwork(
         path: String,
         logoKeys: List<String>,
         backgroundKeys: List<String>,
-    ): FanartArtwork {
+    ): FanartArtwork? {
         if (!FanartConfig.isConfigured) return FanartArtwork()
 
         cacheMutex.withLock {
@@ -83,7 +89,7 @@ object FanartClient {
             if (response.status == 404) return@runCatching FanartArtwork()
             if (response.status !in 200..299) {
                 log.w { "fanart.tv $path responded ${response.status}" }
-                return@runCatching FanartArtwork()
+                return null
             }
 
             val root = json.parseToJsonElement(response.body).jsonObject
@@ -91,9 +97,13 @@ object FanartClient {
                 logoUrl = root.bestUrl(logoKeys, preferLanguage = true),
                 backgroundUrl = root.bestUrl(backgroundKeys, preferLanguage = false),
             )
-        }.onFailure { error ->
+        }.getOrElse { error ->
+            // Neither a failed request nor a closed screen says the title has no artwork, so neither
+            // is cached: remembering it as a miss hid the logo for a day.
+            if (error is CancellationException) throw error
             log.w(error) { "fanart.tv lookup failed for $path" }
-        }.getOrDefault(FanartArtwork())
+            return null
+        }
 
         cacheMutex.withLock {
             cache.remove(path)

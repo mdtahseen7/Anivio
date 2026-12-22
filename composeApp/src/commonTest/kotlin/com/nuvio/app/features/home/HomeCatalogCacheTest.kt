@@ -3,6 +3,7 @@ package com.nuvio.app.features.home
 import com.nuvio.app.features.catalog.CatalogTarget
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.json.Json
@@ -59,6 +60,17 @@ class HomeCatalogCacheTest {
 
         assertEquals(NOW, snapshot?.storedAtEpochMs)
         assertEquals(NOW - 1_000L, snapshot?.attemptedArtwork?.get("series:anilist:9"))
+    }
+
+    @Test
+    fun `past the cap the newest hero artwork is the part that is kept`() {
+        val artwork = (1..200).associate { "series:anilist:$it" to preview("anilist:$it", logo = "logo-$it") }
+        val payload = assertNotNull(
+            HomeCatalogCache.encodePayload(sections = emptyMap(), heroArtwork = artwork, nowEpochMs = 1_000L),
+        )
+        val restored = assertNotNull(HomeCatalogCache.decodePayload(payload, nowEpochMs = 2_000L)).heroArtwork
+        assertEquals("logo-200", restored["series:anilist:200"]?.logo)
+        assertNull(restored["series:anilist:1"])
     }
 
     @Test

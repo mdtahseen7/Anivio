@@ -7,6 +7,7 @@ import com.nuvio.app.features.anilist.ANILIST_TVDB_TOKEN_CACHE_KEY
 import com.nuvio.app.features.anilist.AniListCacheStorage
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
@@ -115,8 +116,9 @@ private const val ONE_DAY_MS = 24L * 60 * 60 * 1000
  */
 internal val TvdbEpisodesDiskCache = JsonLruDiskCache(
     storageKey = ANILIST_TVDB_EPISODES_CACHE_KEY,
-    valueSerializer = MapSerializer(Int.serializer(), TvdbEpisode.serializer()),
-    version = 1,
+    valueSerializer = ListSerializer(TvdbEpisode.serializer()),
+    // 2: version 1 kept one episode per number, which lost every season after the first.
+    version = 2,
     maxAgeMs = ONE_DAY_MS,
     maxEntries = 120,
     name = "TVDB episodes",

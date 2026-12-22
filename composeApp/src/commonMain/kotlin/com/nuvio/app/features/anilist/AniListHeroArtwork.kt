@@ -1,8 +1,6 @@
 package com.nuvio.app.features.anilist
 
 import com.nuvio.app.core.anilist.AniZipClient
-import com.nuvio.app.core.anilist.FanartArtwork
-import com.nuvio.app.core.anilist.FanartClient
 import com.nuvio.app.core.anilist.TvdbArtwork
 import com.nuvio.app.core.anilist.TvdbClient
 import com.nuvio.app.core.anilist.fanartUrl
@@ -18,6 +16,14 @@ import com.nuvio.app.core.anivio.backgroundUrl
 import com.nuvio.app.core.anivio.logoUrl
 import com.nuvio.app.core.anivio.posterUrl
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
+import com.nuvio.app.features.anime.AnimeTitleLogos
+import com.nuvio.app.features.anime.LogoAnswer
+import com.nuvio.app.features.anime.artworkSettingsKey
+import com.nuvio.app.features.anime.chooseAnimeLogo
+import com.nuvio.app.features.anime.fanartArtwork
+import com.nuvio.app.features.anime.resolveTvdbTitle
+import com.nuvio.app.features.anime.tmdbLogo
+import com.nuvio.app.features.anime.tmdbLogoLanguage
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.features.tmdb.TmdbArtwork
@@ -39,7 +45,7 @@ import kotlinx.coroutines.sync.withLock
  * needs a sharper portrait poster and a transparent title logo:
  *
  * - **poster**: TVDB's 680x1000 key art (series or movie) -> Anivio -> TMDB -> AniList.
- * - **logo**: TVDB clear logo -> fanart.tv -> ani.zip -> TMDB -> AniList -> Anivio.
+ * - **logo**: the order and the search shared with the details page, see [chooseAnimeLogo].
  * - **backdrop**: TVDB background -> TMDB -> fanart.tv -> ani.zip -> AniList -> Anivio.
  *
  * TVDB is tried first even when `api.ani.zip` has no mapping: the id comes from ani.zip when it
@@ -48,6 +54,9 @@ import kotlinx.coroutines.sync.withLock
  */
 object AniListHeroArtwork {
     private const val RETRY_AFTER_MS = 30L * 60 * 1000
+
+    /** A source that did not answer is asked again much sooner than one that had nothing. */
+    private const val RETRY_AFTER_FAILURE_MS = 60L * 1000
     private const val MAX_ATTEMPT_ENTRIES = 320
 
     /**
@@ -57,10 +66,19 @@ object AniListHeroArtwork {
     private val cacheRef = atomic<Map<String, MetaPreview>>(emptyMap())
 
     /**
-     * When each unresolved title was last attempted. Keeping misses out of [cacheRef] stops them
-     * being written to disk, while this timestamp stops a failed lookup re-firing on every publish.
+     * When each title that is still missing artwork was last looked up, every source having
+     * answered. Keeping misses out of [cacheRef] stops them being written to disk, while this
+     * timestamp stops the lookup re-firing on every publish.
      */
     private val attemptsRef = atomic<Map<String, Long>>(emptyMap())
+
+    /**
+     * As [attemptsRef], for lookups in which a source did not answer. Kept apart, retried after
+     * [RETRY_AFTER_FAILURE_MS] and never written to disk: a dropped connection says nothing about
+     * whether the title has a logo, and must not hide it for half an hour or past a restart.
+     */
+    private val failuresRef = atomic<Map<String, Long>>(emptyMap())
+    private val settingsKeyRef = atomic<String?>(null)
     private val resolveMutex = Mutex()
 
     fun snapshot(): Map<String, MetaPreview> = cacheRef.value
@@ -84,20 +102,35 @@ object AniListHeroArtwork {
      */
     fun hydrate(entries: Map<String, MetaPreview>) {
         if (entries.isEmpty()) return
+        dropIfSettingsChanged()
         cacheRef.update { current -> entries + current }
         attemptsRef.update { current -> current - entries.keys }
+        entries.values.forEach { item -> AnimeTitleLogos.remember(parseAniListMediaId(item.id), item.logo) }
+    }
+
+    private fun isDue(item: MetaPreview, now: Long): Boolean {
+        val key = item.stableKey()
+        val cached = cacheRef.value[key]
+        if (item.type.equals("manga", ignoreCase = true) || !isAniListId(item.id)) return false
+        if (cached != null && !needsArtworkRefresh(cached)) return false
+        if (now - (failuresRef.value[key] ?: 0L) <= RETRY_AFTER_FAILURE_MS) return false
+        // The details page has found the logo this title was left without.
+        val logoTurnedUp = (cached?.logo ?: item.logo).isNullOrBlank() &&
+            AnimeTitleLogos.known(parseAniListMediaId(item.id)) != null
+        return logoTurnedUp || now - (attemptsRef.value[key] ?: 0L) > RETRY_AFTER_MS
+    }
+
+    /** Artwork found under other settings may come from a source that is now switched off. */
+    private fun dropIfSettingsChanged() {
+        val key = artworkSettingsKey()
+        val previous = settingsKeyRef.getAndSet(key)
+        if (previous != null && previous != key) invalidate()
     }
 
     fun hasUnresolved(items: List<MetaPreview>): Boolean {
-        val cache = cacheRef.value
-        val attempts = attemptsRef.value
+        dropIfSettingsChanged()
         val now = EpisodeReleaseDatePlatform.nowEpochMs()
-        return items.any { item ->
-            val key = item.stableKey()
-            !item.type.equals("manga", ignoreCase = true) && isAniListId(item.id) &&
-                (cache[key] == null || needsArtworkRefresh(cache.getValue(key))) &&
-                now - (attempts[key] ?: 0L) > RETRY_AFTER_MS
-        }
+        return items.any { item -> isDue(item, now) }
     }
 
     /**
@@ -107,43 +140,56 @@ object AniListHeroArtwork {
      */
     suspend fun resolve(items: List<MetaPreview>) {
         resolveMutex.withLock {
-            val cache = cacheRef.value
-            val attempts = attemptsRef.value
+            dropIfSettingsChanged()
             val now = EpisodeReleaseDatePlatform.nowEpochMs()
-            val pending = items.distinctBy { it.stableKey() }.filter { item ->
-                val key = item.stableKey()
-                !item.type.equals("manga", ignoreCase = true) && isAniListId(item.id) &&
-                    (cache[key] == null || needsArtworkRefresh(cache.getValue(key))) &&
-                    now - (attempts[key] ?: 0L) > RETRY_AFTER_MS
-            }
+            val pending = items.distinctBy { it.stableKey() }.filter { item -> isDue(item, now) }
             if (pending.isEmpty()) return
 
             val results = coroutineScope {
                 pending.map { item -> async { item to enrich(item) } }.awaitAll()
             }
-            val resolved = results.filter { (item, enriched) -> enriched != item }
+            val resolved = results.filter { (item, enriched) -> enriched.item != item }
             if (resolved.isNotEmpty()) {
                 cacheRef.update { current ->
-                    current + resolved.associate { (item, enriched) -> item.stableKey() to enriched }
+                    current + resolved.associate { (item, enriched) -> item.stableKey() to enriched.item }
+                }
+                resolved.forEach { (item, enriched) ->
+                    AnimeTitleLogos.remember(parseAniListMediaId(item.id), enriched.item.logo)
                 }
             }
-            // A partial success still needs a retry delay when no logo/backdrop exists.
-            attemptsRef.update { current ->
-                val next = current + pending.associate { item -> item.stableKey() to now }
-                if (next.size <= MAX_ATTEMPT_ENTRIES) next else next.entries.toList()
-                    .takeLast(MAX_ATTEMPT_ENTRIES).associate { it.key to it.value }
-            }
+            // A partial success still needs a retry delay when no logo/backdrop exists, and so does a
+            // lookup that changed nothing. A complete one needs none: it is in the cache.
+            val (failed, missed) = results
+                .filter { (item, enriched) -> enriched.item == item || needsArtworkRefresh(enriched.item) }
+                .partition { (_, enriched) -> enriched.sourceFailed }
+            val keys = pending.mapTo(mutableSetOf()) { it.stableKey() }
+            attemptsRef.update { it.withAttempts(settled = keys, stillMissing = missed.map { (item, _) -> item }, now) }
+            failuresRef.update { it.withAttempts(settled = keys, stillMissing = failed.map { (item, _) -> item }, now) }
         }
+    }
+
+    private fun Map<String, Long>.withAttempts(
+        settled: Set<String>,
+        stillMissing: List<MetaPreview>,
+        now: Long,
+    ): Map<String, Long> {
+        val next = (this - settled) + stillMissing.associate { it.stableKey() to now }
+        return if (next.size <= MAX_ATTEMPT_ENTRIES) next else next.entries.toList()
+            .takeLast(MAX_ATTEMPT_ENTRIES).associate { it.key to it.value }
     }
 
     /** Drops resolved and attempted entries, e.g. after artwork settings change. */
     fun invalidate() {
         cacheRef.value = emptyMap()
         attemptsRef.value = emptyMap()
+        failuresRef.value = emptyMap()
     }
 
-    private suspend fun enrich(item: MetaPreview): MetaPreview {
-        val mediaId = parseAniListMediaId(item.id) ?: return item
+    /** [sourceFailed]: a source gave no answer, so what is missing here may still exist. */
+    private data class Enriched(val item: MetaPreview, val sourceFailed: Boolean)
+
+    private suspend fun enrich(item: MetaPreview): Enriched {
+        val mediaId = parseAniListMediaId(item.id) ?: return Enriched(item, sourceFailed = false)
 
         return try {
             TrackingSettingsRepository.ensureLoaded()
@@ -158,36 +204,49 @@ object AniListHeroArtwork {
             val mappedSeason = aniZip?.mappedSeasonNumber()
             val tmdbSeason = aniZip?.tmdbSeasonNumber()
 
-            // TVDB first: use ani.zip's id when it has one, otherwise search TVDB by title. Movies
-            // try the movie index before the series index because anime films are split across both.
-            val tvdbId = aniZip?.tvdbId() ?: if (isMovie) {
-                TvdbClient.searchMovieId(item.name) ?: TvdbClient.searchSeriesId(item.name)
-            } else {
-                TvdbClient.searchSeriesId(item.name)
-            }
+            // TVDB first: ani.zip's id when it has one, otherwise a TVDB title search.
+            val tvdbTitle = resolveTvdbTitle(
+                mappedSeriesId = aniZip?.tvdbId(),
+                title = item.name,
+                year = item.releaseInfo?.take(4)?.toIntOrNull(),
+                isMovie = isMovie,
+            )
+            val tvdbId = tvdbTitle.id
 
-            val (tmdbArtwork, fanartArtwork, tvdbArtwork) = coroutineScope {
+            val (tmdbAnswer, fanartAnswer, tvdbAnswer) = coroutineScope {
                 val tmdb = async {
-                    if (tmdbId == null) TmdbArtwork() else TmdbArtworkSource.artwork(tmdbId, item.type)
+                    if (tmdbId == null) TmdbArtwork() else TmdbArtworkSource.artwork(tmdbId, item.type, tmdbLogoLanguage())
                 }
-                val fanart = async {
-                    if (isMovie) {
-                        tmdbId?.let { FanartClient.movieArtwork(it) } ?: FanartArtwork()
-                    } else {
-                        tvdbId?.let { FanartClient.tvArtwork(it) } ?: FanartArtwork()
-                    }
-                }
+                val fanart = async { fanartArtwork(tvdbTitle, tmdbId, isMovie) }
                 val tvdb = async {
                     when {
-                        tvdbId == null -> TvdbArtwork()
-                        isMovie -> TvdbClient.movieArtwork(tvdbId)
-                            .takeIf { it.hasArtwork() }
-                            ?: TvdbClient.seriesArtwork(tvdbId)
+                        tvdbId == null -> TvdbArtwork().takeUnless { tvdbTitle.failed }
+                        tvdbTitle.isMovie -> TvdbClient.movieArtwork(tvdbId)
                         else -> TvdbClient.seriesArtwork(tvdbId)
                     }
                 }
                 Triple(tmdb.await(), fanart.await(), tvdb.await())
             }
+            // A film without artwork of its own borrows the backdrop of the series it was filed under.
+            val parentArtwork = tvdbTitle.parentSeriesId
+                ?.takeIf { tvdbAnswer?.hasArtwork() != true }
+                ?.let { TvdbClient.seriesArtwork(it) }
+            val tmdbArtwork = tmdbAnswer ?: TmdbArtwork()
+            val fanartArtwork = fanartAnswer.artwork
+            val tvdbArtwork = tvdbAnswer ?: TvdbArtwork()
+
+            val logo = AnimeTitleLogos.known(mediaId) ?: chooseAnimeLogo(
+                tvdb = { LogoAnswer(tvdbAnswer?.clearLogoUrl, failed = tvdbAnswer == null) },
+                fanart = { LogoAnswer(fanartAnswer.artwork?.logoUrl, fanartAnswer.failed) },
+                aniZip = aniZip?.logoUrl(),
+                tmdb = { tmdbLogo(tmdbAnswer) },
+                anivio = item.logo ?: anivioMedia?.logoUrl,
+                parentShow = {
+                    tvdbTitle.parentSeriesId?.let { id ->
+                        TvdbClient.seriesArtwork(id).let { LogoAnswer(it?.clearLogoUrl, failed = it == null) }
+                    } ?: LogoAnswer(null)
+                },
+            ).url
 
             // A sequel's season poster is season-specific; TVDB's series poster is the show's, so it
             // only applies to a first season or a film.
@@ -200,7 +259,7 @@ object AniListHeroArtwork {
             } else {
                 null
             }
-            item.copy(
+            val enriched = item.copy(
                 // TVDB's 680x1000 portrait is the point of this path; AniList's ~460px cover is the
                 // last resort. A sequel's season poster is more specific, so it wins for later seasons.
                 // A first TheTVDB season that TMDB files as a later one still is not the show's start.
@@ -208,23 +267,20 @@ object AniListHeroArtwork {
                     mappedSeason.takeUnless { aniZip?.isLaterSeason() == true }, seasonPoster,
                     tvdbArtwork.posterUrl, anivioMedia?.posterUrl, tmdbArtwork.posterUrl),
                 banner = tvdbArtwork.backgroundUrl
+                    ?: parentArtwork?.backgroundUrl
                     ?: tmdbArtwork.backdropUrl
-                    ?: fanartArtwork.backgroundUrl
+                    ?: fanartArtwork?.backgroundUrl
                     ?: aniZip?.fanartUrl()
                     ?: item.banner
                     ?: anivioMedia?.backgroundUrl,
-                logo = tvdbArtwork.clearLogoUrl
-                    ?: fanartArtwork.logoUrl
-                    ?: aniZip?.logoUrl()
-                    ?: tmdbArtwork.logoUrl
-                    ?: item.logo
-                    ?: anivioMedia?.logoUrl,
+                logo = logo,
             )
+            Enriched(enriched, sourceFailed = tmdbAnswer == null || fanartAnswer.failed || tvdbAnswer == null)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Throwable) {
-            // Leave the item untouched; resolve() records the attempt so it retries later.
-            item
+            // Leave the item untouched; resolve() records the failure so it retries soon.
+            Enriched(item, sourceFailed = true)
         }
     }
 

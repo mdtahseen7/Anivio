@@ -53,11 +53,15 @@ object TmdbArtworkSource {
         }
     }
 
+    /**
+     * Null means TMDB gave no answer, which callers must not remember as "no artwork". An empty
+     * [TmdbArtwork] is a real answer, also when TMDB is switched off or has no key.
+     */
     suspend fun artwork(
         tmdbId: String,
         mediaType: String,
         language: String = "en",
-    ): TmdbArtwork {
+    ): TmdbArtwork? {
         val settings = TmdbSettingsRepository.snapshot()
         if (!settings.enabled || !settings.hasApiKey) return TmdbArtwork()
 
@@ -66,7 +70,7 @@ object TmdbArtworkSource {
             endpoint = "$endpointType/$tmdbId/images",
             apiKey = settings.apiKey.trim(),
             // "null" keeps textless artwork in the response — TMDB drops it otherwise.
-            query = mapOf("include_image_language" to "$language,en,null"),
+            query = mapOf("include_image_language" to "${language.substringBefore('-')},$language,en,null"),
         )
 
         return runCatching {
@@ -75,11 +79,12 @@ object TmdbArtworkSource {
                 backdropUrl = response.backdrops.bestBackdrop()?.let { imageUrl(it.filePath, BACKDROP_SIZE) },
                 // Textless first here too — the hero draws its own logo and metadata over the art.
                 posterUrl = response.posters.bestBackdrop()?.let { imageUrl(it.filePath, POSTER_SIZE) },
-                logoUrl = response.logos.bestLogo(language)?.let { imageUrl(it.filePath, LOGO_SIZE) },
+                logoUrl = response.logos.bestLogo(language.substringBefore('-'))?.let { imageUrl(it.filePath, LOGO_SIZE) },
             )
         }.onFailure { error ->
+            if (error is CancellationException) throw error
             log.w(error) { "TMDB images lookup failed for $endpointType/$tmdbId" }
-        }.getOrDefault(TmdbArtwork())
+        }.getOrNull()
     }
 
     /**
@@ -131,9 +136,21 @@ object TmdbArtworkSource {
 
     private fun imageUrl(path: String?, size: String): String? {
         val clean = path?.takeIf { it.isNotBlank() } ?: return null
-        return "https://image.tmdb.org/t/p/${dataSaverTmdbImageSize(size)}$clean"
+        return tmdbImageUrl(clean, size)
     }
 }
+
+/**
+ * The address of a TMDB image at [size].
+ *
+ * Some logos are stored as SVG, which Android cannot draw here, so they fell back to plain text.
+ * TMDB serves every sized SVG as a PNG when asked for one by extension.
+ */
+internal fun tmdbImageUrl(path: String, size: String): String =
+    "https://image.tmdb.org/t/p/${dataSaverTmdbImageSize(size)}${drawableTmdbPath(path)}"
+
+internal fun drawableTmdbPath(path: String): String =
+    if (path.endsWith(".svg", ignoreCase = true)) path.dropLast(4) + ".png" else path
 
 internal fun dataSaverTmdbImageSize(size: String): String {
     PlayerSettingsRepository.ensureLoaded()
