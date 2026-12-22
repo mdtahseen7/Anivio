@@ -505,7 +505,7 @@ private fun ExoPlayerSurface(
         } else {
             val mediaSourceFactory = DefaultMediaSourceFactory(
                 dataSourceFactory,
-                extractorsFactory,
+                MatroskaClusterSeekExtractorsFactory(extractorsFactory),
             )
 
             ExoPlayer.Builder(context)
