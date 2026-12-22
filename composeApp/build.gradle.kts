@@ -705,6 +705,24 @@ configurations.matching { it.name == "iosMainImplementation" }.configureEach {
     project.dependencies.add(name, libs.ktor.client.darwin)
 }
 
+// The plugin engine bundled for Android is an ARM/x86 Android library and can't load on a computer.
+// Plugin tests run on the same engine version built for desktop, placed ahead of it on the classpath.
+val desktopPluginEngine = configurations.create("desktopPluginEngine") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies {
+    desktopPluginEngine("io.github.dokar3:quickjs-kt-jvm:${libs.versions.quickjsKt.get()}")
+}
+afterEvaluate {
+    // Runs last, because the Android plugin sets this classpath itself.
+    tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+        if (androidDistribution == "full" && name == "testAndroidHostTest") {
+            classpath = desktopPluginEngine + classpath
+        }
+    }
+}
+
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     if (name == "testAndroidHostTest") {
         inputs.dir("src/androidMain/assets/video_enhancement")

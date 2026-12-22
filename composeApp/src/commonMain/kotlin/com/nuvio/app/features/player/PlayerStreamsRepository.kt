@@ -104,6 +104,22 @@ object PlayerStreamsRepository {
         )
     }
 
+    /**
+     * Ends an unfinished source search but keeps what it found. The search starts over the next time
+     * it's asked for. A finished search is left alone, so its results can be reused.
+     */
+    fun stopSourceSearch() {
+        if (!_sourceState.value.isAnyLoading) return
+        sourceJob?.cancel()
+        sourceRequestKey = null
+        _sourceState.update { current ->
+            current.copy(
+                groups = current.groups.map { it.copy(isLoading = false) },
+                isAnyLoading = false,
+            )
+        }
+    }
+
     fun selectSourceFilter(addonId: String?) {
         _sourceState.update { it.copy(selectedFilter = addonId) }
     }

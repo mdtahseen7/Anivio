@@ -10,11 +10,16 @@ import io.ktor.client.request.post
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.request.url
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
+import io.ktor.http.charset
 import io.ktor.http.isSuccess
+import io.ktor.utils.io.charsets.Charsets
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.network_empty_response_body
@@ -225,6 +230,8 @@ actual suspend fun httpRequestRaw(
     body: String,
     followRedirects: Boolean,
     maxResponseBodyBytes: Int,
+    bodyBytes: ByteArray?,
+    abortOnCancel: Boolean, // Ktor always does
 ): RawHttpResponse =
     addonHttpClient
         .request {
@@ -234,17 +241,31 @@ actual suspend fun httpRequestRaw(
                 header(key, value)
             }
             if (this.method == HttpMethod.Post || this.method == HttpMethod.Put || this.method == HttpMethod.Patch) {
-                setBody(body)
+                setBody(bodyBytes ?: body)
             }
         }
         .let { response ->
+            val text = response.bodyAsTextOrNull()
+            val isUtf8 = (response.charset() ?: Charsets.UTF_8) == Charsets.UTF_8
+            val rawBytes = if (text != null && isLosslessUtf8(text, isUtf8)) null else response.bodyAsBytes()
             RawHttpResponse(
                 status = response.status.value,
                 statusText = response.status.description,
                 url = response.call.request.url.toString(),
-                body = response.bodyAsText(),
+                body = text ?: rawBytes?.decodeToString().orEmpty(),
                 headers = response.headers.entries().associate { (name, values) ->
                     name.lowercase() to values.joinToString(",")
                 },
+                rawBodyBytes = rawBytes,
             )
         }
+
+/** Null when the body isn't valid text in its charset, which is normal for binary downloads. */
+private suspend fun HttpResponse.bodyAsTextOrNull(): String? =
+    try {
+        bodyAsText()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }

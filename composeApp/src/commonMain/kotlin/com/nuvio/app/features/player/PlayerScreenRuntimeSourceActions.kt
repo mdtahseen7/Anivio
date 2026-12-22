@@ -548,6 +548,16 @@ internal fun PlayerScreenRuntime.openSourcesPanel() {
     controlsVisible = false
 }
 
+/** Doesn't leave plugins running behind the video, unless a failed source is being replaced with them. */
+internal fun PlayerScreenRuntime.onSourcesPanelClosed(
+    stopSearch: () -> Unit = PlayerStreamsRepository::stopSourceSearch,
+) {
+    val isReplacingSource = isFallingBackToNextSource ||
+        isFindingRecoverySource ||
+        credentialRefreshJob?.isActive == true
+    if (!isReplacingSource) stopSearch()
+}
+
 internal fun PlayerScreenRuntime.openEpisodesPanel() {
     if (playerMetaVideos.isEmpty()) {
         scope.launch {

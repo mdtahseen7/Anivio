@@ -390,6 +390,12 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     BindDiscordRichPresenceEffects()
     BindPartyEffects()
 
+    if (showSourcesPanel) {
+        DisposableEffect(Unit) {
+            onDispose { onSourcesPanelClosed() }
+        }
+    }
+
     DisposableEffect(playbackSession.videoId, activeSourceUrl, activeSourceAudioUrl) {
         val effectVideoId = playbackSession.videoId
         val effectSourceUrl = activeSourceUrl

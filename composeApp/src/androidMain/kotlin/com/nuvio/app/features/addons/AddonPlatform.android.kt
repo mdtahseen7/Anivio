@@ -7,7 +7,15 @@ import com.nuvio.app.core.network.IPv4FirstDns
 import com.nuvio.app.core.network.NetworkErrorInterceptor
 import com.nuvio.app.features.cloudflare.CfClearanceRepository
 import com.nuvio.app.features.cloudflare.isCloudflareChallenge
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.Res
@@ -15,14 +23,17 @@ import nuvio.composeapp.generated.resources.network_empty_response_body
 import nuvio.composeapp.generated.resources.network_request_failed_http
 import org.jetbrains.compose.resources.getString
 import okhttp3.Cache
+import okhttp3.Call
 import okhttp3.ResponseBody
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.net.Proxy
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import kotlin.text.Charsets
 import java.util.concurrent.TimeUnit
@@ -222,8 +233,11 @@ private fun readAtMostBytes(stream: InputStream, maxBytes: Int): LimitedReadResu
     return LimitedReadResult(out.toByteArray(), truncated)
 }
 
-private fun readResponseBodyLimited(body: ResponseBody?, maxBytes: Int): String {
-    if (body == null) return ""
+/** [rawBytes] is null when [text] already carries the same information. */
+private class LimitedBody(val text: String, val rawBytes: ByteArray?)
+
+private fun readResponseBodyLimited(body: ResponseBody?, maxBytes: Int): LimitedBody {
+    if (body == null) return LimitedBody("", null)
     val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
     val readResult = body.byteStream().use { stream ->
         readAtMostBytes(stream, maxBytes.coerceAtLeast(0))
@@ -235,7 +249,11 @@ private fun readResponseBodyLimited(body: ResponseBody?, maxBytes: Int): String 
         String(readResult.bytes, Charsets.UTF_8)
     }
 
-    return if (readResult.truncated) "$decoded\n...[truncated]" else decoded
+    val lossless = isLosslessUtf8(decoded, isUtf8 = charset == Charsets.UTF_8, truncated = readResult.truncated)
+    return LimitedBody(
+        text = if (readResult.truncated) "$decoded\n...[truncated]" else decoded,
+        rawBytes = if (lossless) null else readResult.bytes,
+    )
 }
 
 private fun readResponseBody(body: ResponseBody?): String {
@@ -246,6 +264,30 @@ private fun readResponseBody(body: ResponseBody?): String {
         String(bytes, charset)
     }.getOrElse {
         String(bytes, Charsets.UTF_8)
+    }
+}
+
+/**
+ * Runs this call on the current (IO) thread and aborts it if the coroutine is cancelled, even while
+ * the thread is blocked waiting for the server or reading the body.
+ */
+private suspend fun <T> Call.executeCancellable(block: (Response) -> T): T = coroutineScope {
+    val watcher = launch(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) {
+        try {
+            awaitCancellation()
+        } finally {
+            // Also runs once the call has finished, when there is nothing left to abort.
+            if (this@coroutineScope.coroutineContext[Job]?.isCancelled == true) cancel()
+        }
+    }
+    try {
+        execute().use(block)
+    } catch (error: IOException) {
+        // An aborted call fails like a broken connection. Report it as the cancellation it was.
+        currentCoroutineContext().ensureActive()
+        throw error
+    } finally {
+        watcher.cancel()
     }
 }
 
@@ -348,6 +390,8 @@ actual suspend fun httpRequestRaw(
     body: String,
     followRedirects: Boolean,
     maxResponseBodyBytes: Int,
+    bodyBytes: ByteArray?,
+    abortOnCancel: Boolean,
 ): RawHttpResponse =
     withContext(Dispatchers.IO) {
         val normalizedMethod = method.uppercase()
@@ -360,7 +404,7 @@ actual suspend fun httpRequestRaw(
         val request = if (requestAllowsBody(normalizedMethod)) {
             val contentType = sanitizedHeaders.getHeaderIgnoreCase("Content-Type")
                 ?: if (normalizedMethod == "POST") "application/x-www-form-urlencoded" else "application/json"
-            val requestBody = body.toByteArray(Charsets.UTF_8).toRequestBody(contentType.toMediaType())
+            val requestBody = (bodyBytes ?: body.toByteArray(Charsets.UTF_8)).toRequestBody(contentType.toMediaType())
             builder.method(normalizedMethod, requestBody)
         } else {
             builder.method(normalizedMethod, null)
@@ -375,8 +419,9 @@ actual suspend fun httpRequestRaw(
                 .build()
         }
 
-        client.newCall(request).execute().use { response ->
-            val responseBody = readResponseBodyLimited(response.body, maxResponseBodyBytes)
+        val readResponse = { response: Response ->
+            val limitedBody = readResponseBodyLimited(response.body, maxResponseBodyBytes)
+            val responseBody = limitedBody.text
             if (isCloudflareChallenge(response.code, responseBody)) {
                 CfClearanceRepository.noteChallengeHost(url)
             }
@@ -390,6 +435,9 @@ actual suspend fun httpRequestRaw(
                 }.mapKeys { (name, _) ->
                     name.lowercase()
                 },
+                rawBodyBytes = limitedBody.rawBytes,
             )
         }
+        val call = client.newCall(request)
+        if (abortOnCancel) call.executeCancellable(readResponse) else call.execute().use(readResponse)
     }
