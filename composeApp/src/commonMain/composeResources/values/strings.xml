@@ -2677,7 +2677,7 @@
     <string name="privacy_section_sync_title">Optional account sync</string>
     <string name="privacy_section_sync_body">If the build you are running is configured with a sync backend and you sign in, your library, watch progress and settings are stored there so your other devices can read them. If you never sign in, no sync request is made.</string>
     <string name="privacy_section_metadata_title">Metadata and artwork services</string>
-    <string name="privacy_section_metadata_body">Titles, artwork, ratings and episode data come from AniList, TMDB, ani.zip, Kitsu, fanart.tv, TheTVDB, MDBList and IntroDB. Those requests carry what any web request carries — your IP address and the title being looked up — and are covered by each service's own privacy policy. They need no account and Anivio attaches no identifier of yours to them.</string>
+    <string name="privacy_section_metadata_body">Titles, artwork, ratings and episode data come from AniList, TMDB, ani.zip, Fribb's anime-lists (downloaded from GitHub), Kitsu, fanart.tv, TheTVDB, MDBList and IntroDB. Those requests carry what any web request carries — your IP address and the title being looked up — and are covered by each service's own privacy policy. They need no account and Anivio attaches no identifier of yours to them.</string>
     <string name="privacy_section_addons_title">Addons and plugins</string>
     <string name="privacy_section_addons_body">Addons and local plugins are third-party code you chose to install. Catalog, metadata and stream requests go straight from your device to whatever URL that addon declares, so its operator can see your IP address and what you are looking for. Install only addons you trust.</string>
     <string name="privacy_section_p2p_title">Torrent streaming</string>
@@ -2734,6 +2734,8 @@
     <string name="settings_licenses_attributions_anilist_body">Anivio uses the AniList GraphQL API for anime and manga catalogs, titles, artwork, genres and airing schedules, and — once you connect your account — for your own lists and progress. Anivio is not affiliated with or endorsed by AniList.</string>
     <string name="settings_licenses_attributions_anizip_title">ani.zip</string>
     <string name="settings_licenses_attributions_anizip_body">Anivio uses api.ani.zip to map AniList ids onto TMDB, TheTVDB and Kitsu, and for episode titles and stills. Anivio is not affiliated with or endorsed by ani.zip.</string>
+    <string name="settings_licenses_attributions_fribb_title">Fribb anime-lists</string>
+    <string name="settings_licenses_attributions_fribb_body">When ani.zip has no link for a title, Anivio uses Fribb's anime-lists to find its TheTVDB and TMDB season. The list is made available under the Open Database License (ODbL) v1.0. Anivio is not affiliated with or endorsed by its authors.</string>
     <string name="settings_licenses_attributions_kitsu_title">Kitsu</string>
     <string name="settings_licenses_attributions_kitsu_body">Anivio uses the Kitsu API for per-episode thumbnails on Continue Watching cards. Anivio is not affiliated with or endorsed by Kitsu.</string>
     <string name="settings_licenses_attributions_fanart_title">fanart.tv</string>

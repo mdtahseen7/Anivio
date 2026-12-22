@@ -8,6 +8,8 @@ import com.nuvio.app.core.anilist.TvdbClient
 import com.nuvio.app.core.anilist.fanartUrl
 import com.nuvio.app.core.anilist.hasArtwork
 import com.nuvio.app.core.anilist.mappedSeasonNumber
+import com.nuvio.app.core.anilist.isLaterSeason
+import com.nuvio.app.core.anilist.tmdbSeasonNumber
 import com.nuvio.app.core.anilist.logoUrl
 import com.nuvio.app.core.anilist.tmdbId
 import com.nuvio.app.core.anilist.tvdbId
@@ -145,15 +147,16 @@ object AniListHeroArtwork {
 
         return try {
             TrackingSettingsRepository.ensureLoaded()
-            val aniZip = AniZipClient.mappings(mediaId)
+            val isMovie = item.type.equals("movie", ignoreCase = true)
+            val aniZip = AniZipClient.mappingsWithFallbacks(anilistId = mediaId, isMovie = isMovie)
             val anivioMedia = if (TrackingSettingsRepository.uiState.value.anivioAssetsEnabled) {
                 AnivioClient.mediaByAniListIdOrNull(mediaId)
             } else {
                 null
             }
-            val isMovie = item.type.equals("movie", ignoreCase = true)
             val tmdbId = aniZip?.tmdbId()
             val mappedSeason = aniZip?.mappedSeasonNumber()
+            val tmdbSeason = aniZip?.tmdbSeasonNumber()
 
             // TVDB first: use ani.zip's id when it has one, otherwise search TVDB by title. Movies
             // try the movie index before the series index because anime films are split across both.
@@ -188,16 +191,21 @@ object AniListHeroArtwork {
 
             // A sequel's season poster is season-specific; TVDB's series poster is the show's, so it
             // only applies to a first season or a film.
-            val seasonPoster = if (!isMovie && mappedSeason != null && mappedSeason > 1) {
-                tvdbId?.let { TvdbClient.seasonPosterUrl(seriesId = it, seasonNumber = mappedSeason) }
-                    ?: tmdbId?.let { TmdbArtworkSource.seasonPosterUrl(tmdbId = it, seasonNumber = mappedSeason) }
+            val seasonPoster = if (!isMovie && aniZip?.isLaterSeason() == true) {
+                mappedSeason?.takeIf { it > 1 }?.let { season ->
+                    tvdbId?.let { TvdbClient.seasonPosterUrl(seriesId = it, seasonNumber = season) }
+                } ?: tmdbSeason?.takeIf { it > 1 }?.let { season ->
+                    tmdbId?.let { TmdbArtworkSource.seasonPosterUrl(tmdbId = it, seasonNumber = season) }
+                }
             } else {
                 null
             }
             item.copy(
                 // TVDB's 680x1000 portrait is the point of this path; AniList's ~460px cover is the
                 // last resort. A sequel's season poster is more specific, so it wins for later seasons.
-                poster = seasonAwareHomePoster(item.poster, isMovie, mappedSeason, seasonPoster,
+                // A first TheTVDB season that TMDB files as a later one still is not the show's start.
+                poster = seasonAwareHomePoster(item.poster, isMovie,
+                    mappedSeason.takeUnless { aniZip?.isLaterSeason() == true }, seasonPoster,
                     tvdbArtwork.posterUrl, anivioMedia?.posterUrl, tmdbArtwork.posterUrl),
                 banner = tvdbArtwork.backgroundUrl
                     ?: tmdbArtwork.backdropUrl

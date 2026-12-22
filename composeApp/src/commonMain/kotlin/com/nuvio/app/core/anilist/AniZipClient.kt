@@ -8,6 +8,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -27,6 +28,11 @@ data class AniZipResponse(
     val specialCount: Int? = null,
     val images: List<AniZipImage> = emptyList(),
     val mappings: JsonObject? = null,
+    /**
+     * Seasons taken from Fribb's anime-lists when ani.zip had no link of its own; see
+     * [mergeFribbFallback]. Never part of ani.zip's document, so never written to its disk cache.
+     */
+    @Transient val fallback: FallbackSeasonMapping? = null,
 )
 
 @Serializable
@@ -132,7 +138,23 @@ fun AniZipResponse.fanartUrl(): String? = artworkUrl("Fanart")
  * that says which season an entry maps to — without it, anything asked of TMDB comes back as
  * season 1's data. Taken as the most common value across the regular episodes, ignoring specials.
  */
-fun AniZipResponse.mappedSeasonNumber(): Int? =
+fun AniZipResponse.mappedSeasonNumber(): Int? = episodeDerivedSeason() ?: fallback?.tvdbSeason
+
+/**
+ * The TMDB season to ask for. ani.zip's TMDB id has always been read with its TheTVDB season, which
+ * usually matches; a TMDB id borrowed from Fribb's list comes with its own TMDB season.
+ */
+fun AniZipResponse.tmdbSeasonNumber(): Int? = fallback?.tmdbSeason ?: mappedSeasonNumber()
+
+/**
+ * Whether show-level artwork (a series poster, backdrop or logo from TheTVDB or TMDB) would belong
+ * to an earlier season than this entry.
+ */
+fun AniZipResponse.isLaterSeason(): Boolean =
+    (mappedSeasonNumber() ?: 1) > 1 || (tmdbSeasonNumber() ?: 1) > 1
+
+/** The season ani.zip's own episode list maps this entry to, ignoring any fallback. */
+internal fun AniZipResponse.episodeDerivedSeason(): Int? =
     episodes
         .filterKeys { key -> key.toIntOrNull() != null }
         .values
@@ -246,6 +268,50 @@ object AniZipClient {
             byMalId = { id -> mappingsByMalId(id, forceRefresh) },
             malId = malId,
         )
+    }
+
+    /**
+     * ani.zip's document for AniList entry [anilistId], with the TheTVDB, TMDB and Kitsu links it
+     * lacks filled in from Fribb's anime-lists, as [mergeFribbFallback] describes.
+     *
+     * Fribb's list is only consulted when ani.zip has no TheTVDB or no TMDB link, or gave no answer
+     * at all — a new season ani.zip has not linked yet, or ani.zip being down. [malId] is read only
+     * then too, and may be the same lookup [mappingsWithMalFallback] already awaited.
+     */
+    suspend fun mappingsWithFallbacks(
+        anilistId: Int,
+        isMovie: Boolean,
+        forceRefresh: Boolean = false,
+        malId: (suspend () -> Int?)? = null,
+    ): AniZipResponse? {
+        if (anilistId <= 0) return null
+        val aniZip = if (malId != null) {
+            mappingsWithMalFallback(anilistId, forceRefresh, malId)
+        } else {
+            mappings(anilistId, forceRefresh)
+        }
+        return withFribbFallback(aniZip, anilistId, isMovie) { malId?.invoke() }
+    }
+
+    /** [mappingsWithFallbacks] for a document already in hand, e.g. one found by MAL id. */
+    suspend fun withFribbFallback(
+        aniZip: AniZipResponse?,
+        anilistId: Int?,
+        isMovie: Boolean,
+        malId: suspend () -> Int? = { null },
+    ): AniZipResponse? {
+        // Nothing to add: both links are there and ani.zip's episodes already say which season this
+        // is (a film needs no season, and never borrows a TheTVDB id).
+        val complete = aniZip != null && aniZip.tmdbId() != null &&
+            (isMovie || (aniZip.tvdbId() != null && aniZip.episodeDerivedSeason() != null))
+        if (complete) return aniZip
+        val knownMal = aniZip?.malId()?.toIntOrNull() ?: runCatching { malId() }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrNull()
+        val knownAniList = anilistId?.takeIf { it > 0 }
+        if (knownAniList == null && knownMal == null) return aniZip
+        val entry = FribbAnimeLists.find(knownAniList, knownMal)
+        return mergeFribbFallback(aniZip, entry, knownAniList, isMovie)
     }
 
     /** Reverse mapping used by the MAL fallback to retain canonical `anilist:` ids. */

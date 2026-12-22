@@ -42,6 +42,7 @@ import org.jetbrains.compose.resources.stringResource
 private const val TmdbUrl = "https://www.themoviedb.org"
 private const val AniListUrl = "https://anilist.co"
 private const val AniZipUrl = "https://ani.zip"
+private const val FribbAnimeListsUrl = "https://github.com/Fribb/anime-lists"
 private const val KitsuUrl = "https://kitsu.app"
 private const val FanartUrl = "https://fanart.tv"
 private const val TvdbUrl = "https://thetvdb.com"
@@ -421,6 +422,13 @@ private fun attributionItems(): List<AttributionItem> = listOf(
         logo = null,
         logoUrl = faviconUrl("ani.zip"),
         link = AniZipUrl,
+    ),
+    AttributionItem(
+        titleRes = Res.string.settings_licenses_attributions_fribb_title,
+        bodyRes = Res.string.settings_licenses_attributions_fribb_body,
+        logo = null,
+        logoUrl = faviconUrl("github.com"),
+        link = FribbAnimeListsUrl,
     ),
     AttributionItem(
         titleRes = Res.string.settings_licenses_attributions_kitsu_title,

@@ -131,10 +131,17 @@ object MalPublicAnimeProvider : PublicAnimeFallbackProvider {
         )
         // The same ani.zip document that canonicalises the id also carries the episode and artwork
         // data MAL lacks, so fetch it once and hand it to the shared enrichment.
-        val aniZip = AniZipClient.mappingsByMalId(malId, forceRefresh)
+        val directAniZip = AniZipClient.mappingsByMalId(malId, forceRefresh)
         // AniZipClient caches, so reusing the helper costs nothing and keeps one definition of how
         // a MAL id becomes a canonical app id.
         val canonicalId = canonicalId(malId, forceRefresh)
+        // A season ani.zip has not linked to TheTVDB/TMDB yet, or ani.zip not answering: Fribb's
+        // anime-lists supplies the links and the season they refer to. The canonical id is untouched.
+        val aniZip = AniZipClient.withFribbFallback(
+            aniZip = directAniZip,
+            anilistId = parseAniListMediaId(canonicalId),
+            isMovie = anime.contentType(contentType) == "movie",
+        ) { malId }
         TrackingSettingsRepository.ensureLoaded()
         val anivioSettings = TrackingSettingsRepository.uiState.value
         val anivioMedia = if (anivioSettings.anivioAssetsEnabled) {
