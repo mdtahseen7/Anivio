@@ -28,3 +28,4 @@ internal const val ANILIST_MEDIA_DETAIL_CACHE_KEY = "anilist_media_detail_cache_
 internal const val ANILIST_TVDB_EPISODES_CACHE_KEY = "anilist_tvdb_episodes_cache_payload"
 internal const val ANILIST_KITSU_EPISODES_CACHE_KEY = "anilist_kitsu_episodes_cache_payload"
 internal const val ANILIST_TVDB_TOKEN_CACHE_KEY = "anilist_tvdb_token_cache_payload"
+internal const val ANILIST_FRIBB_INDEX_CACHE_KEY = "anilist_fribb_index_cache_payload"

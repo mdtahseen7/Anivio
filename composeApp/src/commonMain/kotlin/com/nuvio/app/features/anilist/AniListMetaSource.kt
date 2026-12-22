@@ -24,6 +24,8 @@ import com.nuvio.app.core.anilist.TvdbEpisode
 import com.nuvio.app.core.anilist.tvdbId
 import com.nuvio.app.core.anilist.kitsuId
 import com.nuvio.app.core.anilist.mappedSeasonNumber
+import com.nuvio.app.core.anilist.isLaterSeason
+import com.nuvio.app.core.anilist.tmdbSeasonNumber
 import com.nuvio.app.core.anilist.stripAniListMarkup
 import com.nuvio.app.core.anilist.tmdbId
 import com.nuvio.app.core.anilist.toMetaPreview
@@ -207,8 +209,14 @@ object AniListMetaSource {
             // Best-effort: a null here just means fewer episode stills and no TMDB hop. Manga never
             // reaches this request because its details are wholly keyed by its AniList media id.
             // Only when ani.zip has no AniList mapping does this wait on the record for its MAL id.
+            // When ani.zip has no TheTVDB/TMDB link (a season it has not linked yet) or does not
+            // answer, Fribb's anime-lists fills the gap with the season those ids refer to.
             val aniZipDeferred = async {
-                AniZipClient.mappingsWithMalFallback(mediaId, forceRefresh) { mediaDeferred.await()?.idMal }
+                AniZipClient.mappingsWithFallbacks(
+                    anilistId = mediaId,
+                    isMovie = type.equals("movie", ignoreCase = true),
+                    forceRefresh = forceRefresh,
+                ) { mediaDeferred.await()?.idMal }
             }
             val anivioDeferred = async {
                 if (anivioSettings.anivioAssetsEnabled) {
@@ -649,7 +657,8 @@ object AniListMetaSource {
         // Re:ZERO season 4 and season 1 share themoviedb_id 65942. Anything season-shaped that TMDB
         // returns is therefore season 1's — episode lists, stills, air dates and show artwork alike.
         val mappedSeason = aniZip.mappedSeasonNumber()
-        val isLaterSeason = mappedSeason != null && mappedSeason > 1
+        val tmdbSeason = aniZip.tmdbSeasonNumber()
+        val isLaterSeason = aniZip.isLaterSeason()
 
         // AniList already supplied anime-aware recommendations with openable ids. Asking TMDB for its
         // own set would spend a request to produce `tmdb:` cards that then have to be discarded.
@@ -710,13 +719,17 @@ object AniListMetaSource {
         // at: the season's own key art, filtered to Aired Order. TMDB's season endpoint is the
         // fallback, then AniList's ~460px cover.
         val seasonPoster = withTimeoutOrNull(TMDB_ENRICH_TIMEOUT_MS) {
-            aniZip.tvdbId()?.let { seriesId ->
-                TvdbClient.seasonPosterUrl(seriesId = seriesId, seasonNumber = mappedSeason)
-            } ?: TmdbArtworkSource.seasonPosterUrl(
-                tmdbId = tmdbId,
-                seasonNumber = mappedSeason,
-                language = settings.language,
-            )
+            mappedSeason?.takeIf { it > 1 }?.let { season ->
+                aniZip.tvdbId()?.let { seriesId ->
+                    TvdbClient.seasonPosterUrl(seriesId = seriesId, seasonNumber = season)
+                }
+            } ?: tmdbSeason?.takeIf { it > 1 }?.let { season ->
+                TmdbArtworkSource.seasonPosterUrl(
+                    tmdbId = tmdbId,
+                    seasonNumber = season,
+                    language = settings.language,
+                )
+            }
         }
         return if (seasonPoster == null) merged else merged.copy(poster = seasonPoster)
     }

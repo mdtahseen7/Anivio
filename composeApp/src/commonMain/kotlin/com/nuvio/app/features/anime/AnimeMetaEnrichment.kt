@@ -7,6 +7,7 @@ import com.nuvio.app.core.anilist.TvdbArtwork
 import com.nuvio.app.core.anilist.TvdbClient
 import com.nuvio.app.core.anilist.TvdbEpisode
 import com.nuvio.app.core.anivio.AnivioMedia
+import com.nuvio.app.core.anilist.episodeDerivedSeason
 import com.nuvio.app.core.anilist.kitsuId
 import com.nuvio.app.core.anilist.mappedSeasonNumber
 import com.nuvio.app.core.anilist.tvdbId
@@ -97,6 +98,7 @@ suspend fun loadAnimeEnrichment(
                 emptyMap()
             } else {
                 TvdbClient.episodes(seriesId = seriesId, seasonNumber = mappedSeason)
+                    .shiftedForFallbackOffset(aniZip)
             }
         }
         // Always worth asking: ani.zip offers one pre-picked image per type, this picks by score and
@@ -115,6 +117,20 @@ suspend fun loadAnimeEnrichment(
             mappedSeason = mappedSeason,
         )
     }
+}
+
+/**
+ * Renumbers TheTVDB's season episodes to this entry's own numbering when the season came from
+ * Fribb's anime-lists with an episode offset: a second cour filed as episodes 13 to 24 of a TheTVDB
+ * season is this entry's episodes 1 to 12. Episodes before the offset belong to the earlier cour and
+ * are dropped. ani.zip's own season mapping carries no offset, so it is left as it always was.
+ */
+internal fun Map<Int, TvdbEpisode>.shiftedForFallbackOffset(aniZip: AniZipResponse): Map<Int, TvdbEpisode> {
+    if (aniZip.episodeDerivedSeason() != null) return this
+    val offset = aniZip.fallback?.tvdbEpisodeOffset?.takeIf { it > 0 } ?: return this
+    return entries
+        .filter { (number, _) -> number > offset }
+        .associate { (number, episode) -> (number - offset) to episode.copy(number = number - offset) }
 }
 
 /** What ani.zip is missing for the episodes that will actually be rendered. */

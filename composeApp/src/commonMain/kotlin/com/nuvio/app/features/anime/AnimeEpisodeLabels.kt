@@ -27,6 +27,8 @@ internal fun animeDisplaySeason(title: String?, aniZip: AniZipResponse? = null):
         ?.mapNotNull { episode -> episode.seasonNumber?.takeIf { it > 0 } }
         ?.distinct()
         ?.singleOrNull()
+        // No episode list from ani.zip, but Fribb's anime-lists said which TheTVDB season this is.
+        ?: aniZip?.fallback?.tvdbSeason?.takeIf { it > 0 }
 }
 
 /** For displays that only have a title and the saved playback coordinates. */
