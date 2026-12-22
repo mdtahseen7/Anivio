@@ -1,6 +1,7 @@
 package com.nuvio.app.features.discord
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.network.NetworkErrorInterceptor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,6 +41,7 @@ internal class DiscordGatewayClient(
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .pingInterval(0, TimeUnit.SECONDS)
+        .addInterceptor(NetworkErrorInterceptor())
         .build()
 
     private var webSocket: WebSocket? = null

@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import com.nuvio.app.core.network.createPlatformHttpEngine
 import com.nuvio.app.features.streams.StreamSubtitle
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
@@ -36,7 +37,7 @@ internal expect suspend fun readLocalSeekPreview(uri: String, positionMs: Long):
 internal expect fun decodeSeekPreviewImage(bytes: ByteArray): ImageBitmap?
 
 private val previewHttp by lazy {
-    HttpClient {
+    HttpClient(createPlatformHttpEngine()) {
         followRedirects = false
         install(HttpTimeout) {
             requestTimeoutMillis = 6_000
