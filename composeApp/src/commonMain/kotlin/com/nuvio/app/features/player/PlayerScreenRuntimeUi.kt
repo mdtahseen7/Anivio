@@ -227,6 +227,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 modifier = Modifier.fillMaxSize(),
                 playWhenReady = shouldPlay,
                 initialPositionMs = activeInitialPositionMs.takeIf { it > 0L },
+                initialProgressFraction = activeInitialProgressFraction,
                 initialPositionRequestKey = initialPositionRequestKey,
                 resizeMode = if (partyPanelInset > 0.dp) PlayerResizeMode.Fit else resizeMode,
                 playbackEngine = playbackEngineOverride,
@@ -343,8 +344,10 @@ private fun p2pConnectingPhaseLabel(phase: String): String = when (phase) {
 }
 
 private fun PlayerScreenRuntime.currentInitialPositionRequestKey(): String? {
-    val positionMs = activeInitialPositionMs.takeIf { it > 0L } ?: return null
-    return "$activePlaybackIdentity:${activeVideoId.orEmpty()}:$positionMs:$playbackRetryAttempt"
+    val start = activeInitialPositionMs.takeIf { it > 0L }?.toString()
+        ?: activeInitialProgressFraction?.takeIf { it > 0f }?.let { "f$it" }
+        ?: return null
+    return "$activePlaybackIdentity:${activeVideoId.orEmpty()}:$start:$playbackRetryAttempt"
 }
 
 @Composable
