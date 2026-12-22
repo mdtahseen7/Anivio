@@ -379,6 +379,13 @@
   },
   {
     "feature": "player_settings",
+    "key": "auto_fallback_to_next_source",
+    "type": "boolean",
+    "group": "Playback",
+    "title": "Auto fallback to next source"
+  },
+  {
+    "feature": "player_settings",
     "key": "auto_switch_playback_engine_on_error",
     "type": "boolean",
     "group": "Playback",
