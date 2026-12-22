@@ -43,7 +43,10 @@ internal class AnivioDownloadWorker(
             } ?: return Result.success()
             when (status) {
                 DownloadStatus.Completed -> return Result.success()
-                DownloadStatus.Failed -> return Result.retry()
+                DownloadStatus.Failed -> {
+                    val canRetry = kind == DownloadWorkKind.MANGA || DownloadsRepository.canRetryAutomatically(downloadId)
+                    return if (canRetry) Result.retry() else Result.failure()
+                }
                 DownloadStatus.Paused -> return Result.success()
                 DownloadStatus.Queued,
                 DownloadStatus.Downloading,

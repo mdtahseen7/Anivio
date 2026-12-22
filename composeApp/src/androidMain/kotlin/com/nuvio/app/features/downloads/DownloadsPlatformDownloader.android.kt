@@ -6,22 +6,26 @@ import androidx.core.content.FileProvider
 import com.nuvio.app.core.network.NetworkErrorInterceptor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import java.io.File
 import java.io.FileOutputStream
 import java.net.URI
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
 private val downloadHttpClient = OkHttpClient.Builder()
     .connectTimeout(30, TimeUnit.SECONDS)
@@ -36,6 +40,7 @@ private val downloadHttpClient = OkHttpClient.Builder()
 
 internal actual object DownloadsPlatformDownloader {
     private var appContext: Context? = null
+    private val runs = DownloadRuns()
 
     fun initialize(context: Context) {
         appContext = context.applicationContext
@@ -45,16 +50,19 @@ internal actual object DownloadsPlatformDownloader {
         request: DownloadPlatformRequest,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
         onSuccess: (localFileUri: String, totalBytes: Long?) -> Unit,
-        onFailure: (message: String) -> Unit,
+        onFailure: (message: String, canRetryAutomatically: Boolean) -> Unit,
     ): DownloadsTaskHandle {
         val job = SupervisorJob()
         val scope = CoroutineScope(job + Dispatchers.IO)
-        var call: Call? = null
+        val call = AtomicReference<Call?>()
 
-        scope.launch {
+        fun execute(request: Request): Response =
+            downloadHttpClient.newCall(request).also(call::set).execute()
+
+        runs.launch(scope, request.destinationFileName) {
             val context = appContext
             if (context == null) {
-                onFailure(runBlocking { getString(Res.string.downloads_error_not_initialized) })
+                onFailure(runBlocking { getString(Res.string.downloads_error_not_initialized) }, true)
                 return@launch
             }
 
@@ -64,42 +72,20 @@ internal actual object DownloadsPlatformDownloader {
             val effectiveHeaders = request.sourceHeaders.withDefaultDownloadHeaders()
 
             try {
-                // HLS playlists are downloaded by segment and re-muxed into a playable file.
+                // HLS playlists are downloaded by segment and joined into a playable file.
                 if (request.sourceUrl.isHlsPlaylistUrl()) {
-                    try {
-                        // HLS is re-downloaded from scratch each run (no per-segment resume), so start
-                        // from a clean temp file to avoid appending duplicate segments on resume.
-                        if (tempFile.exists()) tempFile.delete()
-                        DownloadsHlsPipeline.run(
-                            playlistUrl = request.sourceUrl,
-                            headers = effectiveHeaders,
-                            onProgress = onProgress,
-                            appendChunk = { chunk ->
-                                FileOutputStream(tempFile, true).use { output ->
-                                    output.write(chunk)
-                                    output.flush()
-                                }
-                            },
-                            isCancelled = { !job.isActive },
-                        )
-                        // If paused/cancelled, do NOT finalize — otherwise a partial download would be
-                        // renamed into place and reported as a successful (complete) file.
-                        ensureActive()
-                        if (tempFile.length() <= 0L) {
-                            error(runBlocking { getString(Res.string.downloads_error_empty_body) })
-                        }
-                        if (destination.exists()) destination.delete()
-                        if (!tempFile.renameTo(destination)) {
-                            tempFile.copyTo(destination, overwrite = true)
-                            tempFile.delete()
-                        }
-                        val finalSize = destination.length()
-                        onSuccess(destination.toURI().toString(), finalSize)
-                    } catch (error: Throwable) {
-                        if (error is CancellationException) throw error
-                        tempFile.delete()
-                        onFailure(error.message ?: runBlocking { getString(Res.string.download_failed) })
-                    }
+                    val files = AndroidHlsDownloadFiles(downloadsDir, request.destinationFileName)
+                    DownloadsHlsPipeline.run(
+                        playlistUrl = request.sourceUrl,
+                        headers = effectiveHeaders,
+                        files = files,
+                        onProgress = onProgress,
+                    )
+                    // Paused right here: the record stays, so resuming finds the finished file.
+                    ensureActive()
+                    onSuccess(destination.toURI().toString(), destination.length())
+                    ensureActive()
+                    files.deleteRecord()
                     return@launch
                 }
 
@@ -118,10 +104,7 @@ internal actual object DownloadsPlatformDownloader {
 
                 var attemptedRangeRequest = resumeFromBytes > 0L
                 var httpRequest = buildRequest(if (attemptedRangeRequest) resumeFromBytes else null)
-                call = downloadHttpClient.newCall(httpRequest)
-                var response = call?.execute() ?: error(
-                    runBlocking { getString(Res.string.downloads_error_request_failed) },
-                )
+                var response = execute(httpRequest)
 
                 if (attemptedRangeRequest && response.code == 416) {
                     response.close()
@@ -129,10 +112,7 @@ internal actual object DownloadsPlatformDownloader {
                     resumeFromBytes = 0L
                     attemptedRangeRequest = false
                     httpRequest = buildRequest(null)
-                    call = downloadHttpClient.newCall(httpRequest)
-                    response = call?.execute() ?: error(
-                        runBlocking { getString(Res.string.downloads_error_request_failed) },
-                    )
+                    response = execute(httpRequest)
                 }
 
                 if (attemptedRangeRequest && response.code == 403) {
@@ -142,10 +122,7 @@ internal actual object DownloadsPlatformDownloader {
                     resumeFromBytes = 0L
                     attemptedRangeRequest = false
                     httpRequest = buildRequest(null)
-                    call = downloadHttpClient.newCall(httpRequest)
-                    response = call?.execute() ?: error(
-                        runBlocking { getString(Res.string.downloads_error_request_failed) },
-                    )
+                    response = execute(httpRequest)
                 }
 
                 response.use { response ->
@@ -208,15 +185,13 @@ internal actual object DownloadsPlatformDownloader {
                 // keeps the item Paused). Never fall through to onFailure/onSuccess.
                 throw error
             } catch (error: Throwable) {
-                onFailure(error.message ?: runBlocking { getString(Res.string.download_failed) })
+                // Pausing cancels the request, which surfaces here as a network error.
+                ensureActive()
+                onFailure(error.downloadFailureMessage(), error.canRetryDownloadAutomatically)
             }
         }
 
-        job.invokeOnCompletion {
-            call?.cancel()
-        }
-
-        return AndroidDownloadsTaskHandle(job)
+        return AndroidDownloadsTaskHandle(job, call)
     }
 
     actual fun removeFile(localFileUri: String?): Boolean {
@@ -227,10 +202,13 @@ internal actual object DownloadsPlatformDownloader {
 
     actual fun removePartialFile(destinationFileName: String): Boolean {
         val context = appContext ?: return false
-        val downloadsDir = File(context.filesDir, "downloads")
-        val tempFile = File(downloadsDir, "$destinationFileName.part")
-        if (!tempFile.exists()) return true
-        return runCatching { tempFile.delete() }.getOrDefault(false)
+        val files = AndroidHlsDownloadFiles(File(context.filesDir, "downloads"), destinationFileName)
+        // A run that was just cancelled can still finish a write, so clean up again when it has ended.
+        runs.onCurrentRunEnd(destinationFileName) {
+            files.discard()
+            files.finished.delete()
+        }
+        return files.discard()
     }
 
     actual fun saveAuxiliaryFile(destinationFileName: String, bytes: ByteArray): String? {
@@ -300,9 +278,11 @@ internal actual object DownloadsPlatformDownloader {
 
 private class AndroidDownloadsTaskHandle(
     private val job: Job,
+    private val call: AtomicReference<Call?>,
 ) : DownloadsTaskHandle {
     override fun cancel() {
         job.cancel()
+        call.get()?.cancel()
     }
 }
 
@@ -356,18 +336,49 @@ actual suspend fun httpDownloadText(
 actual suspend fun httpDownloadBytes(
     url: String,
     headers: Map<String, String>,
-): ByteArray = withContext(Dispatchers.IO) {
+): ByteArray = download(url, headers) { response -> response.body.bytes() }
+
+internal actual suspend fun httpDownloadRange(
+    url: String,
+    headers: Map<String, String>,
+    range: HlsByteRange,
+): ByteArray {
+    val last = range.offset + range.length - 1
+    return download(url, headers + ("Range" to "bytes=${range.offset}-$last")) { response ->
+        val source = response.body.source()
+        // A server that ignores the range sends the whole file from the start.
+        if (response.code != 206) source.skip(range.offset)
+        if (source.request(range.length)) source.readByteArray(range.length) else source.readByteArray()
+    }
+}
+
+private suspend fun download(
+    url: String,
+    headers: Map<String, String>,
+    read: (Response) -> ByteArray,
+): ByteArray {
     val requestBuilder = Request.Builder().url(url)
     headers.forEach { (key, value) ->
         requestBuilder.header(key, value)
     }
-    val request = requestBuilder.get().build()
+    val call = downloadHttpClient.newCall(requestBuilder.get().build())
 
-    downloadHttpClient.newCall(request).execute().use { response ->
-        if (!response.isSuccessful) {
-            error("HTTP ${response.code} while downloading")
+    return withContext(Dispatchers.IO) {
+        // The request blocks its thread, so cancelling the coroutine has to cancel the call as well.
+        val cancelCall = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                call.cancel()
+            }
         }
-        val body = response.body ?: error("Empty download response")
-        body.bytes()
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw DownloadHttpException(response.code)
+                read(response)
+            }
+        } finally {
+            cancelCall.cancel()
+        }
     }
 }
