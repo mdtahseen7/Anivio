@@ -1233,6 +1233,7 @@ fun MetaDetailsScreen(
 
                         if (detailContentTab == DetailContentTab.COMMENTS) {
                             DantotsuCommentsComposer(
+                                meta = meta,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .fillMaxWidth()

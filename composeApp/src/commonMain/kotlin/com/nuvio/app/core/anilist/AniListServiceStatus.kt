@@ -28,6 +28,17 @@ class AniListRateLimitedException(
 ) : IllegalStateException(serverMessage ?: "AniList is rate limiting requests")
 
 /**
+ * Raised when AniList refuses the signed-in account's token: it expired or was revoked. Retrying
+ * can't fix that, so the UI has to say so instead of reporting a connection problem.
+ */
+class AniListSignInRejectedException(
+    serverMessage: String? = null,
+) : IllegalStateException(serverMessage ?: "AniList rejected the sign-in")
+
+internal fun isAniListSignInRejection(status: Int, serverMessage: String?): Boolean =
+    status == 401 || serverMessage?.trim()?.trimEnd('.').equals("Invalid token", ignoreCase = true)
+
+/**
  * Whether AniList last answered with an outage.
  *
  * Process-wide rather than per-screen because the outage is a property of the remote service, and

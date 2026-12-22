@@ -1,18 +1,18 @@
 package com.nuvio.app.features.anilist
 
 import com.nuvio.app.core.anilist.AniListClient
-import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.details.DantotsuCommentNotification
 import com.nuvio.app.features.details.DantotsuCommentsApi
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.serialization.json.Json
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -54,20 +54,26 @@ data class AniListNotification(
 enum class NotificationSource { ANILIST, DANTOTSU }
 
 data class AniListNotificationsUiState(
-    val isAuthenticated: Boolean = false,
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,
+    /** True once the first page has arrived for this account, even if it was empty. */
+    val isLoaded: Boolean = false,
     val items: List<AniListNotification> = emptyList(),
     /** Authoritative unread badge from `Viewer.unreadNotificationCount`. */
     val unreadCount: Int = 0,
     /** Epoch seconds of the newest notification the user has seen in-app. */
     val lastClearedAtEpochSec: Long? = null,
+    /** Why the newest refresh failed. Earlier items stay visible next to it. */
     val error: String? = null,
+    val loadMoreError: String? = null,
     /** True once `hasNextPage` came back false — no more pages to load. */
     val hasReachedEnd: Boolean = false,
     val lastReadDantotsuNotificationId: Int? = null,
-    internal val profileId: Int? = null,
+    /** The account this feed belongs to; null when AniList isn't connected. */
+    internal val session: AniListSession? = null,
 ) {
+    internal val profileId: Int? get() = session?.profileId
+
     fun isNew(item: AniListNotification): Boolean {
         if (item.source == NotificationSource.DANTOTSU) {
             return item.sourceNotificationId != null &&
@@ -75,6 +81,156 @@ data class AniListNotificationsUiState(
         }
         val cleared = lastClearedAtEpochSec ?: return item.createdAtEpochSec != null
         return (item.createdAtEpochSec ?: 0L) > cleared
+    }
+
+    /** The feed as [current] should see it: never another account's items, even for one frame. */
+    internal fun forSession(current: AniListSession?): AniListNotificationsUiState =
+        if (session == current) this else AniListNotificationsUiState(session = current)
+
+    internal val phase: AniListFeedPhase
+        get() = aniListFeedPhase(
+            isConnected = session != null,
+            isLoading = isLoading,
+            isLoaded = isLoaded,
+            hasItems = items.isNotEmpty(),
+            hasError = error != null,
+        )
+}
+
+internal data class AniListNotificationsPage(
+    val items: List<AniListNotification>,
+    val unreadCount: Int,
+    val hasNextPage: Boolean,
+)
+
+/** Holds the feed of whichever account is connected, and drops answers meant for another one. */
+internal class AniListNotificationsStore(
+    private val currentSession: () -> AniListSession?,
+    private val fetchPage: suspend (session: AniListSession, page: Int, forceRefresh: Boolean) -> AniListNotificationsPage,
+    private val onFailure: (page: Int, error: Throwable) -> Unit = { _, _ -> },
+) {
+    private data class ReadMarks(val clearedAtEpochSec: Long? = null, val commentNotificationId: Int? = null)
+
+    private val _uiState = MutableStateFlow(AniListNotificationsUiState())
+    val uiState: StateFlow<AniListNotificationsUiState> = _uiState.asStateFlow()
+
+    private val loadMutex = Mutex()
+    private var page = 1
+    private var revalidateAfterMarkRead: AniListSession? = null
+    private val readMarks = mutableMapOf<AniListSession, ReadMarks>()
+
+    /** Opens the feed at page 1 using a recent response when available. */
+    suspend fun refresh() {
+        val session = currentSession()
+        if (session == null) {
+            _uiState.value = AniListNotificationsUiState()
+            return
+        }
+        _uiState.update { state ->
+            val own = if (state.session == session) state else emptyFeed(session)
+            own.copy(isLoading = true, error = null, loadMoreError = null)
+        }
+        load(session, targetPage = 1)
+    }
+
+    /** Loads the next page for infinite scroll; no-op at the end, while loading, or signed out. */
+    suspend fun loadMore() {
+        val session = currentSession() ?: return
+        val state = _uiState.value
+        if (state.session != session || state.hasReachedEnd || state.items.isEmpty()) return
+        if (state.isLoading || state.isLoadingMore) return
+        updateFor(session) { it.copy(isLoadingMore = true, loadMoreError = null) }
+        load(session, targetPage = page + 1)
+    }
+
+    /** Marks everything in the feed read locally and returns the account the server has to reset. */
+    fun markAllRead(nowEpochSec: Long): AniListSession? {
+        val session = currentSession() ?: return null
+        val state = _uiState.value.forSession(session)
+        val latestCommentId = state.items
+            .filter { it.source == NotificationSource.DANTOTSU }
+            .mapNotNull { it.sourceNotificationId }
+            .maxOrNull()
+        val lastReadCommentId = maxOf(readMarks[session]?.commentNotificationId ?: 0, latestCommentId ?: 0)
+            .takeIf { it > 0 }
+        readMarks[session] = ReadMarks(nowEpochSec, lastReadCommentId)
+        updateFor(session) {
+            it.copy(
+                unreadCount = 0,
+                lastClearedAtEpochSec = nowEpochSec,
+                lastReadDantotsuNotificationId = lastReadCommentId,
+            )
+        }
+        return session
+    }
+
+    fun revalidateNextRefresh(session: AniListSession) {
+        revalidateAfterMarkRead = session
+    }
+
+    private suspend fun load(session: AniListSession, targetPage: Int) {
+        try {
+            loadMutex.withLock {
+                val revalidating = targetPage == 1 && revalidateAfterMarkRead == session
+                val result = fetchPage(session, targetPage, revalidating)
+                // The account changed while this was loading; its own refresh is already on the way.
+                if (currentSession() != session) return@withLock
+                if (revalidating) revalidateAfterMarkRead = null
+                val lastReadCommentId = readMarks[session]?.commentNotificationId
+                updateFor(session) { state ->
+                    val merged = (if (targetPage == 1) result.items else state.items + result.items)
+                        .distinctBy { "${it.source}:${it.id}" }
+                        .sortedWith(
+                            compareByDescending<AniListNotification> { it.createdAtEpochSec ?: 0L }
+                                .thenByDescending { it.id },
+                        )
+                        .take(MAX_ITEMS)
+                    state.copy(
+                        isLoaded = true,
+                        items = merged,
+                        unreadCount = result.unreadCount + merged.count {
+                            it.source == NotificationSource.DANTOTSU &&
+                                (it.sourceNotificationId ?: 0) > (lastReadCommentId ?: 0)
+                        },
+                        error = null,
+                        hasReachedEnd = !result.hasNextPage || merged.size >= MAX_ITEMS,
+                        lastReadDantotsuNotificationId = lastReadCommentId,
+                    )
+                }
+                page = targetPage
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            onFailure(targetPage, error)
+            val message = error.aniListFeedErrorMessage()
+            updateFor(session) {
+                if (targetPage == 1) it.copy(error = message) else it.copy(loadMoreError = message)
+            }
+        } finally {
+            // Also runs when the screen closes mid-request, so a reopened feed is never stuck loading.
+            updateFor(session) {
+                if (targetPage == 1) it.copy(isLoading = false) else it.copy(isLoadingMore = false)
+            }
+        }
+    }
+
+    private fun emptyFeed(session: AniListSession): AniListNotificationsUiState {
+        val marks = readMarks[session]
+        return AniListNotificationsUiState(
+            session = session,
+            lastClearedAtEpochSec = marks?.clearedAtEpochSec,
+            lastReadDantotsuNotificationId = marks?.commentNotificationId,
+        )
+    }
+
+    private fun updateFor(
+        session: AniListSession,
+        transform: (AniListNotificationsUiState) -> AniListNotificationsUiState,
+    ) = _uiState.update { if (it.session == session) transform(it) else it }
+
+    private companion object {
+        const val MAX_ITEMS = 200
     }
 }
 
@@ -87,70 +243,34 @@ data class AniListNotificationsUiState(
  */
 object AniListNotificationsRepository {
     private const val PAGE_SIZE = 25
-    private const val MAX_ITEMS = 200
     private const val FEED_CACHE_TTL_MS = 30 * 60_000L
 
     private val log = Logger.withTag("AniListNotifications")
-    private val json = Json { ignoreUnknownKeys = true }
 
-    private val _uiState = MutableStateFlow(AniListNotificationsUiState())
-    val uiState: StateFlow<AniListNotificationsUiState> = _uiState.asStateFlow()
+    private val store = AniListNotificationsStore(
+        currentSession = { AniListAuthRepository.session.value },
+        fetchPage = ::fetchPage,
+        onFailure = { page, error -> log.w(error) { "AniList notifications page $page failed" } },
+    )
+    val uiState: StateFlow<AniListNotificationsUiState> = store.uiState
 
-    private val loadMutex = Mutex()
-    private var page = 1
-    private var revalidateAfterMarkRead: String? = null
-    private var lastReadDantotsuNotificationId: Int? = null
+    suspend fun refresh() = store.refresh()
 
-    /**
-     * Opens the feed at page 1 using a recent response when available.
-     */
-    suspend fun refresh() {
-        val token = AniListAuthRepository.accessTokenOrNull()
-        if (token == null) {
-            _uiState.value = AniListNotificationsUiState()
-            return
-        }
-        page = 1
-        _uiState.value = _uiState.value.copy(isLoading = true, error = null)
-        loadPage(token, targetPage = 1)
-    }
-
-    /** Loads the next page for infinite scroll; no-op at the end, while loading, or signed out. */
-    suspend fun loadMore() {
-        val token = AniListAuthRepository.accessTokenOrNull() ?: return
-        val state = _uiState.value
-        if (state.hasReachedEnd || state.isLoading || state.isLoadingMore || state.items.isEmpty()) return
-        _uiState.value = state.copy(isLoadingMore = true)
-        loadPage(token, targetPage = page + 1)
-    }
+    suspend fun loadMore() = store.loadMore()
 
     /**
      * Marks the whole feed read: resets the server counter via the documented Viewer argument and
      * records "now" so nothing currently in the list renders as new afterwards.
      */
     suspend fun markAllRead(nowEpochSec: Long) {
-        val token = AniListAuthRepository.accessTokenOrNull() ?: return
-        val profileId = ProfileRepository.activeProfileId
-        val latestCommentNotificationId = _uiState.value.items
-            .filter { it.source == NotificationSource.DANTOTSU }
-            .mapNotNull { it.sourceNotificationId }
-            .maxOrNull()
-        lastReadDantotsuNotificationId = maxOf(
-            lastReadDantotsuNotificationId ?: 0,
-            latestCommentNotificationId ?: 0,
-        ).takeIf { it > 0 }
-        _uiState.value = _uiState.value.copy(
-            unreadCount = 0,
-            lastClearedAtEpochSec = nowEpochSec,
-            lastReadDantotsuNotificationId = lastReadDantotsuNotificationId,
-        )
+        val session = store.markAllRead(nowEpochSec) ?: return
         try {
             AniListClient.mutate(
                 mutation = "query { Page(page: 1, perPage: 1) { notifications(resetNotificationCount: true) { __typename } } }",
-                accessToken = token,
+                accessToken = session.accessToken,
             )
-            AniListListRepository.updateUnreadNotificationCount(profileId, token, 0)
-            revalidateAfterMarkRead = token
+            AniListListRepository.updateUnreadNotificationCount(session.profileId, session.accessToken, 0)
+            store.revalidateNextRefresh(session)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
@@ -158,72 +278,42 @@ object AniListNotificationsRepository {
         }
     }
 
-    private suspend fun loadPage(token: String, targetPage: Int, forceRefresh: Boolean = false) {
-        val profileId = ProfileRepository.activeProfileId
-        loadMutex.withLock {
-            try {
-                val data = AniListClient.query(
-                    query = PAGE_QUERY,
-                    variables = buildJsonObject {
-                        put("page", targetPage)
-                        put("perPage", PAGE_SIZE)
-                    },
-                    accessToken = token,
-                    forceRefresh = forceRefresh || (targetPage == 1 && revalidateAfterMarkRead == token),
-                    cacheTtlMs = FEED_CACHE_TTL_MS,
-                )
-                val unread = data["Viewer"]?.jsonObject
-                    ?.get("unreadNotificationCount")?.jsonPrimitive?.intOrNull ?: 0
-                val pageObj = data["Page"]?.jsonObject
-                val hasNext = pageObj?.get("pageInfo")?.jsonObject
-                    ?.get("hasNextPage")?.jsonPrimitive?.booleanOrNull ?: false
-                val parsed = pageObj?.get("notifications")?.jsonArray.orEmpty()
-                    .mapNotNull { element -> (element as? JsonObject)?.let(::parseNotification) }
-                val commentNotifications = if (targetPage == 1) {
-                    runCatching { DantotsuCommentsApi.notifications() }
-                        .getOrDefault(emptyList())
-                        .map(::toDantotsuNotification)
-                } else {
-                    emptyList()
-                }
-                val unreadComments = commentNotifications.count { notification ->
-                    notification.sourceNotificationId != null &&
-                        notification.sourceNotificationId > (lastReadDantotsuNotificationId ?: 0)
-                }
+    private suspend fun fetchPage(
+        session: AniListSession,
+        page: Int,
+        forceRefresh: Boolean,
+    ): AniListNotificationsPage = coroutineScope {
+        val comments = if (page == 1) async { fetchCommentNotifications() } else null
+        val data = AniListClient.query(
+            query = PAGE_QUERY,
+            variables = buildJsonObject {
+                put("page", page)
+                put("perPage", PAGE_SIZE)
+            },
+            accessToken = session.accessToken,
+            forceRefresh = forceRefresh,
+            cacheTtlMs = FEED_CACHE_TTL_MS,
+        )
+        val pageObj = data["Page"]?.jsonObject
+        AniListNotificationsPage(
+            items = pageObj?.get("notifications")?.jsonArray.orEmpty()
+                .mapNotNull { element -> (element as? JsonObject)?.let(::parseNotification) } +
+                comments?.await().orEmpty(),
+            unreadCount = data["Viewer"]?.jsonObject
+                ?.get("unreadNotificationCount")?.jsonPrimitive?.intOrNull ?: 0,
+            hasNextPage = pageObj?.get("pageInfo")?.jsonObject
+                ?.get("hasNextPage")?.jsonPrimitive?.booleanOrNull ?: false,
+        )
+    }
 
-                if (profileId != ProfileRepository.activeProfileId ||
-                    token != AniListAuthRepository.accessTokenOrNull()
-                ) return@withLock
-                if (targetPage == 1 && revalidateAfterMarkRead == token) revalidateAfterMarkRead = null
-                val existing = _uiState.value.items
-                val merged = (if (targetPage == 1) parsed + commentNotifications else existing + parsed)
-                    .distinctBy { "${it.source}:$it.id" }
-                    .sortedWith(compareByDescending<AniListNotification> { it.createdAtEpochSec ?: 0L }
-                        .thenByDescending { it.id })
-                    .take(MAX_ITEMS)
-                page = targetPage
-                _uiState.value = _uiState.value.copy(
-                    isAuthenticated = true,
-                    isLoading = false,
-                    isLoadingMore = false,
-                    items = merged,
-                    unreadCount = unread + unreadComments,
-                    error = null,
-                    hasReachedEnd = !hasNext || merged.size >= MAX_ITEMS,
-                    lastReadDantotsuNotificationId = lastReadDantotsuNotificationId,
-                    profileId = profileId,
-                )
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                log.w(error) { "AniList notifications page $targetPage failed" }
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    isLoadingMore = false,
-                    error = error.message?.takeIf { it.isNotBlank() } ?: "Failed to load notifications",
-                )
-            }
-        }
+    /** Comment replies come from a separate service, which must not take the AniList feed down. */
+    private suspend fun fetchCommentNotifications(): List<AniListNotification> = try {
+        DantotsuCommentsApi.notifications().map(::toDantotsuNotification)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Throwable) {
+        log.w(error) { "Comment notifications failed" }
+        emptyList()
     }
 
     private fun toDantotsuNotification(item: DantotsuCommentNotification): AniListNotification {

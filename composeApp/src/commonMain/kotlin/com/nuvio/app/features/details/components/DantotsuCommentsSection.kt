@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,10 +63,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.nuvio.app.features.details.DantotsuComment
 import com.nuvio.app.features.details.DantotsuCommentsRepository
+import com.nuvio.app.features.details.DantotsuCommentsUiState
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.anilist.AniListAuthRepository
+import com.nuvio.app.features.anilist.AniListFeedPhase
 import com.nuvio.app.features.anilist.parseAniListMediaId
 import com.nuvio.app.core.ui.NuvioSurfaceCard
 import com.nuvio.app.core.ui.nuvio
+import kotlinx.coroutines.launch
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -74,6 +79,17 @@ enum class DantotsuCommentSort(val apiValue: Int, val label: String) {
     NEWEST(0, "Newest"),
     OLDEST(1, "Oldest"),
     HIGHEST_RATED(2, "Highest rated"),
+}
+
+/** Loads [mediaId]'s comments, and again if the account changes while the page is open. */
+@Composable
+private fun rememberCommentsState(mediaId: Int): DantotsuCommentsUiState {
+    val session by AniListAuthRepository.session.collectAsStateWithLifecycle()
+    val state by DantotsuCommentsRepository.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(mediaId, session) {
+        DantotsuCommentsRepository.start(mediaId)
+    }
+    return state.forTitle(mediaId, session)
 }
 
 @Composable
@@ -89,13 +105,9 @@ fun DantotsuCommentsSection(
         return
     }
 
-    val state by DantotsuCommentsRepository.uiState.collectAsStateWithLifecycle()
+    val state = rememberCommentsState(mediaId)
     var editingComment by remember(mediaId) { mutableStateOf<DantotsuComment?>(null) }
     var showRules by remember(mediaId) { mutableStateOf(false) }
-
-    LaunchedEffect(mediaId) {
-        DantotsuCommentsRepository.start(mediaId)
-    }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -113,7 +125,7 @@ fun DantotsuCommentsSection(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "${state.comments.size} comments · AniList community",
+                    text = if (state.isLoaded) "${state.comments.size} comments · AniList community" else "AniList community",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -121,9 +133,18 @@ fun DantotsuCommentsSection(
             IconButton(onClick = { showRules = true }) {
                 Icon(Icons.Rounded.Info, contentDescription = "Open rules")
             }
-            IconButton(onClick = DantotsuCommentsRepository::refresh) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh comments")
+            if (state.phase != AniListFeedPhase.NOT_CONNECTED) {
+                IconButton(onClick = DantotsuCommentsRepository::refresh) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh comments")
+                }
             }
+        }
+
+        if (state.phase == AniListFeedPhase.NOT_CONNECTED) {
+            NuvioSurfaceCard {
+                Text("Connect AniList in Settings → Tracking to read and write comments.")
+            }
+            return@Column
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -148,11 +169,11 @@ fun DantotsuCommentsSection(
             }
         }
 
-        if (state.isLoading && state.comments.isEmpty()) {
+        if (state.phase == AniListFeedPhase.LOADING) {
             Box(modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
             }
-        } else if (!state.isLoading && state.comments.isEmpty() && state.errorMessage == null) {
+        } else if (state.phase == AniListFeedPhase.READY && state.comments.isEmpty()) {
             NuvioSurfaceCard {
                 Text("No comments yet. Start the conversation.")
             }
@@ -221,30 +242,40 @@ fun DantotsuCommentsSection(
 
 @Composable
 fun DantotsuCommentsComposer(
+    meta: MetaDetails,
     modifier: Modifier = Modifier,
 ) {
-    val state by DantotsuCommentsRepository.uiState.collectAsStateWithLifecycle()
-    var composerText by remember(state.mediaId) { mutableStateOf("") }
-    var composerSpoiler by remember(state.mediaId) { mutableStateOf(false) }
+    val mediaId = parseAniListMediaId(meta.id) ?: return
+    val state = rememberCommentsState(mediaId)
+    val scope = rememberCoroutineScope()
+    var composerText by remember(mediaId) { mutableStateOf("") }
+    var composerSpoiler by remember(mediaId) { mutableStateOf(false) }
 
     DantotsuComposer(
         modifier = modifier,
         text = composerText,
         onTextChange = { composerText = it.take(300) },
         replyingTo = state.replyingTo,
-        enabled = state.signedInUser != null && !state.isPosting,
+        isConnected = state.phase != AniListFeedPhase.NOT_CONNECTED,
+        isPosting = state.isPosting,
+        error = state.postError,
         spoiler = composerSpoiler,
         onSpoilerChange = { composerSpoiler = it },
         onCancelReply = { DantotsuCommentsRepository.setReplyingTo(null) },
         onSend = {
-            DantotsuCommentsRepository.post(
-                composerText,
-                state.replyingTo?.id,
-                if (composerSpoiler) 1 else null,
-            )
-            composerText = ""
-            composerSpoiler = false
-            DantotsuCommentsRepository.setReplyingTo(null)
+            scope.launch {
+                val posted = DantotsuCommentsRepository.post(
+                    mediaId,
+                    composerText,
+                    state.replyingTo?.id,
+                    if (composerSpoiler) 1 else null,
+                )
+                if (posted) {
+                    composerText = ""
+                    composerSpoiler = false
+                    DantotsuCommentsRepository.setReplyingTo(null)
+                }
+            }
         },
     )
 }
@@ -257,7 +288,9 @@ private fun DantotsuComposer(
     replyingTo: DantotsuComment?,
     spoiler: Boolean,
     onSpoilerChange: (Boolean) -> Unit,
-    enabled: Boolean,
+    isConnected: Boolean,
+    isPosting: Boolean,
+    error: String?,
     onCancelReply: () -> Unit,
     onSend: () -> Unit,
 ) {
@@ -266,8 +299,11 @@ private fun DantotsuComposer(
         modifier = modifier,
         contentPadding = 10.dp,
     ) {
-        if (!enabled && replyingTo == null) {
-            Text("Connect AniList to join the discussion.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (!isConnected) {
+            Text(
+                "Connect AniList in Settings → Tracking to join the discussion.",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         } else {
             replyingTo?.let { reply ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -275,11 +311,15 @@ private fun DantotsuComposer(
                     IconButton(onClick = onCancelReply) { Icon(Icons.Rounded.Close, contentDescription = "Cancel reply") }
                 }
             }
+            error?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
             OutlinedTextField(
                 value = text,
                 onValueChange = onTextChange,
                 modifier = Modifier.fillMaxWidth(),
-                enabled = enabled,
+                // Kept as it is until the post goes through, so a failed one loses nothing.
+                readOnly = isPosting,
                 placeholder = { Text("Write a response…") },
                 singleLine = true,
                 supportingText = { Text("${text.length}/300") },
@@ -309,10 +349,14 @@ private fun DantotsuComposer(
                         }
                         IconButton(
                             onClick = onSend,
-                            enabled = enabled && text.trim().isNotEmpty(),
+                            enabled = !isPosting && text.isNotBlank(),
                             modifier = Modifier.size(48.dp),
                         ) {
-                            Icon(Icons.Rounded.Send, contentDescription = "Post comment")
+                            if (isPosting) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Rounded.Send, contentDescription = "Post comment")
+                            }
                         }
                     }
                 },
@@ -405,7 +449,7 @@ private fun DantotsuCommentCard(
                     if (comment.replyCount > 0) {
                         TextButton(onClick = {
                             repliesExpanded = !repliesExpanded
-                            if (repliesExpanded && comment.replies.isEmpty()) onLoadReplies(comment.id)
+                            if (repliesExpanded && comment.replies.size < comment.replyCount) onLoadReplies(comment.id)
                         }) {
                             Icon(Icons.Rounded.AddComment, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))

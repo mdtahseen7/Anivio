@@ -261,6 +261,9 @@ object AniListClient {
                             serverMessage = serverMessage,
                         )
                     }
+                    if (!unauthenticated && isAniListSignInRejection(response.status, serverMessage)) {
+                        throw AniListSignInRejectedException(serverMessage)
+                    }
                     error(serverMessage ?: "AniList request failed (${response.status})")
                 }
 

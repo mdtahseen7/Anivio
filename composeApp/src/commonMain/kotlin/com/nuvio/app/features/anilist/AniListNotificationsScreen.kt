@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,7 +41,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -51,6 +54,9 @@ import com.nuvio.app.core.ui.NuvioSurfaceCard
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import kotlinx.coroutines.launch
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_retry
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * The signed-in AniList account's notification feed. Rows are grouped visually by "new" state
@@ -66,16 +72,18 @@ fun AniListNotificationsScreen(
 ) {
     val tokens = MaterialTheme.nuvio
     val scope = rememberCoroutineScope()
-    val uiState by AniListNotificationsRepository.uiState.collectAsStateWithLifecycle()
+    val session by AniListAuthRepository.session.collectAsStateWithLifecycle()
+    val feedState by AniListNotificationsRepository.uiState.collectAsStateWithLifecycle()
+    val uiState = feedState.forSession(session)
+    val phase = uiState.phase
     var selectedTabIndex by rememberSaveable { mutableStateOf(0) }
     val selectedCategory = NotificationCategory.entries[selectedTabIndex]
 
-    LaunchedEffect(Unit) {
-        AniListAuthRepository.ensureLoaded()
+    // Runs again when the account changes while the screen is open.
+    LaunchedEffect(session) {
         AniListNotificationsRepository.refresh()
     }
-
-    val signInHint = "Connect AniList in Settings → Tracking to see your notifications here."
+    val retry: () -> Unit = { scope.launch { AniListNotificationsRepository.refresh() } }
 
     NuvioScreen(
         modifier = modifier.fillMaxSize(),
@@ -87,7 +95,7 @@ fun AniListNotificationsScreen(
                 title = "Notifications",
                 onBack = onBack,
                 actions = {
-                    if (uiState.isAuthenticated && uiState.unreadCount > 0) {
+                    if (uiState.unreadCount > 0) {
                         IconButton(
                             onClick = {
                                 scope.launch {
@@ -108,7 +116,7 @@ fun AniListNotificationsScreen(
             )
         }
 
-        if (uiState.isAuthenticated && uiState.items.isNotEmpty()) {
+        if (uiState.items.isNotEmpty()) {
             item(key = "notification-summary") {
                 NotificationSummaryCard(
                     total = uiState.items.size,
@@ -123,21 +131,26 @@ fun AniListNotificationsScreen(
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
             }
+            uiState.error?.let { error ->
+                item(key = "refresh-error") {
+                    EmptyState(text = error, verticalPadding = 12.dp, onRetry = retry)
+                }
+            }
         }
 
         when {
-            !uiState.isAuthenticated -> item {
-                EmptyState(text = signInHint)
+            phase == AniListFeedPhase.NOT_CONNECTED -> item {
+                EmptyState(text = "Connect AniList in Settings → Tracking to see your notifications here.")
             }
 
-            uiState.isLoading && uiState.items.isEmpty() -> item {
+            phase == AniListFeedPhase.LOADING -> item {
                 Box(modifier = Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
                     NuvioLoadingIndicator()
                 }
             }
 
-            uiState.error != null && uiState.items.isEmpty() -> item {
-                EmptyState(text = uiState.error ?: "Something went wrong.")
+            phase == AniListFeedPhase.FAILED -> item {
+                EmptyState(text = uiState.error.orEmpty(), onRetry = retry)
             }
 
             uiState.items.isEmpty() -> item {
@@ -165,6 +178,11 @@ fun AniListNotificationsScreen(
                     }
                 }
                 if (!uiState.hasReachedEnd) {
+                    uiState.loadMoreError?.let { error ->
+                        item(key = "load-more-error") {
+                            EmptyState(text = error, verticalPadding = 12.dp)
+                        }
+                    }
                     item(key = "load-more") {
                         LoadMoreButton(
                             isLoading = uiState.isLoadingMore,
@@ -397,17 +415,27 @@ private fun LoadMoreButton(
 }
 
 @Composable
-private fun EmptyState(text: String) {
+private fun EmptyState(
+    text: String,
+    verticalPadding: Dp = 64.dp,
+    onRetry: (() -> Unit)? = null,
+) {
     val tokens = MaterialTheme.nuvio
-    Box(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = tokens.spacing.screenHorizontal, vertical = 64.dp),
-        contentAlignment = Alignment.Center,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = tokens.spacing.screenHorizontal, vertical = verticalPadding),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
             color = tokens.colors.textSecondary,
+            textAlign = TextAlign.Center,
         )
+        if (onRetry != null) {
+            TextButton(onClick = onRetry) { Text(stringResource(Res.string.action_retry)) }
+        }
     }
 }
 
