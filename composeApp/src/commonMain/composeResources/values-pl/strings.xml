@@ -1983,4 +1983,29 @@
         <item quantity="many">%d tytułów</item>
         <item quantity="other">%d tytułów</item>
     </plurals>
+    <string name="settings_playback_exo_native_memory">Pamięć natywna ExoPlayer</string>
+    <string name="settings_playback_exo_native_memory_description">Trzymaj bufory odtwarzania w pamięci natywnej zamiast na stercie Javy, aby duże pliki mogły buforować się dalej bez obciążania pamięci.</string>
+    <string name="settings_playback_exo_native_memory_unsupported">To urządzenie nie obsługuje natywnej pamięci odtwarzania.</string>
+    <string name="settings_playback_exo_native_memory_device">Pamięć urządzenia: %1$s. Bezpieczny limit bufora: %2$d MB.</string>
+    <string name="settings_playback_buffer_custom">Własne bufory odtwarzania</string>
+    <string name="settings_playback_buffer_custom_description">Zastępuje bufor odtwarzacza. Po wyłączeniu ExoPlayer używa zwykłego bufora albo ustawień domyślnych pamięci natywnej, jeśli ta opcja jest włączona.</string>
+    <string name="settings_playback_buffer_warning">Te wartości określają, ile danych jest buforowanych przed odtwarzaniem i w jego trakcie. Zbyt mała wartość może powodować przestoje, a zbyt duża może zużywać więcej pamięci.</string>
+    <string name="settings_playback_buffer_min">Minimalny bufor</string>
+    <string name="settings_playback_buffer_max">Maksymalny bufor</string>
+    <string name="settings_playback_buffer_initial">Bufor startowy</string>
+    <string name="settings_playback_buffer_rebuffer">Bufor po przestoju</string>
+    <string name="settings_playback_buffer_back">Bufor wsteczny</string>
+    <string name="settings_playback_buffer_target">Docelowy rozmiar bufora</string>
+    <string name="settings_playback_buffer_seconds">%1$ds</string>
+    <string name="settings_playback_buffer_same_as_min">%1$ds (jak minimalny)</string>
+    <string name="settings_playback_buffer_target_warning">Powyżej bezpiecznego limitu %1$d MB. Podczas odtwarzania może zabraknąć pamięci.</string>
+    <string name="settings_playback_vod_cache">Pamięć podręczna VOD na dysku</string>
+    <string name="settings_playback_vod_cache_description">Zapisuje bieżący strumień progresywny na dysku. Przewijanie wstecz pozostaje natychmiastowe poza buforem pamięci, a krótkie przerwy w sieci nie zatrzymują odtwarzania. HLS i DASH nie są zapisywane.</string>
+    <string name="settings_playback_vod_cache_auto_size">Automatyczny rozmiar</string>
+    <string name="settings_playback_vod_cache_auto_size_description">Dobieraj rozmiar pamięci podręcznej do wolnego miejsca na dysku. Wyłącz, aby wybrać rozmiar.</string>
+    <string name="settings_playback_vod_cache_size">Rozmiar pamięci podręcznej VOD</string>
+    <string name="settings_playback_vod_cache_size_value">%1$d MB</string>
+    <string name="settings_playback_vod_cache_warning">Podczas odtwarzania strumienia z pamięci podręcznej dane są nadal zapisywane na dysku. Nowy rozmiar zacznie obowiązywać przy następnym uruchomieniu aplikacji.</string>
+    <string name="settings_playback_page_buffer">Bufor i pamięć podręczna</string>
+    <string name="settings_playback_page_buffer_description">Pamięć, buforowanie i pamięć podręczna na dysku</string>
 </resources>

@@ -640,6 +640,10 @@ kotlin {
                 implementation(libs.androidx.media3.effect)
                 implementation(libs.androidx.media3.container)
                 implementation(libs.androidx.media3.extractor)
+                // The patched Media3 AARs in libs/ carry no POM, so what their stock modules brought in is listed here.
+                implementation("com.google.guava:guava:33.3.1-android")
+                implementation("androidx.media3:media3-database:1.8.0")
+                implementation("androidx.annotation:annotation-experimental:1.3.1")
                 implementation(libs.mpv.android.lib)
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
                 implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("lib-*.aar"))))
@@ -731,6 +735,11 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 }
 
 configurations.all {
+    exclude(group = "androidx.media3", module = "media3-common")
+    exclude(group = "androidx.media3", module = "media3-datasource")
+    exclude(group = "androidx.media3", module = "media3-datasource-okhttp")
     exclude(group = "androidx.media3", module = "media3-exoplayer")
+    exclude(group = "androidx.media3", module = "media3-exoplayer-hls")
+    exclude(group = "androidx.media3", module = "media3-extractor")
     exclude(group = "androidx.media3", module = "media3-ui")
 }

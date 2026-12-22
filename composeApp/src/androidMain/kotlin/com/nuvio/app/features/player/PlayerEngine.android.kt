@@ -51,7 +51,6 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.TransferListener
-import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ExoTimeoutException
@@ -368,14 +367,33 @@ private fun ExoPlayerSurface(
         useYoutubeChunkedPlayback,
         externalSubtitles,
     ) {
-        PlatformPlaybackDataSourceFactory.create(
+        val upstream = PlatformPlaybackDataSourceFactory.create(
             context = context,
             defaultRequestHeaders = sanitizedSourceHeaders,
             defaultResponseHeaders = sanitizedSourceResponseHeaders,
             useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
             useLongReadTimeout = isLoopbackPlaybackSource(sourceUrl),
             externalSubtitles = externalSubtitles,
-        ).let(HlsParameterSetInitDataSource::Factory)
+        )
+        // A torrent response that closes early would be cached as if it were the whole file.
+        val media = if (useYoutubeChunkedPlayback || isLoopbackPlaybackSource(sourceUrl)) {
+            upstream
+        } else {
+            val cached = VodCache.wrap(
+                context = context,
+                upstream = upstream,
+                url = sourceUrl,
+                enabled = playerSettings.vodCacheEnabled,
+                sizeMode = playerSettings.vodCacheSizeMode,
+                sizeMb = playerSettings.vodCacheSizeMb,
+            )
+            // Checked per request: probing can find out later that a stream is adaptive, and its
+            // playlists must always come from the network.
+            DataSource.Factory {
+                (if (resolvedMediaItem.isAdaptiveStream()) upstream else cached).createDataSource()
+            }
+        }
+        HlsParameterSetInitDataSource.Factory(media)
     }
 
     fun ExoPlayer.setPlaybackMediaItem(videoMediaItem: MediaItem, startPositionMs: Long? = null) {
@@ -458,15 +476,19 @@ private fun ExoPlayerSurface(
             setParameters(parameters)
         }
 
-        val loadControl = DefaultLoadControl.Builder()
-            .setTargetBufferBytes(if (playerSettings.dataSaverEnabled) 16 * 1024 * 1024 else 100 * 1024 * 1024)
-            .setBufferDurationsMs(
-                15_000,
-                70_000,
-                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
-                5_000
-            )
-            .build()
+        val loadControl = NuvioExoPlayerPerformanceHelper.buildLoadControl(
+            context = context,
+            bufferSettings = PlaybackBufferSettings(
+                enabled = playerSettings.bufferEngineEnabled,
+                minBufferMs = playerSettings.minBufferMs,
+                maxBufferMs = playerSettings.maxBufferMs,
+                bufferForPlaybackMs = playerSettings.bufferForPlaybackMs,
+                bufferForPlaybackAfterRebufferMs = playerSettings.bufferForPlaybackAfterRebufferMs,
+                backBufferDurationMs = playerSettings.backBufferDurationMs,
+                targetBufferSizeMb = playerSettings.targetBufferSizeMb,
+            ),
+            dataSaver = playerSettings.dataSaverEnabled,
+        )
 
         val player = if (useLibass) {
             AssHandler.setRenderScale(libassRenderScaleFraction(playerSettings.libassRenderScale))
@@ -483,7 +505,7 @@ private fun ExoPlayerSurface(
         } else {
             val mediaSourceFactory = DefaultMediaSourceFactory(
                 dataSourceFactory,
-                extractorsFactory,
+                MatroskaClusterSeekExtractorsFactory(extractorsFactory),
             )
 
             ExoPlayer.Builder(context)
@@ -900,6 +922,10 @@ private fun ExoPlayerSurface(
                 enhancementController.close()
             }
         }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { VodCache.evictCachedSession() }
     }
 
     LaunchedEffect(exoPlayer, playWhenReady) {
@@ -2372,6 +2398,12 @@ private fun PlaybackException.isDecoderFailure(): Boolean =
         PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
         PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED,
     )
+
+private fun MediaItem.isAdaptiveStream(): Boolean =
+    when (localConfiguration?.mimeType) {
+        MimeTypes.APPLICATION_M3U8, MimeTypes.APPLICATION_MPD, MimeTypes.APPLICATION_SS -> true
+        else -> false
+    }
 
 private fun PlayerResizeMode.toExoResizeMode(): Int =
     when (this) {

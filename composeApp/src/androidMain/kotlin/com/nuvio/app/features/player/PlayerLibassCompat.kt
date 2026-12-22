@@ -50,7 +50,7 @@ internal fun ExoPlayer.Builder.buildWithAssSupportCompat(
 
     val mediaSourceFactory = DefaultMediaSourceFactory(
         dataSourceFactory,
-        assExtractorsFactory
+        MatroskaClusterSeekExtractorsFactory(assExtractorsFactory)
     )
     mediaSourceFactory.setSubtitleParserFactory(assSubtitleParserFactory)
 
