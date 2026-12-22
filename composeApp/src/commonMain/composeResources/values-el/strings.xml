@@ -2200,4 +2200,29 @@
         <item quantity="one">%d τίτλος</item>
         <item quantity="other">%d τίτλοι</item>
     </plurals>
+    <string name="settings_playback_page_buffer">Προσωρινή μνήμη και προσωρινή μνήμη δίσκου</string>
+    <string name="settings_playback_page_buffer_description">Μνήμη, προσωρινή μνήμη αναπαραγωγής και προσωρινή μνήμη δίσκου</string>
+    <string name="settings_playback_exo_native_memory">Εγγενής μνήμη ExoPlayer</string>
+    <string name="settings_playback_exo_native_memory_description">Διατήρηση της προσωρινής μνήμης αναπαραγωγής στην εγγενή μνήμη αντί στον σωρό Java, ώστε να μπορούν να φορτώνονται περισσότερα δεδομένα από μεγάλα αρχεία χωρίς πίεση στη μνήμη.</string>
+    <string name="settings_playback_exo_native_memory_unsupported">Αυτή η συσκευή δεν υποστηρίζει εγγενή μνήμη αναπαραγωγής.</string>
+    <string name="settings_playback_exo_native_memory_device">Μνήμη συσκευής: %1$s. Ασφαλές όριο προσωρινής μνήμης: %2$d MB.</string>
+    <string name="settings_playback_buffer_custom">Προσαρμοσμένη προσωρινή μνήμη αναπαραγωγής</string>
+    <string name="settings_playback_buffer_custom_description">Παράκαμψη της προσωρινής μνήμης του προγράμματος αναπαραγωγής. Όταν είναι ανενεργή, το ExoPlayer χρησιμοποιεί την κανονική προσωρινή μνήμη του ή τις προεπιλογές εγγενούς μνήμης αν η επιλογή εκείνη είναι ενεργή.</string>
+    <string name="settings_playback_buffer_warning">Αυτές οι τιμές αλλάζουν πόσα δεδομένα αποθηκεύονται στην προσωρινή μνήμη πριν και κατά την αναπαραγωγή. Μια πολύ μικρή τιμή μπορεί να προκαλέσει διακοπές, ενώ μια πολύ μεγάλη μπορεί να καταναλώσει περισσότερη μνήμη.</string>
+    <string name="settings_playback_buffer_min">Ελάχιστη προσωρινή μνήμη</string>
+    <string name="settings_playback_buffer_max">Μέγιστη προσωρινή μνήμη</string>
+    <string name="settings_playback_buffer_initial">Αρχική προσωρινή μνήμη</string>
+    <string name="settings_playback_buffer_rebuffer">Προσωρινή μνήμη μετά από διακοπή</string>
+    <string name="settings_playback_buffer_back">Προσωρινή μνήμη επιστροφής</string>
+    <string name="settings_playback_buffer_target">Στοχευόμενο μέγεθος προσωρινής μνήμης</string>
+    <string name="settings_playback_buffer_seconds">%1$ds</string>
+    <string name="settings_playback_buffer_same_as_min">%1$ds (ίδιο με το ελάχιστο)</string>
+    <string name="settings_playback_buffer_target_warning">Πάνω από το ασφαλές όριο των %1$d MB. Η αναπαραγωγή μπορεί να εξαντλήσει τη μνήμη.</string>
+    <string name="settings_playback_vod_cache">Προσωρινή μνήμη δίσκου VOD</string>
+    <string name="settings_playback_vod_cache_description">Αποθήκευση της τρέχουσας προοδευτικής ροής στον δίσκο. Η επιστροφή παραμένει άμεση πέρα από την προσωρινή μνήμη και η αναπαραγωγή συνεχίζεται σε σύντομες διακοπές δικτύου. Το HLS και το DASH δεν αποθηκεύονται στην προσωρινή μνήμη.</string>
+    <string name="settings_playback_vod_cache_auto_size">Αυτόματο μέγεθος</string>
+    <string name="settings_playback_vod_cache_auto_size_description">Ορισμός του μεγέθους της προσωρινής μνήμης με βάση τον ελεύθερο χώρο του δίσκου. Απενεργοποιήστε για να επιλέξετε μέγεθος.</string>
+    <string name="settings_playback_vod_cache_size">Μέγεθος προσωρινής μνήμης VOD</string>
+    <string name="settings_playback_vod_cache_size_value">%1$d MB</string>
+    <string name="settings_playback_vod_cache_warning">Οι εγγραφές στον δίσκο συνεχίζονται όσο αναπαράγεται μια ροή από την προσωρινή μνήμη. Ένα νέο μέγεθος εφαρμόζεται την επόμενη φορά που θα ξεκινήσει η εφαρμογή.</string>
 </resources>

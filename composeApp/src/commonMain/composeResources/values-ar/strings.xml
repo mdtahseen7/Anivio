@@ -2118,4 +2118,29 @@
         <item quantity="one">%d عنوان</item>
         <item quantity="other">%d عنوان</item>
     </plurals>
+    <string name="settings_playback_exo_native_memory">الذاكرة الأصلية لـ ExoPlayer</string>
+    <string name="settings_playback_exo_native_memory_description">الاحتفاظ بالمخازن المؤقتة للتشغيل في الذاكرة الأصلية بدلًا من ذاكرة Java، حتى تتمكن الملفات الكبيرة من التخزين المؤقت لمدة أطول دون ضغط على الذاكرة.</string>
+    <string name="settings_playback_exo_native_memory_unsupported">هذا الجهاز لا يدعم ذاكرة التشغيل الأصلية.</string>
+    <string name="settings_playback_exo_native_memory_device">ذاكرة الجهاز: %1$s. حد التخزين المؤقت الآمن: %2$d ميغابايت.</string>
+    <string name="settings_playback_buffer_custom">مخازن تشغيل مؤقتة مخصصة</string>
+    <string name="settings_playback_buffer_custom_description">تعديل المخزن المؤقت للمشغّل. عند الإيقاف، يستخدم ExoPlayer مخزنه المؤقت العادي، أو الإعدادات الافتراضية للذاكرة الأصلية إذا كان ذلك الخيار مفعّلًا.</string>
+    <string name="settings_playback_buffer_warning">تغيّر هذه القيم مقدار ما يُخزَّن مؤقتًا قبل التشغيل وأثناءه. قد تؤدي القيمة الصغيرة جدًا إلى التوقف، وقد تستهلك القيمة الكبيرة جدًا مزيدًا من الذاكرة.</string>
+    <string name="settings_playback_buffer_min">الحد الأدنى للمخزن المؤقت</string>
+    <string name="settings_playback_buffer_max">الحد الأقصى للمخزن المؤقت</string>
+    <string name="settings_playback_buffer_initial">مخزن البدء المؤقت</string>
+    <string name="settings_playback_buffer_rebuffer">المخزن المؤقت بعد التوقف</string>
+    <string name="settings_playback_buffer_back">المخزن المؤقت الخلفي</string>
+    <string name="settings_playback_buffer_target">حجم المخزن المؤقت المستهدف</string>
+    <string name="settings_playback_buffer_seconds">%1$d ث</string>
+    <string name="settings_playback_buffer_same_as_min">%1$d ث (مثل الحد الأدنى)</string>
+    <string name="settings_playback_buffer_target_warning">يتجاوز الحد الآمن البالغ %1$d ميغابايت. قد تنفد الذاكرة أثناء التشغيل.</string>
+    <string name="settings_playback_vod_cache">ذاكرة التخزين المؤقت لـ VOD على القرص</string>
+    <string name="settings_playback_vod_cache_description">حفظ البث التدريجي الحالي على القرص. يظل الرجوع للخلف فوريًا بعد تجاوز المخزن المؤقت في الذاكرة، ويستمر التشغيل عند انقطاع الشبكة لفترات قصيرة. لا يتم تخزين HLS وDASH مؤقتًا.</string>
+    <string name="settings_playback_vod_cache_auto_size">حجم تلقائي</string>
+    <string name="settings_playback_vod_cache_auto_size_description">تحديد حجم ذاكرة التخزين المؤقت حسب المساحة الحرة على القرص. أوقفه لاختيار الحجم بنفسك.</string>
+    <string name="settings_playback_vod_cache_size">حجم ذاكرة VOD المؤقتة</string>
+    <string name="settings_playback_vod_cache_size_value">%1$d ميغابايت</string>
+    <string name="settings_playback_vod_cache_warning">تستمر عمليات الكتابة على القرص أثناء تشغيل بث مخزّن مؤقتًا. يُطبَّق الحجم الجديد عند تشغيل التطبيق في المرة التالية.</string>
+    <string name="settings_playback_page_buffer">المخزن المؤقت وذاكرة التخزين المؤقت</string>
+    <string name="settings_playback_page_buffer_description">الذاكرة والتخزين المؤقت ومخزن القرص المؤقت</string>
 </resources>

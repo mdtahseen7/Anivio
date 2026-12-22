@@ -2137,4 +2137,29 @@
         <item quantity="one">%d titel</item>
         <item quantity="other">%d titels</item>
     </plurals>
+    <string name="settings_playback_exo_native_memory">Native geheugen voor ExoPlayer</string>
+    <string name="settings_playback_exo_native_memory_description">Bewaar afspeelbuffers in het native geheugen in plaats van op de Java-heap. Zo kunnen grote bestanden verder worden gebufferd zonder de heap te belasten.</string>
+    <string name="settings_playback_exo_native_memory_unsupported">Dit apparaat ondersteunt geen native geheugen voor afspelen.</string>
+    <string name="settings_playback_exo_native_memory_device">Apparaatgeheugen: %1$s. Veilige bufferlimiet: %2$d MB.</string>
+    <string name="settings_playback_buffer_custom">Aangepaste afspeelbuffers</string>
+    <string name="settings_playback_buffer_custom_description">Pas de buffers van de speler aan. Als dit uitstaat, gebruikt ExoPlayer de standaardbuffer of de standaardwaarden voor native geheugen als die optie aanstaat.</string>
+    <string name="settings_playback_buffer_warning">Deze waarden bepalen hoeveel er voor en tijdens het afspelen wordt gebufferd. Bij een te lage waarde kan de video haperen. Een te hoge waarde kan meer geheugen gebruiken.</string>
+    <string name="settings_playback_buffer_min">Minimale buffer</string>
+    <string name="settings_playback_buffer_max">Maximale buffer</string>
+    <string name="settings_playback_buffer_initial">Startbuffer</string>
+    <string name="settings_playback_buffer_rebuffer">Buffer na een onderbreking</string>
+    <string name="settings_playback_buffer_back">Buffer voor terugspoelen</string>
+    <string name="settings_playback_buffer_target">Gewenste buffergrootte</string>
+    <string name="settings_playback_buffer_seconds">%1$ds</string>
+    <string name="settings_playback_buffer_same_as_min">%1$ds (gelijk aan het minimum)</string>
+    <string name="settings_playback_buffer_target_warning">Boven de veilige limiet van %1$d MB. Tijdens het afspelen kan het geheugen opraken.</string>
+    <string name="settings_playback_vod_cache">VOD-schijfcache</string>
+    <string name="settings_playback_vod_cache_description">Sla de huidige progressieve stream op schijf op. Ook voorbij de geheugenbuffer kun je direct terugspoelen. Bij korte netwerkonderbrekingen speelt de video door. HLS en DASH worden niet gecachet.</string>
+    <string name="settings_playback_vod_cache_auto_size">Grootte automatisch bepalen</string>
+    <string name="settings_playback_vod_cache_auto_size_description">Stem de cachegrootte af op de vrije schijfruimte. Schakel dit uit om zelf een grootte te kiezen.</string>
+    <string name="settings_playback_vod_cache_size">Grootte VOD-cache</string>
+    <string name="settings_playback_vod_cache_size_value">%1$d MB</string>
+    <string name="settings_playback_vod_cache_warning">Tijdens het afspelen van een gecachete stream blijft de speler gegevens naar schijf schrijven. De nieuwe grootte wordt toegepast wanneer je de app opnieuw opent.</string>
+    <string name="settings_playback_page_buffer">Buffer en cache</string>
+    <string name="settings_playback_page_buffer_description">Geheugen, buffering en schijfcache</string>
 </resources>

@@ -689,6 +689,21 @@ internal fun settingsSearchEntries(
                 PlaybackSearchRow("tunneled-playback", stringResource(Res.string.settings_playback_tunneled_playback), stringResource(Res.string.settings_playback_tunneled_playback_description)),
             ),
         )
+        listOf(
+            PlaybackSearchRow("exo-native-memory", stringResource(Res.string.settings_playback_exo_native_memory), stringResource(Res.string.settings_playback_exo_native_memory_description)),
+            PlaybackSearchRow("custom-buffers", stringResource(Res.string.settings_playback_buffer_custom), stringResource(Res.string.settings_playback_buffer_custom_description)),
+            PlaybackSearchRow("vod-cache", stringResource(Res.string.settings_playback_vod_cache), stringResource(Res.string.settings_playback_vod_cache_description)),
+        ).forEach { row ->
+            addRow(
+                page = SettingsPage.PlaybackBuffer,
+                key = "playback-${row.key}",
+                title = row.title,
+                description = row.description,
+                pageLabel = playbackPage,
+                section = stringResource(Res.string.settings_playback_page_buffer),
+                icon = Icons.Rounded.PlayArrow,
+            )
+        }
         addPlaybackRows(
             addRow = ::addRow,
             pageLabel = playbackPage,

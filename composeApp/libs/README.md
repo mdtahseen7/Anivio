@@ -31,3 +31,27 @@ Draws ASS/SSA subtitles with libass in the ExoPlayer engine.
 
 It reads private fields of Media3's `MatroskaExtractor` (`extractorOutput`, `subtitleSample`), so it
 has to be checked again whenever Media3 is upgraded.
+
+## Patched Media3 1.8.0
+
+`lib-common`, `lib-datasource`, `lib-datasource-okhttp`, `lib-exoplayer`, `lib-exoplayer-hls` and
+`lib-extractor` replace the Media3 modules of the same name, which `composeApp/build.gradle.kts`
+excludes. The other Media3 modules are the stock 1.8.0 ones. Keep the six together and on 1.8.0: they
+share changed classes.
+
+- Source: https://github.com/halibiram/media, branch `nuvio-mobile-exo-engine`, commit `23ca555cd9`,
+  a fork of [androidx/media](https://github.com/androidx/media) 1.8.0.
+- Same files as NuvioMobile ships. In a build from that source every class file is identical, and so is
+  the code of the native libraries.
+- License: Apache-2.0, like Media3.
+- Changes to Media3, all by the fork's authors:
+  - Matroska: zlib-compressed samples, tracks and cues placed after the video, cut-off or zero-padded
+    files, DTS-HD, DTS:X and HLG detection, stale Dolby Vision records.
+  - MPEG-TS: Blu-ray M2TS files, TrueHD and PGS tracks.
+  - MP4: files with the index at the end no longer seek for every subtitle; empty `tx3g` samples are
+    skipped.
+  - ExoPlayer: Dolby Vision profile 7 as HEVC, and optional playback buffers in native memory
+    (`NuvioEngineConfig`), off unless the app turns them on.
+
+To check them, run `./gradlew :lib-common:assembleRelease` (and the same for the other five) in the fork
+and compare the classes inside the AARs.

@@ -791,6 +791,7 @@ private fun MobileSettingsScreen(
                 SettingsPage.PlaybackStreams,
                 SettingsPage.PlaybackAutoPlay,
                 SettingsPage.PlaybackVideo,
+                SettingsPage.PlaybackBuffer,
                 SettingsPage.PlaybackSkip,
                 SettingsPage.PlaybackUpNext,
                 SettingsPage.PlaybackP2p -> playbackSettingsContent(
@@ -1254,6 +1255,7 @@ private fun TabletSettingsScreen(
                     SettingsPage.PlaybackStreams,
                     SettingsPage.PlaybackAutoPlay,
                     SettingsPage.PlaybackVideo,
+                    SettingsPage.PlaybackBuffer,
                     SettingsPage.PlaybackSkip,
                     SettingsPage.PlaybackUpNext,
                     SettingsPage.PlaybackP2p -> playbackSettingsContent(

@@ -2817,5 +2817,29 @@
     <string name="reader_spread_left_to_right_summary">Show a pair of pages with the first on the left.</string>
     <string name="reader_spread_right_to_left">Two pages, right to left</string>
     <string name="reader_spread_right_to_left_summary">Show a pair of pages with the first on the right.</string>
+    <string name="settings_playback_exo_native_memory">ExoPlayer Native Memory</string>
+    <string name="settings_playback_exo_native_memory_description">Keep playback buffers in native memory instead of the Java heap, so large files can buffer further without memory pressure.</string>
+    <string name="settings_playback_exo_native_memory_unsupported">This device does not support native playback memory.</string>
+    <string name="settings_playback_exo_native_memory_device">Device memory: %1$s. Safe buffer limit: %2$d MB.</string>
+    <string name="settings_playback_buffer_custom">Custom Playback Buffers</string>
+    <string name="settings_playback_buffer_custom_description">Override the player buffer. When off, ExoPlayer uses its normal buffer, or the native-memory defaults if that option is on.</string>
+    <string name="settings_playback_buffer_warning">These values change how much is buffered before and during playback. A value that is too small can stall, and one that is too large can use more memory.</string>
+    <string name="settings_playback_buffer_min">Min Buffer</string>
+    <string name="settings_playback_buffer_max">Max Buffer</string>
+    <string name="settings_playback_buffer_initial">Start Buffer</string>
+    <string name="settings_playback_buffer_rebuffer">Buffer After Stall</string>
+    <string name="settings_playback_buffer_back">Back Buffer</string>
+    <string name="settings_playback_buffer_target">Target Buffer Size</string>
+    <string name="settings_playback_buffer_seconds">%1$ds</string>
+    <string name="settings_playback_buffer_same_as_min">%1$ds (same as min)</string>
+    <string name="settings_playback_buffer_target_warning">Above the safe limit of %1$d MB. Playback can run out of memory.</string>
+    <string name="settings_playback_vod_cache">VOD Disk Cache</string>
+    <string name="settings_playback_vod_cache_description">Save the current progressive stream to disk. Seek-back stays instant past the memory buffer and short network drops keep playing. HLS and DASH are not cached.</string>
+    <string name="settings_playback_vod_cache_auto_size">Auto Size</string>
+    <string name="settings_playback_vod_cache_auto_size_description">Size the cache from free disk space. Turn off to choose a size.</string>
+    <string name="settings_playback_vod_cache_size">VOD Cache Size</string>
+    <string name="settings_playback_vod_cache_size_value">%1$d MB</string>
+    <string name="settings_playback_vod_cache_warning">Disk writes continue while a cached stream plays. A new size applies the next time the app starts.</string>
+    <string name="settings_playback_page_buffer">Buffer and cache</string>
 </resources>
 

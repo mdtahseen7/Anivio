@@ -732,6 +732,30 @@ actual object PlayerSettingsStorage {
         NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = ProfileScopedKey.of(tunnelingEnabledKey))
     }
 
+    // Android only.
+    actual fun loadExoNativeMemoryEnabled(): Boolean? = null
+    actual fun saveExoNativeMemoryEnabled(enabled: Boolean) = Unit
+    actual fun loadVodCacheEnabled(): Boolean? = null
+    actual fun saveVodCacheEnabled(enabled: Boolean) = Unit
+    actual fun loadVodCacheSizeMode(): String? = null
+    actual fun saveVodCacheSizeMode(mode: String) = Unit
+    actual fun loadVodCacheSizeMb(): Int? = null
+    actual fun saveVodCacheSizeMb(sizeMb: Int) = Unit
+    actual fun loadBufferEngineEnabled(): Boolean? = null
+    actual fun saveBufferEngineEnabled(enabled: Boolean) = Unit
+    actual fun loadMinBufferMs(): Int? = null
+    actual fun saveMinBufferMs(value: Int) = Unit
+    actual fun loadMaxBufferMs(): Int? = null
+    actual fun saveMaxBufferMs(value: Int) = Unit
+    actual fun loadBufferForPlaybackMs(): Int? = null
+    actual fun saveBufferForPlaybackMs(value: Int) = Unit
+    actual fun loadBufferForPlaybackAfterRebufferMs(): Int? = null
+    actual fun saveBufferForPlaybackAfterRebufferMs(value: Int) = Unit
+    actual fun loadBackBufferDurationMs(): Int? = null
+    actual fun saveBackBufferDurationMs(value: Int) = Unit
+    actual fun loadTargetBufferSizeMb(): Int? = null
+    actual fun saveTargetBufferSizeMb(value: Int) = Unit
+
     actual fun loadStreamAutoPlayMode(): String? {
         val defaults = NSUserDefaults.standardUserDefaults
         val key = ProfileScopedKey.of(streamAutoPlayModeKey)

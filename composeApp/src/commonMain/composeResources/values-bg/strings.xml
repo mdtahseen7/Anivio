@@ -2220,4 +2220,7 @@
         <item quantity="one">%d заглавие</item>
         <item quantity="other">%d заглавия</item>
     </plurals>
+    <string name="settings_playback_page_buffer">Буфериране и кеш</string>
+    <string name="settings_playback_page_buffer_description">Памет, буфериране и кеш на диска</string>
+    <string name="settings_playback_buffer_max">Максимален буфер</string>
 </resources>

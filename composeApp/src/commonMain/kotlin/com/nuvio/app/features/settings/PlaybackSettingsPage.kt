@@ -217,10 +217,10 @@ fun ValueBox(
 }
 
 @Composable
-private fun SettingsSliderRow(
+internal fun SettingsSliderRow(
     title: String,
     value: Int,
-    valueText: String,
+    valueText: @Composable (Int) -> String,
     valueRange: IntRange,
     step: Int,
     isTablet: Boolean,
@@ -248,7 +248,7 @@ private fun SettingsSliderRow(
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
             )
-            ValueBox(text = valueText, modifier = Modifier.wrapContentWidth())
+            ValueBox(text = valueText(sliderValue.roundToInt().coerceIn(valueRange)), modifier = Modifier.wrapContentWidth())
         }
         Slider(
             value = sliderValue.coerceIn(valueRange.first.toFloat(), valueRange.last.toFloat()),
@@ -607,7 +607,7 @@ private fun PlaybackSettingsSection(
                 SettingsSliderRow(
                     title = stringResource(Res.string.settings_playback_subtitle_size),
                     value = subtitleStyle.fontSizeSp,
-                    valueText = stringResource(Res.string.compose_player_font_size_value, subtitleStyle.fontSizeSp),
+                    valueText = { stringResource(Res.string.compose_player_font_size_value, it) },
                     valueRange = subtitleFontSizeRangeSp,
                     step = 2,
                     isTablet = isTablet,
@@ -620,7 +620,7 @@ private fun PlaybackSettingsSection(
                 SettingsSliderRow(
                     title = stringResource(Res.string.settings_playback_subtitle_vertical_offset),
                     value = subtitleStyle.bottomOffset,
-                    valueText = subtitleStyle.bottomOffset.toString(),
+                    valueText = { it.toString() },
                     valueRange = 0..200,
                     step = 5,
                     isTablet = isTablet,
@@ -1011,6 +1011,10 @@ private fun PlaybackSettingsSection(
                     )
                 }
             }
+        }
+
+        if (!isIos && activePage == SettingsPage.PlaybackBuffer) {
+            PlaybackBufferSettings(isTablet, autoPlayPlayerSettings)
         }
 
         if (isIos && activePage == SettingsPage.PlaybackVideo) {
@@ -3818,7 +3822,7 @@ internal fun LazyListScope.playbackSettingsHubContent(
     isTablet: Boolean,
     onPageClick: (SettingsPage) -> Unit,
 ) {
-    val pages = listOf(
+    val pages = listOfNotNull(
         SettingsPage.PlaybackPlayer,
         SettingsPage.PlaybackStreams,
         SettingsPage.PlaybackAutoPlay,
@@ -3827,6 +3831,7 @@ internal fun LazyListScope.playbackSettingsHubContent(
         SettingsPage.PlaybackLanguages,
         SettingsPage.PlaybackSubtitles,
         SettingsPage.PlaybackVideo,
+        SettingsPage.PlaybackBuffer.takeUnless { isIos },
         SettingsPage.Reader,
     ) + if (P2pSettingsRepository.isVisible) listOf(SettingsPage.PlaybackP2p) else emptyList()
     item {
@@ -3844,6 +3849,7 @@ internal fun LazyListScope.playbackSettingsHubContent(
                         SettingsPage.PlaybackLanguages -> Res.string.settings_playback_page_audio_description
                         SettingsPage.PlaybackSubtitles -> Res.string.settings_playback_page_subtitles_description
                         SettingsPage.PlaybackVideo -> Res.string.settings_playback_page_video_description
+                        SettingsPage.PlaybackBuffer -> Res.string.settings_playback_page_buffer_description
                         SettingsPage.Reader -> Res.string.compose_settings_root_reader_description
                         else -> Res.string.settings_playback_page_p2p_description
                     }),

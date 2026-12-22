@@ -186,6 +186,7 @@ internal enum class SettingsPage(
     PlaybackStreams(Res.string.settings_playback_section_stream_selection, SettingsCategory.General, Playback),
     PlaybackAutoPlay(Res.string.settings_playback_section_stream_auto_play, SettingsCategory.General, Playback),
     PlaybackVideo(Res.string.settings_playback_section_decoder, SettingsCategory.General, Playback),
+    PlaybackBuffer(Res.string.settings_playback_page_buffer, SettingsCategory.General, Playback),
     PlaybackSkip(Res.string.settings_playback_section_skip_segments, SettingsCategory.General, Playback),
     PlaybackUpNext(Res.string.settings_playback_section_next_episode, SettingsCategory.General, Playback),
     PlaybackP2p(Res.string.settings_playback_section_p2p, SettingsCategory.General, Playback),
