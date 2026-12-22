@@ -15,6 +15,8 @@ internal expect object PlayerSettingsStorage {
     fun saveAudioDelayForDevice(key: String, value: Int)
     fun loadAutoSwitchPlaybackEngineOnError(): Boolean?
     fun saveAutoSwitchPlaybackEngineOnError(value: Boolean)
+    fun loadAutoFallbackToNextSource(): Boolean?
+    fun saveAutoFallbackToNextSource(value: Boolean)
     fun loadShowDetailedLoadingStatus(): Boolean?
     fun saveShowDetailedLoadingStatus(value: Boolean)
     fun loadShowPauseOverlay(): Boolean?

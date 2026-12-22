@@ -29,7 +29,7 @@ internal val PlayerScreenRuntime.activePlaybackKey: PlaybackKey
         videoId = activeVideoId,
         seasonNumber = activeSeasonNumber,
         episodeNumber = activeEpisodeNumber,
-        playbackEngine = playbackEngineOverride,
+        playbackEngine = activePlaybackEngine,
         retryAttempt = playbackRetryAttempt,
     )
 
@@ -61,30 +61,43 @@ internal fun PlayerScreenRuntime.retryCurrentPlayback() {
     initialLoadCompleted = false
     errorMessage = null
     recoverySourceUnavailable = false
+    automaticEngineOverride = null
+    automaticallySwitchedSource = null
+    cancelSourceFallback()
+    sourceFallbackHistory.fallbackCount = 0
+    linkRefreshedServers.clear()
     shouldPlay = true
     playbackRetryAttempt++
 }
 
-internal fun PlayerScreenRuntime.switchPlaybackEngine() {
-    val currentEngine = playerController?.playbackEngine ?: playbackEngineOverride
-        ?: playerSettingsUiState.androidPlaybackEngine.takeIf { it != AndroidPlaybackEngine.Auto }
-        ?: AndroidPlaybackEngine.ExoPlayer
+internal fun PlayerScreenRuntime.switchPlaybackEngine(automatic: Boolean = false) {
+    val currentEngine = playerController?.playbackEngine ?: activePlaybackEngine
     val target = currentEngine.switchTarget
+    cancelSourceFallback()
     flushWatchProgress()
     captureSameEpisodeResumePosition()
+    carryPlaybackChoices()
     // Drop the old controller first so seek/track effects can't fire
     // against it while the new engine starts up. The new surface is
     // recreated by key(playbackKey) and reports ready via
     // onControllerReady (guarded by the same key).
     playerController = null
-    playbackEngineOverride = target
-    // Re-arm ONLY the initial seek: Anivio's libmpv surface reports
-    // initial position as unhandled, so the runtime seek effect must
-    // re-run for the new controller. Track flags stay as-is: the
-    // key() surface plus refreshAudioTracksIfChanged() re-sync track
-    // state from the new controller's own lists, instead of
-    // re-applying the old engine's track ids to the new engine.
+    if (automatic) {
+        automaticEngineOverride = target
+    } else {
+        playbackEngineOverride = target
+        automaticEngineOverride = null
+    }
+    // Re-arm the initial seek for the new controller. The track choice is carried over by language
+    // and name, because the two engines number their tracks differently.
     initialSeekApplied = false
+    if (carriedTrackPreference != null) {
+        preferredAudioSelectionApplied = false
+        preferredSubtitleSelectionApplied = false
+        trackPreferenceRestoreApplied = false
+        hasScannedTextTracksOnce = false
+    }
+    selectedAudioIndex = -1
     // Clear the stale subtitle selection: the Exo index would otherwise
     // survive the switch and make hasActiveSubtitle true, which
     // suppresses libmpv's slang auto-selection, so no subtitle is ever
@@ -135,7 +148,9 @@ internal fun PlayerScreenRuntime.resetIdentityStateIfNeeded() {
     val identity = activePlaybackIdentity
     if (lastResetPlaybackIdentity != identity) {
         lastResetPlaybackIdentity = identity
-        shouldPlay = true
+        automaticEngineOverride = null
+        shouldPlay = !carriedPause
+        carriedPause = false
         initialLoadCompleted = false
         speedBoostRestoreSpeed = null
         isHoldToSpeedGestureActive = false
@@ -150,6 +165,13 @@ internal fun PlayerScreenRuntime.resetIdentityStateIfNeeded() {
         preferredSubtitleSelectionApplied = false
         isUserExplicitSubtitleSelection = false
         hasScannedTextTracksOnce = false
+    }
+
+    val episodeIdentity = "$activeVideoId:$activeSeasonNumber:$activeEpisodeNumber"
+    if (lastResetEpisodeIdentity != episodeIdentity) {
+        lastResetEpisodeIdentity = episodeIdentity
+        sourceFallbackHistory.reset()
+        linkRefreshedServers.clear()
     }
 
     val videoIdentity = "$identity:$activeVideoId:$activeSeasonNumber:$activeEpisodeNumber"

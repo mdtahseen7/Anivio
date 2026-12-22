@@ -174,7 +174,10 @@ actual fun PlatformPlayerSurface(
             },
             onConnectionLost = onConnectionLost,
             onError = { message ->
-                if (message != null && playerSettings.androidPlaybackEngine == AndroidPlaybackEngine.Auto) {
+                // The player screen passes an engine and handles failures itself.
+                if (message != null && playbackEngine == null &&
+                    playerSettings.androidPlaybackEngine == AndroidPlaybackEngine.Auto
+                ) {
                     Log.w(TAG, "ExoPlayer failed; falling back to libmpv: $message")
                     activeEngine = ResolvedAndroidPlaybackEngine.Libmpv
                     onError(null)

@@ -31,6 +31,7 @@ import com.nuvio.app.features.streams.BingeGroupCacheRepository
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.hasLikelyExpiringPlaybackCredentials
+import com.nuvio.app.features.streams.streamServerKey
 import com.nuvio.app.features.tracking.TrackingScrobbleAction
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
@@ -193,24 +194,27 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            errorMessage = getString(
-                Res.string.player_error_failed_start_torrent,
-                error.message ?: genericUnknownLabel,
+            handlePlaybackFailure(
+                message = getString(
+                    Res.string.player_error_failed_start_torrent,
+                    error.message ?: genericUnknownLabel,
+                ),
+                engineFailed = false,
             )
-            controlsVisible = !playerControlsLocked
-            initialLoadCompleted = true
         }
     }
 
     LaunchedEffect(p2pStreamingState, activeTorrentInfoHash) {
         val state = p2pStreamingState
         if (activeTorrentInfoHash != null && state is P2pStreamingState.Error) {
+            captureSameEpisodeResumePosition()
             p2pResolvedSourceUrl = null
             playerController = null
             playerControllerSourceUrl = null
-            initialLoadCompleted = true
-            errorMessage = getString(Res.string.player_error_torrent, state.message)
-            controlsVisible = !playerControlsLocked
+            handlePlaybackFailure(
+                message = getString(Res.string.player_error_torrent, state.message),
+                engineFailed = false,
+            )
         }
     }
 
@@ -357,6 +361,28 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
 
         controller.seekTo(targetPositionMs)
         initialSeekApplied = true
+    }
+
+    LaunchedEffect(activePlaybackKey) {
+        var waitedMs = 0L
+        while (true) {
+            delay(1_000L)
+            if (initialLoadCompleted || errorMessage != null || isFallingBackToNextSource) return@LaunchedEffect
+            val isWaiting = shouldPlay && !partyAppInBackground && credentialRefreshJob?.isActive != true
+            if (!isWaiting || !canGiveUpOnSlowStart) continue
+            waitedMs += 1_000L
+            if (waitedMs >= if (playbackSnapshot.durationMs > 0L) SLOW_START_OPENED_MS else SLOW_START_MS) {
+                handlePlaybackFailure(message = null, failure = PlaybackFailure.SlowStart)
+                return@LaunchedEffect
+            }
+        }
+    }
+
+    LaunchedEffect(activePlaybackKey, playbackSnapshot.isPlaying) {
+        if (!playbackSnapshot.isPlaying) return@LaunchedEffect
+        delay(SOURCE_WORKS_AFTER_MS)
+        sourceFallbackHistory.fallbackCount = 0
+        linkRefreshedServers.clear()
     }
 
     BindPlayerUiVisibilityEffects()
@@ -785,6 +811,8 @@ internal fun PlayerScreenRuntime.tryRefreshCredentialedSourceAfterError(message:
     if (!failedUrl.hasLikelyExpiringPlaybackCredentials()) return false
     if (credentialRefreshJob?.isActive == true) return true
     if (credentialRefreshAttemptedSourceUrl == failedUrl) return false
+    // Each refresh gives a new link, so the link alone can't tell that this server keeps failing.
+    if (!linkRefreshedServers.add(streamServerKey(activeProviderAddonId, activeStreamTitle))) return false
 
     val currentVideoId = activeVideoId ?: return false
     credentialRefreshAttemptedSourceUrl = failedUrl
@@ -836,15 +864,13 @@ internal fun PlayerScreenRuntime.tryRefreshCredentialedSourceAfterError(message:
 
         val stream = refreshedStream
         if (stream == null) {
-            errorMessage = message
-            controlsVisible = !playerControlsLocked
+            handlePlaybackFailure(message, canRefreshLink = false)
             return@launch
         }
 
         val refreshedUrl = stream.playableDirectUrl
         if (refreshedUrl.isNullOrBlank() || refreshedUrl == failedUrl) {
-            errorMessage = message
-            controlsVisible = !playerControlsLocked
+            handlePlaybackFailure(message, canRefreshLink = false)
             return@launch
         }
 

@@ -28,6 +28,7 @@ actual object PlayerSettingsStorage {
     actual fun loadAudioDelayForDevice(key: String): Int? = loadInt("audio_device_delay:$key")
     actual fun saveAudioDelayForDevice(key: String, value: Int) = saveInt("audio_device_delay:$key", value)
     private const val autoSwitchPlaybackEngineOnErrorKey = "auto_switch_playback_engine_on_error"
+    private const val autoFallbackToNextSourceKey = "auto_fallback_to_next_source"
     private const val showDetailedLoadingStatusKey = "show_detailed_loading_status"
     private const val showPauseOverlayKey = "show_pause_overlay"
     private const val enhancementResolutionKey = "enhancement_resolution"
@@ -123,6 +124,7 @@ actual object PlayerSettingsStorage {
     private const val iosGammaKey = "ios_gamma"
     private val syncKeys = listOf(
         autoSwitchPlaybackEngineOnErrorKey,
+        autoFallbackToNextSourceKey,
         showDetailedLoadingStatusKey,
         showPauseOverlayKey,
         exoChaptersEnabledKey,
@@ -240,6 +242,8 @@ actual object PlayerSettingsStorage {
 
     actual fun loadAutoSwitchPlaybackEngineOnError(): Boolean? = loadBoolean(autoSwitchPlaybackEngineOnErrorKey)
     actual fun saveAutoSwitchPlaybackEngineOnError(value: Boolean) = saveBoolean(autoSwitchPlaybackEngineOnErrorKey, value)
+    actual fun loadAutoFallbackToNextSource(): Boolean? = loadBoolean(autoFallbackToNextSourceKey)
+    actual fun saveAutoFallbackToNextSource(value: Boolean) = saveBoolean(autoFallbackToNextSourceKey, value)
 
     actual fun loadShowDetailedLoadingStatus(): Boolean? = loadBoolean(showDetailedLoadingStatusKey)
     actual fun saveShowDetailedLoadingStatus(value: Boolean) = saveBoolean(showDetailedLoadingStatusKey, value)
@@ -1089,6 +1093,7 @@ actual object PlayerSettingsStorage {
 
     actual fun exportToSyncPayload(): JsonObject = buildJsonObject {
         loadAutoSwitchPlaybackEngineOnError()?.let { put(autoSwitchPlaybackEngineOnErrorKey, encodeSyncBoolean(it)) }
+        loadAutoFallbackToNextSource()?.let { put(autoFallbackToNextSourceKey, encodeSyncBoolean(it)) }
         loadShowDetailedLoadingStatus()?.let { put(showDetailedLoadingStatusKey, encodeSyncBoolean(it)) }
         loadShowPauseOverlay()?.let { put(showPauseOverlayKey, encodeSyncBoolean(it)) }
         loadEnhancementResolution()?.let { put(enhancementResolutionKey, encodeSyncString(it)) }
@@ -1187,6 +1192,7 @@ actual object PlayerSettingsStorage {
         }
 
         payload.decodeSyncBoolean(autoSwitchPlaybackEngineOnErrorKey)?.let(::saveAutoSwitchPlaybackEngineOnError)
+        payload.decodeSyncBoolean(autoFallbackToNextSourceKey)?.let(::saveAutoFallbackToNextSource)
         payload.decodeSyncBoolean(showDetailedLoadingStatusKey)?.let(::saveShowDetailedLoadingStatus)
         payload.decodeSyncBoolean(showPauseOverlayKey)?.let(::saveShowPauseOverlay)
         payload.decodeSyncString(enhancementResolutionKey)?.let(::saveEnhancementResolution)

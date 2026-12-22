@@ -46,6 +46,8 @@ data class PlayerLaunch(
     val initialPositionMs: Long = 0L,
     val initialProgressFraction: Float? = null,
     val contentLanguage: String? = null,
+    /** The app picked this source (autoplay or the last link), so the app may also replace it. */
+    val sourceAutoSelected: Boolean = false,
 )
 
 object PlayerLaunchStore {

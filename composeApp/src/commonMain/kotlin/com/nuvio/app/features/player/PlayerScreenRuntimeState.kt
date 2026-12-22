@@ -144,9 +144,27 @@ internal class PlayerScreenRuntime(
     var playbackRetryAttempt by mutableStateOf(0)
     var isFindingRecoverySource by mutableStateOf(false)
     var recoverySourceUnavailable by mutableStateOf(false)
+    /** The source that already got the other engine by itself. */
     var automaticallySwitchedSource: String? = null
     var showSwitchEngineConfirm by mutableStateOf(false)
+    /** The engine the user switched to, for the rest of the session. */
     var playbackEngineOverride by mutableStateOf<AndroidPlaybackEngine?>(null)
+    /** The engine a failed source was switched to, for that source only. */
+    var automaticEngineOverride by mutableStateOf<AndroidPlaybackEngine?>(null)
+    /** The app, not the user, picked the active source. */
+    var sourceAutoSelected by mutableStateOf(args.sourceAutoSelected)
+    val sourceFallbackHistory = SourceFallbackHistory()
+    var sourceFallbackServices = SourceFallbackServices()
+    var sourceFallbackJob: Job? = null
+    var isFallingBackToNextSource by mutableStateOf(false)
+    /** The error to show when no other source is found. */
+    var pendingFallbackMessage: String? = null
+    /** Servers whose link was refreshed after an error, so that one that keeps failing isn't refreshed forever. */
+    val linkRefreshedServers = mutableSetOf<String>()
+    /** What the next source or engine takes over from this one. */
+    var carriedTrackPreference: PersistedPlayerTrackPreference? = null
+    var carriedPlaybackSpeed: Float? = null
+    var carriedPause = false
     var playbackSnapshotKey by mutableStateOf<PlaybackKey?>(null)
     var showPartyPanel by mutableStateOf(false)
     var showPartyChat by mutableStateOf(false)
@@ -237,4 +255,5 @@ internal class PlayerScreenRuntime(
     var lastSyncedSettingsResizeMode: PlayerResizeMode? = null
     var lastResetPlaybackIdentity: String? = null
     var lastResetVideoIdentity: String? = null
+    var lastResetEpisodeIdentity: String? = null
 }
