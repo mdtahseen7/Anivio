@@ -152,7 +152,13 @@ private fun LicensesAttributionsBody(
                 isTablet = isTablet,
             )
             if (!isIos) {
-                val enhancementItems = listOf(
+                val creditItems = listOf(
+                    LicenseItem(
+                        titleRes = Res.string.libass_credit_title,
+                        bodyRes = Res.string.libass_credit_body,
+                        licenseRes = Res.string.libass_credit_license,
+                        link = "https://github.com/NuvioMedia/nuvio-libass",
+                    ),
                     LicenseItem(
                         titleRes = Res.string.enhancement_credit_anime4k_title,
                         bodyRes = Res.string.enhancement_credit_anime4k_body,
@@ -166,7 +172,7 @@ private fun LicensesAttributionsBody(
                         link = "https://github.com/igv/FSRCNN-TensorFlow/releases/tag/1.1",
                     ),
                 )
-                enhancementItems.forEach { item ->
+                creditItems.forEach { item ->
                     PlainStackDivider()
                     LicenseRow(item = item, isTablet = isTablet)
                 }

@@ -3,7 +3,6 @@ package com.nuvio.app.features.player
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.text.SpannableString
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.util.Log
@@ -55,6 +54,7 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.ExoTimeoutException
 import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -74,8 +74,8 @@ import `is`.xyz.mpv.BaseMPVView
 import `is`.xyz.mpv.MPV
 import `is`.xyz.mpv.MPVNode
 import `is`.xyz.mpv.Utils
-import io.github.peerless2012.ass.media.widget.AssSubtitleView
 import kotlinx.coroutines.delay
+import com.nuvio.tv.libass.media.AssHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -280,10 +280,6 @@ private fun ExoPlayerSurface(
     val normalizedStreamType = remember(streamType) {
         normalizeStreamType(streamType)
     }
-    val useLibass = playerSettings.useLibass
-    val libassRenderType = runCatching {
-        LibassRenderType.valueOf(playerSettings.libassRenderType)
-    }.getOrDefault(LibassRenderType.CUES)
     val playerSourceKey = listOf(
         sourceUrl,
         sourceAudioUrl.orEmpty(),
@@ -299,7 +295,10 @@ private fun ExoPlayerSurface(
     var selectedExternalSubtitleMimeType by remember(playerSourceKey) { mutableStateOf<String?>(null) }
     val latestSubtitleDelayMs = rememberUpdatedState(subtitleDelayMs)
     val latestExternalSubtitleMimeType = rememberUpdatedState(selectedExternalSubtitleMimeType)
+    var activeExternalSubtitleUrl by remember(playerSourceKey) { mutableStateOf<String?>(null) }
+    val builtInRtlSession = remember(playerSourceKey) { PlayerSubtitleRtlFix.newSession() }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    var libassOverlayRef by remember { mutableStateOf<LibassOverlay?>(null) }
     var videoAspectRatio by remember(playerSourceKey) { mutableStateOf(0f) }
     val latestVideoAspectRatio = rememberUpdatedState(videoAspectRatio)
     var currentSubtitleStyle by remember { mutableStateOf(SubtitleStyleState.DEFAULT) }
@@ -318,7 +317,10 @@ private fun ExoPlayerSurface(
     var enhancementPipelineRequested by remember(playerSourceKey) { mutableStateOf(enhancementSettings.videoEnhancement != VideoEnhancement.Off) }
     var enhancementPipelineBlocked by remember(playerSourceKey) { mutableStateOf(false) }
     val useEnhancementPipeline = enhancementPipelineRequested && !enhancementPipelineBlocked
-    val enhancementController = remember(playerSourceKey, effectiveDecoderPriority, useEnhancementPipeline) {
+    // libass draws ASS/SSA exactly as authored, so overriding those styles hands them to the text path.
+    val libassWanted = playerSettings.useLibass && !enhancementSettings.assSubtitleStyle.overrideEmbeddedStyles
+    var useLibass by remember(playerSourceKey) { mutableStateOf(libassWanted) }
+    val enhancementController = remember(playerSourceKey, effectiveDecoderPriority, useEnhancementPipeline, useLibass) {
         AndroidEnhancementController(context, useEnhancementPipeline)
     }
 
@@ -329,6 +331,7 @@ private fun ExoPlayerSurface(
             val mimeType = resolveSubtitleMimeType(subtitle.url, subtitle.headers)
             Log.d(TAG, "externalSubtitles: building config url=${subtitle.url} mime=$mimeType")
             MediaItem.SubtitleConfiguration.Builder(Uri.parse(subtitle.url))
+                .setId(attachedSubtitleTrackId(subtitle.url))
                 .setMimeType(mimeType)
                 .setLanguage(subtitle.language)
                 .setLabel(subtitle.name ?: subtitle.language)
@@ -402,6 +405,7 @@ private fun ExoPlayerSurface(
         useYoutubeChunkedPlayback,
         effectiveDecoderPriority,
         useEnhancementPipeline,
+        useLibass,
         initialPositionRequestKey,
     ) {
         val renderersFactory = SubtitleOffsetRenderersFactory(
@@ -417,6 +421,7 @@ private fun ExoPlayerSurface(
             videoBoundsFractionProvider = {
                 playerViewRef?.videoBoundsFraction(latestVideoAspectRatio.value)
             },
+            rtlSession = builtInRtlSession,
         )
             .setExtensionRendererMode(effectiveDecoderPriority)
             .setEnableDecoderFallback(true)
@@ -464,15 +469,16 @@ private fun ExoPlayerSurface(
             .build()
 
         val player = if (useLibass) {
+            AssHandler.setRenderScale(libassRenderScaleFraction(playerSettings.libassRenderScale))
             ExoPlayer.Builder(context)
                 .setTrackSelector(trackSelector)
                 .setLoadControl(loadControl)
                 .buildWithAssSupportCompat(
                     context = context,
-                    renderType = libassRenderType.toAssRenderType(),
                     dataSourceFactory = dataSourceFactory,
                     extractorsFactory = extractorsFactory,
-                    renderersFactory = renderersFactory
+                    renderersFactory = renderersFactory,
+                    videoEffectsActive = useEnhancementPipeline,
                 )
         } else {
             val mediaSourceFactory = DefaultMediaSourceFactory(
@@ -588,6 +594,13 @@ private fun ExoPlayerSurface(
             getPlayer = { exoPlayer },
             getSubtitleDelayMs = { latestSubtitleDelayMs.value },
             layoutCues = layoutCues,
+            styleAssCue = { cue ->
+                cue.withSubtitlePreferences(currentSubtitleStyle.overrideEmbeddedStyles, currentSubtitleStyle.stripSdh)
+            },
+            onAssTrackChanged = {
+                // While the player is being rebuilt, the view may already show its successor.
+                if (playerViewRef?.player === exoPlayer) libassOverlayRef?.sync(exoPlayer)
+            },
         )
     }
 
@@ -607,8 +620,8 @@ private fun ExoPlayerSurface(
         pendingSubtitleTrackIndex.add(exoPlayer.captureSelectedTrack(C.TRACK_TYPE_TEXT)?.index ?: -1)
     }
 
-    fun preserveEnhancementPlaybackForReload() {
-        preserveAudioSelectionForReload("video enhancement")
+    fun preservePlaybackForReload(reason: String) {
+        preserveAudioSelectionForReload(reason)
         preserveSubtitleSelectionForReload()
         enhancementReloadState.clear()
         enhancementReloadState += exoPlayer.playbackParameters to exoPlayer.volume
@@ -617,13 +630,29 @@ private fun ExoPlayerSurface(
     LaunchedEffect(exoPlayer, enhancementSettings.videoEnhancement, enhancementSettings.enhancementResolution) {
         if (enhancementSettings.videoEnhancement != VideoEnhancement.Off && !useEnhancementPipeline) {
             // Establish the processing path before prepare; preserve playback on the one-time rebuild.
-            preserveEnhancementPlaybackForReload()
+            preservePlaybackForReload("video enhancement")
             fallbackStartPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
             enhancementPipelineBlocked = false
             enhancementPipelineRequested = true
         } else {
             enhancementController.select(enhancementSettings.videoEnhancement, enhancementSettings.enhancementResolution)
         }
+    }
+
+    LaunchedEffect(exoPlayer, libassWanted) {
+        if (libassWanted != useLibass) {
+            preservePlaybackForReload("ASS style override")
+            fallbackStartPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            useLibass = libassWanted
+        }
+    }
+
+    // Audio delay moves the video's timestamps, so libass needs both to stay in step with the picture.
+    LaunchedEffect(exoPlayer, subtitleDelayMs, enhancementSettings.audioDelayMs) {
+        val assHandler = exoPlayer.getAssHandlerCompat() ?: return@LaunchedEffect
+        assHandler.subtitleDelayUs = subtitleDelayMs * 1_000L
+        assHandler.audioDelayUs = enhancementSettings.audioDelayMs * 1_000L
+        libassOverlayRef?.redraw()
     }
 
     DisposableEffect(exoPlayer) {
@@ -661,18 +690,26 @@ private fun ExoPlayerSurface(
         }
 
         var probeJob: Job? = null
+        var selectedTextTrack: String? = null
         val listener = object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                sidecarController.restoreAssTrack()
+            }
+
             override fun onPositionDiscontinuity(
                 oldPosition: Player.PositionInfo,
                 newPosition: Player.PositionInfo,
                 reason: Int,
             ) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) recovery?.onSeek(newPosition.positionMs)
+                libassOverlayRef?.redraw()
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                // Reported by a player that is slow to close. Its successor may already be playing.
+                if ((error.cause as? ExoTimeoutException)?.timeoutOperation == ExoTimeoutException.TIMEOUT_OPERATION_RELEASE) return
                 if (enhancementController.isEffectFailure(error)) {
-                    preserveEnhancementPlaybackForReload()
+                    preservePlaybackForReload("video enhancement")
                     fallbackStartPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
                     enhancementController.fail(EnhancementStatus.Failed)
                     enhancementPipelineBlocked = true
@@ -808,6 +845,12 @@ private fun ExoPlayerSurface(
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
                 Log.d(TAG, "onTracksChanged: ${tracks.groups.size} groups total")
                 exoPlayer.logCurrentTracks("onTracksChanged")
+                val textTrack = tracks.selectedTextTrackKey()
+                if (textTrack != selectedTextTrack) {
+                    selectedTextTrack = textTrack
+                    builtInRtlSession.reset()
+                }
+                libassOverlayRef?.sync(exoPlayer)
                 pendingAudioTrackSelection.firstOrNull()?.let { selection ->
                     if (tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO }) {
                         pendingAudioTrackSelection.clear()
@@ -845,9 +888,11 @@ private fun ExoPlayerSurface(
     ObserveVideoPlaybackInterruptions(context.findActivity(), exoPlayer::pause)
     DisposableEffect(exoPlayer) {
         onDispose {
-            playerViewRef?.releaseLibassOverlay()
+            // Both use libass, which goes away with the player.
+            sidecarController.stopSidecarAddonSubtitle(clearView = true)
+            libassOverlayRef?.release(exoPlayer)
             try {
-                exoPlayer.release()
+                exoPlayer.releaseWithAssSupportCompat()
             } catch (error: Exception) {
                 Log.w(TAG, "Player cleanup failed", error)
                 enhancementController.fail(EnhancementStatus.Failed)
@@ -865,7 +910,7 @@ private fun ExoPlayerSurface(
     }
 
     LaunchedEffect(exoPlayer) {
-        onControllerReady(
+        val controller =
             object : PlayerEngineController {
                 override val playbackEngine = AndroidPlaybackEngine.ExoPlayer
                 override fun play() {
@@ -945,6 +990,7 @@ private fun ExoPlayerSurface(
 
                 override fun selectSubtitleTrack(index: Int) {
                     Log.d(TAG, "selectSubtitleTrack: index=$index")
+                    activeExternalSubtitleUrl = null
                     sidecarController.stopSidecarAddonSubtitle(clearView = true)
                     if (index < 0) {
                         Log.d(TAG, "selectSubtitleTrack: disabling text tracks")
@@ -965,14 +1011,14 @@ private fun ExoPlayerSurface(
 
                 override fun setSubtitleUri(url: String) {
                     Log.d(TAG, "setSubtitleUri: url=$url")
+                    activeExternalSubtitleUrl = url
                     subtitleSelectionJob?.cancel()
-                    if (sidecarController.canAttachAddonSubtitleViaSidecar(url, useLibass)) {
+                    if (sidecarController.canAttachAddonSubtitleViaSidecar(url)) {
                         Log.d(TAG, "setSubtitleUri: using buffer-preserving sidecar for url=$url")
                         val headers = externalSubtitles.firstOrNull { it.url == url }?.headers.orEmpty()
                         val attached = sidecarController.startSidecarAddonSubtitle(
                             url = url,
                             headers = headers,
-                            useLibass = useLibass,
                         )
                         if (attached) {
                             exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
@@ -996,6 +1042,7 @@ private fun ExoPlayerSurface(
                         selectedExternalSubtitleMimeType = resolvedMime
                         Log.d(TAG, "setSubtitleUri: currentPosition=$currentPosition, wasPlaying=$wasPlaying")
                         val subtitleConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(url))
+                            .setId(attachedSubtitleTrackId(url))
                             .setMimeType(resolvedMime)
                             .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
                             .setRoleFlags(C.ROLE_FLAG_SUBTITLE)
@@ -1024,6 +1071,7 @@ private fun ExoPlayerSurface(
 
                 override fun clearExternalSubtitle() {
                     Log.d(TAG, "clearExternalSubtitle called")
+                    activeExternalSubtitleUrl = null
                     subtitleSelectionJob?.cancel()
                     sidecarController.stopSidecarAddonSubtitle(clearView = true)
                     selectedExternalSubtitleMimeType = null
@@ -1046,6 +1094,7 @@ private fun ExoPlayerSurface(
 
                 override fun clearExternalSubtitleAndSelect(trackIndex: Int) {
                     Log.d(TAG, "clearExternalSubtitleAndSelect: trackIndex=$trackIndex")
+                    activeExternalSubtitleUrl = null
                     subtitleSelectionJob?.cancel()
                     sidecarController.stopSidecarAddonSubtitle(clearView = true)
                     selectedExternalSubtitleMimeType = null
@@ -1069,7 +1118,7 @@ private fun ExoPlayerSurface(
                     Log.d(TAG, "clearExternalSubtitleAndSelect: done, pending=$trackIndex position=$currentPosition")
                 }
 
-                override val rendersAssNatively: Boolean get() = useLibass
+                override val rendersAssNatively: Boolean get() = playerSettings.useLibass
 
                 override fun applySubtitleStyle(style: SubtitleStyleState) {
                     currentSubtitleStyle = style
@@ -1097,7 +1146,9 @@ private fun ExoPlayerSurface(
                     subtitleDelayMs = delayMs.coerceIn(SUBTITLE_DELAY_MIN_MS, SUBTITLE_DELAY_MAX_MS)
                 }
             }
-        )
+        onControllerReady(controller)
+        // A rebuilt player starts without the subtitle file its predecessor was showing.
+        activeExternalSubtitleUrl?.let(controller::setSubtitleUri)
     }
 
     LaunchedEffect(exoPlayer) {
@@ -1156,11 +1207,7 @@ private fun ExoPlayerSurface(
                 setShutterBackgroundColor(android.graphics.Color.BLACK)
                 playerViewRef = this
                 sidecarController.bindSubtitleView(this.subtitleView)
-                syncLibassOverlay(
-                    player = exoPlayer,
-                    enabled = useLibass,
-                    renderType = libassRenderType,
-                )
+                libassOverlayRef = LibassOverlay(this).also { it.sync(exoPlayer) }
                 applySubtitleStyle(currentSubtitleStyle, pipSubtitleScale)
             }
         },
@@ -1171,11 +1218,7 @@ private fun ExoPlayerSurface(
             playerViewRef = playerView
             sidecarController.bindSubtitleView(playerView.subtitleView)
             syncPlayerViewKeepScreenOn()
-            playerView.syncLibassOverlay(
-                player = exoPlayer,
-                enabled = useLibass,
-                renderType = libassRenderType,
-            )
+            libassOverlayRef?.sync(exoPlayer)
             playerView.applySubtitleStyle(currentSubtitleStyle, pipSubtitleScale)
         },
     )
@@ -2337,73 +2380,6 @@ private fun PlayerResizeMode.toExoResizeMode(): Int =
         PlayerResizeMode.Zoom -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
     }
 
-private fun PlayerView.syncLibassOverlay(
-    player: ExoPlayer,
-    enabled: Boolean,
-    renderType: LibassRenderType,
-) {
-    val containerId = if (renderType == LibassRenderType.OVERLAY_OPEN_GL) {
-        R.id.libass_overlay_container_gl
-    } else {
-        R.id.libass_overlay_container
-    }
-    val overlayContainer = findViewById<android.widget.FrameLayout>(containerId) ?: return
-    val needsOverlay = enabled && renderType.usesOverlaySubtitleView()
-    val boundPlayer = getTag(R.id.libass_overlay_bound_player) as? ExoPlayer
-    val hasOverlayChild = overlayContainer.hasAssOverlayChild()
-
-    if (!needsOverlay) {
-        if (hasOverlayChild) {
-            overlayContainer.removeAssOverlayChildren()
-        }
-        if (boundPlayer != null) {
-            setTag(R.id.libass_overlay_bound_player, null)
-        }
-        return
-    }
-
-    val assHandler = player.getAssHandlerCompat() ?: return
-    if (boundPlayer === player && hasOverlayChild) {
-        return
-    }
-
-    overlayContainer.removeAssOverlayChildren()
-    val assSubtitleView = AssSubtitleView(overlayContainer.context, assHandler)
-    overlayContainer.addView(
-        assSubtitleView,
-        android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
-    )
-    setTag(R.id.libass_overlay_bound_player, player)
-}
-
-private fun LibassRenderType.usesOverlaySubtitleView(): Boolean =
-    this == LibassRenderType.OVERLAY_CANVAS || this == LibassRenderType.OVERLAY_OPEN_GL
-
-private fun android.widget.FrameLayout.hasAssOverlayChild(): Boolean {
-    for (index in 0 until childCount) {
-        if (getChildAt(index) is AssSubtitleView) {
-            return true
-        }
-    }
-    return false
-}
-
-private fun android.widget.FrameLayout.removeAssOverlayChildren() {
-    for (index in childCount - 1 downTo 0) {
-        if (getChildAt(index) is AssSubtitleView) {
-            removeViewAt(index)
-        }
-    }
-}
-
-private fun PlayerView.releaseLibassOverlay() {
-    findViewById<android.widget.FrameLayout>(R.id.libass_overlay_container)
-        ?.removeAssOverlayChildren()
-    findViewById<android.widget.FrameLayout>(R.id.libass_overlay_container_gl)
-        ?.removeAssOverlayChildren()
-    setTag(R.id.libass_overlay_bound_player, null)
-}
-
 private fun PlayerView.applySubtitleStyle(style: SubtitleStyleState, pipScale: Float = 1.0f) {
     subtitleView?.apply {
         setApplyEmbeddedStyles(false)
@@ -2568,7 +2544,8 @@ private fun ExoPlayer.extractSubtitleTracks(context: Context): List<SubtitleTrac
                 label = trackNameProvider.getTrackName(format),
                 language = format.language,
                 isSelected = group.isSelected,
-                formatBadge = when (format.sampleMimeType) {
+                // Subtitles parsed while extracting keep their own type in codecs.
+                formatBadge = when (format.codecs.takeIf { format.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES } ?: format.sampleMimeType) {
                     MimeTypes.TEXT_SSA -> SubtitleFormatBadge.ASS
                     MimeTypes.APPLICATION_PGS -> SubtitleFormatBadge.PGS
                     MimeTypes.APPLICATION_VOBSUB -> SubtitleFormatBadge.VOBSUB
@@ -2686,6 +2663,7 @@ private class SubtitleOffsetRenderersFactory(
     private val shouldStripSdhProvider: () -> Boolean,
     private val shouldOverrideEmbeddedStylesProvider: () -> Boolean = { false },
     private val videoBoundsFractionProvider: () -> RectF?,
+    private val rtlSession: PlayerSubtitleRtlFix.Session,
 ) : DefaultRenderersFactory(context) {
     override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): androidx.media3.exoplayer.audio.AudioSink =
         androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
@@ -2708,6 +2686,7 @@ private class SubtitleOffsetRenderersFactory(
             shouldStripSdhProvider = shouldStripSdhProvider,
             shouldOverrideEmbeddedStylesProvider = shouldOverrideEmbeddedStylesProvider,
             videoBoundsFractionProvider = videoBoundsFractionProvider,
+            rtlSession = rtlSession,
         )
         val startIndex = out.size
         super.buildTextRenderers(context, normalizingOutput, outputLooper, extensionRendererMode, out)
@@ -2726,6 +2705,7 @@ private class CueNormalizingTextOutput(
     private val shouldStripSdhProvider: () -> Boolean,
     private val shouldOverrideEmbeddedStylesProvider: () -> Boolean = { false },
     private val videoBoundsFractionProvider: () -> RectF?,
+    private val rtlSession: PlayerSubtitleRtlFix.Session,
 ) : TextOutput {
     override fun onCues(cueGroup: CueGroup) {
         val processed = cueGroup.cues.mapNotNull(::processCue)
@@ -2738,31 +2718,9 @@ private class CueNormalizingTextOutput(
     }
 
     private fun processCue(cue: Cue): Cue? {
-        var processed = fixRtlCueText(cue)
-        if (shouldOverrideEmbeddedStylesProvider() && cue.text != null && cue.verticalType == Cue.TYPE_UNSET) {
-            val text = processed.text?.toString()
-            if (text != null) {
-                val stripped = stripEmbeddedAssStyles(text)
-                if (stripped != text) {
-                    processed = processed.buildUpon().setText(stripped).build()
-                }
-            }
-            // Force bottom-center, ignore embedded \pos/\an and VTT line/position
-            processed = processed.buildUpon()
-                .setPosition(0.5f)
-                .setPositionAnchor(Cue.ANCHOR_TYPE_MIDDLE)
-                .setLine(Cue.DIMEN_UNSET, Cue.TYPE_UNSET)
-                .setLineAnchor(Cue.TYPE_UNSET)
-                .setTextAlignment(null)
-                .build()
-        }
-        if (shouldStripSdhProvider()) {
-            val text = processed.text?.toString() ?: return processed
-            val filtered = SubtitleSdhFilter.filter(text) ?: return null
-            if (filtered != text) {
-                processed = processed.buildUpon().setText(filtered).build()
-            }
-        }
+        var processed = cue.withSubtitlePreferences(shouldOverrideEmbeddedStylesProvider(), shouldStripSdhProvider())
+            ?.let(rtlSession::fixCue)
+            ?: return null
         if (processed.bitmap != null) {
             val bounds = videoBoundsFractionProvider()
             if (bounds != null && bounds.width() > 0f && bounds.height() > 0f) {
@@ -2792,50 +2750,52 @@ private class CueNormalizingTextOutput(
         }
         return builder.build()
     }
+}
 
-    private fun stripEmbeddedAssStyles(text: String): String {
-        // Remove ASS override blocks {\an8\pos(0,0)...} and VTT/HTML tags when forcing custom style
-        var stripped = text.replace(Regex("\\{[^}]*\\}"), "")
-        // Strip any remaining HTML tags if present (e.g., <i>, <b>, <font>)
-        stripped = stripped.replace(Regex("<[^>]+>"), "")
-        return stripped.trim()
-    }
-
-    private fun fixRtlCueText(cue: Cue): Cue {
-        val text = cue.text ?: return cue
-        if (!containsRtlChars(text)) return cue
-        val original = text.toString()
-        val fixed = original.split('\n').joinToString("\n") { line ->
-            moveLeadingRtlPunctuationToEnd(line)
+/** The cue with the "override embedded styles" and "strip SDH" settings applied, or null if nothing is left of it. */
+private fun Cue.withSubtitlePreferences(overrideEmbeddedStyles: Boolean, stripSdh: Boolean): Cue? {
+    var processed = this
+    if (overrideEmbeddedStyles && text != null && verticalType == Cue.TYPE_UNSET) {
+        val text = text.toString()
+        val stripped = stripEmbeddedAssStyles(text)
+        if (stripped != text) {
+            processed = processed.buildUpon().setText(stripped).build()
         }
-        if (fixed == original) return cue
-        return cue.buildUpon().setText(SpannableString(fixed)).build()
+        // Force bottom-center, ignore embedded \pos/\an and VTT line/position
+        processed = processed.buildUpon()
+            .setPosition(0.5f)
+            .setPositionAnchor(Cue.ANCHOR_TYPE_MIDDLE)
+            .setLine(Cue.DIMEN_UNSET, Cue.TYPE_UNSET)
+            .setLineAnchor(Cue.TYPE_UNSET)
+            .setTextAlignment(null)
+            .build()
     }
-
-    private fun moveLeadingRtlPunctuationToEnd(line: String): String {
-        if (line.isEmpty()) return line
-        var end = 0
-        while (end < line.length && line[end] in RTL_PUNCTUATION) end++
-        if (end == 0) return line
-        return line.substring(end) + line.substring(0, end)
-    }
-
-    private fun containsRtlChars(text: CharSequence): Boolean {
-        for (char in text) {
-            val directionality = Character.getDirectionality(char)
-            if (
-                directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT ||
-                directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
-            ) {
-                return true
-            }
+    if (stripSdh) {
+        val text = processed.text?.toString() ?: return processed
+        val filtered = SubtitleSdhFilter.filter(text) ?: return null
+        if (filtered != text) {
+            processed = processed.buildUpon().setText(filtered).build()
         }
-        return false
     }
+    return processed
+}
 
-    companion object {
-        private val RTL_PUNCTUATION = setOf('.', ',', '?', '!', '-', ':', ';', '…', ')', '(')
+private fun stripEmbeddedAssStyles(text: String): String {
+    // Remove ASS override blocks {\an8\pos(0,0)...} and VTT/HTML tags when forcing custom style
+    var stripped = text.replace(Regex("\\{[^}]*\\}"), "")
+    // Strip any remaining HTML tags if present (e.g., <i>, <b>, <font>)
+    stripped = stripped.replace(Regex("<[^>]+>"), "")
+    return stripped.trim()
+}
+
+/** Identifies the selected text track, or null when subtitles are off. */
+private fun androidx.media3.common.Tracks.selectedTextTrackKey(): String? {
+    groups.filter { it.type == C.TRACK_TYPE_TEXT }.forEachIndexed { groupIndex, group ->
+        for (index in 0 until group.length) {
+            if (group.isTrackSelected(index)) return "$groupIndex:$index:${group.getTrackFormat(index).id}"
+        }
     }
+    return null
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
