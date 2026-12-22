@@ -392,13 +392,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
 
     if (showSourcesPanel) {
         DisposableEffect(Unit) {
-            onDispose {
-                // Don't leave plugins running behind the video. Error recovery uses the same search,
-                // so let it finish.
-                if (!isFindingRecoverySource && credentialRefreshJob?.isActive != true) {
-                    PlayerStreamsRepository.stopSourceSearch()
-                }
-            }
+            onDispose { onSourcesPanelClosed() }
         }
     }
 

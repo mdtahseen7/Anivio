@@ -3,6 +3,7 @@ package com.nuvio.app.features.player
 import com.nuvio.app.features.streams.StreamItem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import kotlin.test.Test
@@ -96,6 +97,42 @@ class PlayerFallbackFlowTest {
         assertEquals("English", carried?.audioName)
         assertNull(carried?.audioTrackId)
         assertEquals(PersistedSubtitleSelectionType.DISABLED, carried?.subtitleType)
+    }
+
+    @Test
+    fun `closing the sources panel leaves the search alone while a source is being replaced`() = runBlocking {
+        val answer = CompletableDeferred<StreamItem?>()
+        val player = player { answer.await() }
+        var stops = 0
+
+        player.handlePlaybackFailure("broken")
+        settle()
+        player.onSourcesPanelClosed { stops++ }
+        assertEquals(0, stops)
+
+        answer.complete(stream("next"))
+        settle()
+        assertEquals("https://cdn.example.com/next", player.activeSourceUrl)
+        player.onSourcesPanelClosed { stops++ }
+        assertEquals(1, stops)
+    }
+
+    @Test
+    fun `closing the sources panel leaves the search alone during try next server and a link refresh`() = runBlocking {
+        val player = player { error("must not search") }
+        var stops = 0
+
+        player.isFindingRecoverySource = true
+        player.onSourcesPanelClosed { stops++ }
+        player.isFindingRecoverySource = false
+        val refresh = Job()
+        player.credentialRefreshJob = refresh
+        player.onSourcesPanelClosed { stops++ }
+        assertEquals(0, stops)
+
+        refresh.complete()
+        player.onSourcesPanelClosed { stops++ }
+        assertEquals(1, stops)
     }
 
     @Test
