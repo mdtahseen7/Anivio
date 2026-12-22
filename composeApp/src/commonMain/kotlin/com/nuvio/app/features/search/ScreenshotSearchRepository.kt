@@ -1,5 +1,6 @@
 package com.nuvio.app.features.search
 
+import com.nuvio.app.core.network.createPlatformHttpEngine
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.forms.MultiPartFormDataContent
@@ -21,7 +22,7 @@ internal const val ScreenshotSearchMaxSide = 1_280
 internal object ScreenshotSearchRepository {
     private val json = Json { ignoreUnknownKeys = true }
     private val client by lazy {
-        HttpClient {
+        HttpClient(createPlatformHttpEngine()) {
             install(HttpTimeout) {
                 requestTimeoutMillis = 20_000
                 connectTimeoutMillis = 8_000

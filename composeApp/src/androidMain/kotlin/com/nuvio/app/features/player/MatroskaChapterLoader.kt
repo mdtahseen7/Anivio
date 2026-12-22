@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.core.network.NetworkErrorInterceptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -29,10 +30,12 @@ internal object MatroskaChapterLoader {
     private const val MAX_CHAPTERS_BYTES = 1024 * 1024
 
     private val httpClient = OkHttpClient.Builder()
+        .addInterceptor(PlayerPlaybackNetworking.userAgentFallbackInterceptor)
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(4, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
+        .addInterceptor(NetworkErrorInterceptor())
         .build()
 
     suspend fun load(url: String, headers: Map<String, String>): List<PlayerChapter> {

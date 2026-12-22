@@ -73,6 +73,7 @@ fun snapToAllowedTimeout(value: Int): Int {
 
 data class PlayerSettingsUiState(
     val autoSwitchPlaybackEngineOnError: Boolean = false,
+    val autoFallbackToNextSource: Boolean = true,
     val showDetailedLoadingStatus: Boolean = false,
     val showPauseOverlay: Boolean = true,
     val exoChaptersEnabled: Boolean = true,
@@ -173,6 +174,7 @@ object PlayerSettingsRepository {
 
     private var hasLoaded = false
     private var autoSwitchPlaybackEngineOnError: Boolean = false
+    private var autoFallbackToNextSource: Boolean = true
     private var showDetailedLoadingStatus: Boolean = false
     private var showPauseOverlay: Boolean = true
     private var exoChaptersEnabled: Boolean = true
@@ -271,6 +273,7 @@ object PlayerSettingsRepository {
     fun clearLocalState() {
         hasLoaded = false
         autoSwitchPlaybackEngineOnError = false
+        autoFallbackToNextSource = true
         showDetailedLoadingStatus = false
         showPauseOverlay = true
         exoChaptersEnabled = true
@@ -362,6 +365,7 @@ object PlayerSettingsRepository {
     private fun loadFromDisk() {
         hasLoaded = true
         autoSwitchPlaybackEngineOnError = PlayerSettingsStorage.loadAutoSwitchPlaybackEngineOnError() ?: false
+        autoFallbackToNextSource = PlayerSettingsStorage.loadAutoFallbackToNextSource() ?: true
         showDetailedLoadingStatus = PlayerSettingsStorage.loadShowDetailedLoadingStatus() ?: false
         showPauseOverlay = PlayerSettingsStorage.loadShowPauseOverlay() ?: true
         exoChaptersEnabled = PlayerSettingsStorage.loadExoChaptersEnabled() ?: true
@@ -1151,6 +1155,13 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveIosHdrComputePeakEnabled(iosHdrComputePeakEnabled)
     }
 
+    fun setAutoFallbackToNextSource(value: Boolean) {
+        ensureLoaded()
+        autoFallbackToNextSource = value
+        PlayerSettingsStorage.saveAutoFallbackToNextSource(value)
+        publish()
+    }
+
     fun setAutoSwitchPlaybackEngineOnError(value: Boolean) {
         ensureLoaded()
         autoSwitchPlaybackEngineOnError = value
@@ -1290,6 +1301,7 @@ object PlayerSettingsRepository {
     private fun publish() {
         _uiState.value = PlayerSettingsUiState(
             autoSwitchPlaybackEngineOnError = autoSwitchPlaybackEngineOnError,
+            autoFallbackToNextSource = autoFallbackToNextSource,
             showDetailedLoadingStatus = showDetailedLoadingStatus,
             showPauseOverlay = showPauseOverlay,
             exoChaptersEnabled = exoChaptersEnabled,

@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Box
+import com.nuvio.app.core.network.createPlatformHttpEngine
 import com.nuvio.app.core.ui.AnivioSplash
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -22,6 +23,7 @@ import com.nuvio.app.core.ui.configurePlatformImageLoader
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.navigation.AppRoute
 import com.nuvio.app.navigation.TabsRoute
+import io.ktor.client.HttpClient
 
 fun disposeRoute(route: AppRoute) {
     disposeRouteResources(route)
@@ -87,6 +89,7 @@ internal fun AppEnvironment(content: @Composable () -> Unit) {
             .components {
                 add(
                     coil3.network.ktor3.KtorNetworkFetcherFactory(
+                        httpClient = { HttpClient(createPlatformHttpEngine()) },
                         cacheStrategy = { coil3.network.cachecontrol.CacheControlCacheStrategy() },
                     ),
                 )

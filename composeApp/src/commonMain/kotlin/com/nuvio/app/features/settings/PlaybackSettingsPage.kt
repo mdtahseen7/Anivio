@@ -372,6 +372,14 @@ private fun PlaybackSettingsSection(
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(title = "Switch engine on error", description = "Try the other playback engine once if playback fails.", checked = autoPlayPlayerSettings.autoSwitchPlaybackEngineOnError, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setAutoSwitchPlaybackEngineOnError)
                 SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_playback_auto_fallback),
+                    description = stringResource(Res.string.settings_playback_auto_fallback_description),
+                    checked = autoPlayPlayerSettings.autoFallbackToNextSource,
+                    isTablet = isTablet,
+                    onCheckedChange = PlayerSettingsRepository::setAutoFallbackToNextSource,
+                )
+                SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(title = "Detailed loading status", description = "Show engine, server and buffer while opening media.", checked = autoPlayPlayerSettings.showDetailedLoadingStatus, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setShowDetailedLoadingStatus)
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(title = "Pause overlay", description = "Show episode information while playback is paused.", checked = autoPlayPlayerSettings.showPauseOverlay, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setShowPauseOverlay)

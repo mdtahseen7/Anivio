@@ -207,6 +207,7 @@ internal fun StreamDestination(
             torrentTrackers = stream.p2pTrackers,
             initialPositionMs = resolvedResumePositionMs ?: 0L,
             initialProgressFraction = resolvedResumeProgressFraction,
+            sourceAutoSelected = replaceStreamRoute,
         )
 
         val launchId = PlayerLaunchStore.put(playerLaunch)
@@ -325,6 +326,7 @@ internal fun StreamDestination(
                 initialPositionMs = launch.resumePositionMs ?: 0L,
                 initialProgressFraction = launch.resumeProgressFraction,
                 contentLanguage = cached.contentLanguage,
+                sourceAutoSelected = true,
             )
             if (playerSettings.externalPlayerEnabled) {
                 openExternalPlayback(playerLaunch)
@@ -461,6 +463,7 @@ internal fun StreamDestination(
             parentMetaType = launch.parentMetaType ?: launch.type,
             initialPositionMs = launch.resumePositionMs ?: 0L,
             initialProgressFraction = launch.resumeProgressFraction,
+            sourceAutoSelected = true,
         )
         if (playerSettings.externalPlayerEnabled) {
             openExternalPlayback(playerLaunch)
