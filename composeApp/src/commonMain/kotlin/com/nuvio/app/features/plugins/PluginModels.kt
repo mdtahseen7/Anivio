@@ -272,6 +272,21 @@ internal fun StoredPluginScraper.restorePluginScraper(
     )
 }
 
+/**
+ * The `mediaType` argument for a plugin's `getStreams`. Episodes are "tv", except for plugins written
+ * against the Stremio names, which declare "series" and expect to receive it.
+ */
+internal fun pluginCallMediaType(
+    mediaType: String,
+    supportedTypes: List<String>,
+    season: Int?,
+    episode: Int?,
+): String {
+    val normalized = normalizePluginType(mediaType)
+    val declaresSeries = supportedTypes.any { it.equals("series", ignoreCase = true) }
+    return if (normalized == "tv" && season != null && episode != null && declaresSeries) "series" else normalized
+}
+
 internal fun normalizePluginType(value: String): String =
     when (value.lowercase()) {
         "series", "show", "other" -> "tv"

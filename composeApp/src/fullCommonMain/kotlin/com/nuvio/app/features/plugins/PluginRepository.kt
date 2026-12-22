@@ -17,6 +17,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -554,14 +556,14 @@ actual object PluginRepository {
         scraper: PluginScraper,
         mangaId: String,
         title: String,
-    ): Result<List<MangaPluginChapter>> = runCatching {
+    ): Result<List<MangaPluginChapter>> = pluginResult {
         PluginRuntime.getMangaChapters(scraper.code, scraper.id, mangaId, title)
     }
 
     actual suspend fun getMangaChapterPages(
         scraper: PluginScraper,
         chapterId: String,
-    ): Result<List<MangaPluginPage>> = runCatching {
+    ): Result<List<MangaPluginPage>> = pluginResult {
         PluginRuntime.getMangaChapterPages(scraper.code, scraper.id, chapterId)
     }
 
@@ -594,16 +596,24 @@ actual object PluginRepository {
             mediaType = mediaType,
         )
 
-        return runCatching {
+        return pluginResult {
             PluginRuntime.executePlugin(
                 code = scraper.code,
                 tmdbId = resolvedTmdbId,
-                mediaType = normalizePluginType(mediaType),
+                mediaType = pluginCallMediaType(mediaType, scraper.supportedTypes, season, episode),
                 season = season,
                 episode = episode,
                 scraperId = scraper.id,
             )
         }
+    }
+
+    /** A plugin that times out is a failed plugin; only the caller's own cancellation is passed on. */
+    private suspend fun <T> pluginResult(run: suspend () -> T): Result<T> = try {
+        Result.success(run())
+    } catch (error: Throwable) {
+        currentCoroutineContext().ensureActive()
+        Result.failure(error)
     }
 
     private suspend fun resolvePluginTmdbId(

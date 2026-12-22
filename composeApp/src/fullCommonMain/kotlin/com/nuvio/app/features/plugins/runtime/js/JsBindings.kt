@@ -1,14 +1,18 @@
 package com.nuvio.app.features.plugins.runtime.js
 
 internal object JsBindings {
-    fun buildPolyfillCode(scraperIdJson: String, settingsJson: String): String {
-        return """
-            globalThis.SCRAPER_ID = $scraperIdJson;
-            globalThis.SCRAPER_SETTINGS = $settingsJson;
+    /**
+     * Everything a plugin finds on `globalThis`. It holds no per-plugin values, so the compiled form
+     * can be shared by every run: the plugin's own values are read from the host as it executes.
+     */
+    val staticPolyfillCode: String = """
+            globalThis.SCRAPER_ID = __get_scraper_id();
+            globalThis.SCRAPER_SETTINGS = JSON.parse(__get_scraper_settings());
             if (typeof globalThis.global === 'undefined') globalThis.global = globalThis;
             if (typeof globalThis.window === 'undefined') globalThis.window = globalThis;
             if (typeof globalThis.self === 'undefined') globalThis.self = globalThis;
 
+            ${eventLoopPolyfill()}
             ${fetchPolyfill()}
             ${abortControllerPolyfill()}
             ${base64Polyfill()}
@@ -21,7 +25,74 @@ internal object JsBindings {
             ${objectPolyfill()}
             ${stringPolyfill()}
         """.trimIndent()
-    }
+
+    /** Calls the export named by the host and reports its JSON result. Shared by every kind of call. */
+    val staticCallCode: String = """
+            (async function() {
+                var call = JSON.parse(__get_call_args());
+                try {
+                    var fn = module.exports[call.name] || globalThis[call.name];
+                    if (typeof fn !== 'function') {
+                        if (call.required) console.error(call.name + " function not found on module.exports or globalThis");
+                        __capture_result("[]");
+                        return;
+                    }
+                    var args = call.args.map(function(arg) { return arg === null ? undefined : arg; });
+                    var result = await fn.apply(undefined, args);
+                    __capture_result(JSON.stringify(result || []));
+                } catch (e) {
+                    console.error(call.name + " error:", e && e.message ? e.message : e, e && e.stack ? e.stack : "");
+                    __capture_result("[]");
+                }
+            })();
+        """.trimIndent()
+
+    /** Tells the script about the host's current event. Evaluated once per event. */
+    const val PUMP_CODE = "__host_pump()"
+
+    private fun eventLoopPolyfill() = """
+        var __host_callbacks = Object.create(null);
+        function __host_pump() {
+            var id = __host_event_id();
+            var callback = __host_callbacks[id];
+            delete __host_callbacks[id];
+            if (callback) callback(__host_event_value());
+        }
+
+        // The id a script holds on to is not the host's, because an interval is a new timer each time.
+        var __timer_ids = Object.create(null);
+        var __last_timer_id = 0;
+        function __set_timer(callback, delay, args, repeats) {
+            if (typeof callback !== 'function') throw new TypeError('Timer callback must be a function');
+            delay = Number(delay);
+            if (!(delay > 0)) delay = 0;
+            if (repeats && delay < 1) delay = 1;
+            var id = ++__last_timer_id;
+            function start() {
+                var hostId = __host_start_timer(Math.min(Math.floor(delay), 60000));
+                __timer_ids[id] = hostId;
+                __host_callbacks[hostId] = function() {
+                    if (repeats) start(); else delete __timer_ids[id];
+                    callback.apply(globalThis, args);
+                };
+            }
+            start();
+            return id;
+        }
+        globalThis.setTimeout = function(callback, delay) {
+            return __set_timer(callback, delay, Array.prototype.slice.call(arguments, 2), false);
+        };
+        globalThis.setInterval = function(callback, delay) {
+            return __set_timer(callback, delay, Array.prototype.slice.call(arguments, 2), true);
+        };
+        globalThis.clearTimeout = globalThis.clearInterval = function(id) {
+            var hostId = __timer_ids[id];
+            if (hostId === undefined) return;
+            delete __timer_ids[id];
+            delete __host_callbacks[hostId];
+            __host_clear_timer(hostId);
+        };
+    """.trimIndent()
 
     private fun fetchPolyfill() = """
         function __normalize_fetch_headers(headers) {
@@ -41,13 +112,64 @@ internal object JsBindings {
             return out;
         }
 
+        function __fetch_bytes_to_base64(bytes) {
+            var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+            var out = [];
+            for (var i = 0; i < bytes.length; i += 3) {
+                var a = bytes[i], b = bytes[i + 1], c = bytes[i + 2];
+                out.push(
+                    chars.charAt(a >> 2) +
+                    chars.charAt(((a & 3) << 4) | ((b || 0) >> 4)) +
+                    (b === undefined ? '=' : chars.charAt(((b & 15) << 2) | ((c || 0) >> 6))) +
+                    (c === undefined ? '=' : chars.charAt(c & 63))
+                );
+            }
+            return out.join('');
+        }
+
+        function __fetch_base64_to_bytes(value) {
+            var binary = atob(value);
+            var bytes = new Uint8Array(binary.length);
+            for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+            return bytes;
+        }
+
+        // Not TextEncoder: that goes through the host, where a string ends at its first NUL character.
+        function __fetch_text_to_bytes(text) {
+            var out = [];
+            for (var i = 0; i < text.length; i++) {
+                var code = text.codePointAt(i);
+                if (code > 0xffff) i++;
+                if (code < 0x80) out.push(code);
+                else if (code < 0x800) out.push(0xc0 | (code >> 6), 0x80 | (code & 63));
+                else if (code < 0x10000) out.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+                else out.push(0xf0 | (code >> 18), 0x80 | ((code >> 12) & 63), 0x80 | ((code >> 6) & 63), 0x80 | (code & 63));
+            }
+            return new Uint8Array(out);
+        }
+
+        function __normalize_fetch_body(body) {
+            if (!body) return { kind: 'text', value: '' };
+            if (body instanceof ArrayBuffer) {
+                return { kind: 'base64', value: __fetch_bytes_to_base64(new Uint8Array(body)) };
+            }
+            if (ArrayBuffer.isView(body)) {
+                var view = new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+                return { kind: 'base64', value: __fetch_bytes_to_base64(view) };
+            }
+            return { kind: 'text', value: String(body) };
+        }
+
         var fetch = async function(url, options) {
             options = options || {};
             var method = (options.method || 'GET').toUpperCase();
             var headers = __normalize_fetch_headers(options.headers);
-            var body = options.body || '';
+            var body = __normalize_fetch_body(options.body);
             var followRedirects = options.redirect !== 'manual';
-            var result = __native_fetch(url, method, JSON.stringify(headers), body, followRedirects);
+            var result = await new Promise(function(resolve) {
+                var id = __native_fetch(url, method, JSON.stringify(headers), body.kind, body.value, followRedirects);
+                __host_callbacks[id] = resolve;
+            });
             var parsed = JSON.parse(result);
             return {
                 ok: parsed.ok,
@@ -58,6 +180,13 @@ internal object JsBindings {
                     get: function(name) {
                         return parsed.headers[name.toLowerCase()] || null;
                     }
+                },
+                arrayBuffer: function() {
+                    // bodyBase64 is only sent when the text can't reproduce the original bytes.
+                    var bytes = parsed.bodyBase64 === null
+                        ? __fetch_text_to_bytes(parsed.body)
+                        : __fetch_base64_to_bytes(parsed.bodyBase64);
+                    return Promise.resolve(bytes.buffer);
                 },
                 text: function() { return Promise.resolve(parsed.body); },
                 json: function() {

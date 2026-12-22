@@ -364,6 +364,18 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     BindDiscordRichPresenceEffects()
     BindPartyEffects()
 
+    if (showSourcesPanel) {
+        DisposableEffect(Unit) {
+            onDispose {
+                // Don't leave plugins running behind the video. Error recovery uses the same search,
+                // so let it finish.
+                if (!isFindingRecoverySource && credentialRefreshJob?.isActive != true) {
+                    PlayerStreamsRepository.stopSourceSearch()
+                }
+            }
+        }
+    }
+
     DisposableEffect(playbackSession.videoId, activeSourceUrl, activeSourceAudioUrl) {
         val effectVideoId = playbackSession.videoId
         val effectSourceUrl = activeSourceUrl
