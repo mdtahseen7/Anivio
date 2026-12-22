@@ -59,6 +59,18 @@ object AniListAuthRepository : TrackingAuthProvider {
     private val _isAuthenticated = MutableStateFlow(false)
     override val isAuthenticated: StateFlow<Boolean> = _isAuthenticated.asStateFlow()
 
+    private val _session = MutableStateFlow<AniListSession?>(null)
+
+    /**
+     * The active profile's connected account, or null when it has none. Read from local storage, so
+     * it is known before any request and changes on sign-in, sign-out and profile switch.
+     */
+    val session: StateFlow<AniListSession?>
+        get() {
+            ensureLoaded()
+            return _session.asStateFlow()
+        }
+
     override val descriptor = TrackingProviderDescriptor(
         id = TrackingProviderId.ANILIST,
         displayName = "AniList",
@@ -142,6 +154,9 @@ object AniListAuthRepository : TrackingAuthProvider {
             else -> AniListConnectionMode.DISCONNECTED
         }
         _isAuthenticated.value = connected
+        _session.value = accessToken?.takeIf { connected }?.let { token ->
+            AniListSession(profileId = ProfileRepository.activeProfileId, accessToken = token)
+        }
         _uiState.value = AniListAuthUiState(
             mode = mode,
             credentialsConfigured = hasRequiredCredentials(),

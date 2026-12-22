@@ -3,8 +3,10 @@ package com.nuvio.app.features.details
 import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.anilist.AniListAuthRepository
+import com.nuvio.app.features.anilist.AniListSession
 import com.nuvio.app.features.details.components.DantotsuCommentSort
 import io.ktor.http.encodeURLParameter
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -67,8 +69,39 @@ data class DantotsuAuthSession(
 
 internal class DantotsuCommentsException(message: String) : Exception(message)
 
+/** The comments service refused the AniList account it was handed. */
+internal class DantotsuSignInRejectedException : Exception("The comments service rejected the AniList sign-in.")
+
+/** A readable reason for a failed comments request. */
+internal fun Throwable.commentsErrorMessage(): String = when (this) {
+    is DantotsuSignInRejectedException ->
+        "The comments service didn't accept your AniList sign-in. Try again, or reconnect AniList in Settings → Tracking."
+    is DantotsuCommentsException -> message.orEmpty()
+    is SerializationException -> "The comments service sent an unexpected answer. Try again."
+    else -> "Couldn't reach the comments service. Check your connection and try again."
+}
+
+/** What the comments screen needs from the service; separate so its state can be tested. */
+internal interface DantotsuCommentsService {
+    suspend fun comments(mediaId: Int, page: Int, sort: DantotsuCommentSort): DantotsuCommentPage
+    suspend fun replies(commentId: Int): List<DantotsuComment>
+    suspend fun create(
+        session: AniListSession,
+        mediaId: Int,
+        content: String,
+        parentCommentId: Int?,
+        tag: Int?,
+    ): DantotsuComment
+    suspend fun edit(commentId: Int, content: String): Boolean
+    suspend fun delete(commentId: Int): Boolean
+    suspend fun vote(commentId: Int, score: Int): Boolean
+    suspend fun report(commentId: Int, reason: String): Boolean
+    suspend fun ban(username: String): Boolean
+    fun cachedUser(): DantotsuUser?
+}
+
 /** Thin, protocol-focused client for the authenticated Dantotsu comments service. */
-internal object DantotsuCommentsApi {
+internal object DantotsuCommentsApi : DantotsuCommentsService {
     private const val BASE_URL = "https://api.dantotsu.app"
     private const val TOKEN_CACHE_WINDOW_MS = 6 * 24 * 60 * 60 * 1000L
     private const val USER_AGENT = "Anivio"
@@ -79,7 +112,7 @@ internal object DantotsuCommentsApi {
     private var cachedAtEpochMs: Long = 0L
     private var cachedAniListTokenHash: Int? = null
 
-    suspend fun comments(
+    override suspend fun comments(
         mediaId: Int,
         page: Int,
         sort: DantotsuCommentSort,
@@ -92,7 +125,7 @@ internal object DantotsuCommentsApi {
         response.requireSuccess().toCommentPage()
     }
 
-    suspend fun replies(commentId: Int): List<DantotsuComment> = requestWithReauth { token ->
+    override suspend fun replies(commentId: Int): List<DantotsuComment> = requestWithReauth { token ->
         raw("GET", "/comments/parent/$commentId/1", token = token)
             .requireSuccess()
             .toCommentPage().comments
@@ -104,13 +137,16 @@ internal object DantotsuCommentsApi {
             .toCommentNotifications()
     }
 
-    suspend fun create(
+    /** Posts as [session], even if the active account changes while the request is on its way. */
+    override suspend fun create(
+        session: AniListSession,
         mediaId: Int,
-        userId: String,
         content: String,
         parentCommentId: Int?,
-        tag: Int? = null,
-    ): DantotsuComment = requestWithReauth { token ->
+        tag: Int?,
+    ): DantotsuComment = requestWithReauth(session.accessToken) { token ->
+        val userId = cachedUser()?.id?.takeIf(String::isNotBlank)
+            ?: throw DantotsuCommentsException("Couldn't load your comments profile. Try again.")
         val fields = buildList {
             add("user_id" to userId)
             add("media_id" to mediaId.toString())
@@ -128,7 +164,7 @@ internal object DantotsuCommentsApi {
         response.requireSuccess().toReturnedComment()
     }
 
-    suspend fun edit(commentId: Int, content: String): Boolean = requestWithReauth { token ->
+    override suspend fun edit(commentId: Int, content: String): Boolean = requestWithReauth { token ->
         raw(
             method = "PATCH",
             path = "/comments/$commentId",
@@ -138,15 +174,15 @@ internal object DantotsuCommentsApi {
         ).isSuccess()
     }
 
-    suspend fun delete(commentId: Int): Boolean = requestWithReauth { token ->
+    override suspend fun delete(commentId: Int): Boolean = requestWithReauth { token ->
         raw("DELETE", "/comments/$commentId", token = token).isSuccess()
     }
 
-    suspend fun vote(commentId: Int, score: Int): Boolean = requestWithReauth { token ->
+    override suspend fun vote(commentId: Int, score: Int): Boolean = requestWithReauth { token ->
         raw("POST", "/comments/vote/$commentId/$score", token = token).isSuccess()
     }
 
-    suspend fun report(commentId: Int, reason: String): Boolean = requestWithReauth { token ->
+    override suspend fun report(commentId: Int, reason: String): Boolean = requestWithReauth { token ->
         raw(
             method = "POST",
             path = "/report/$commentId",
@@ -156,11 +192,11 @@ internal object DantotsuCommentsApi {
         ).isSuccess()
     }
 
-    suspend fun ban(username: String): Boolean = requestWithReauth { token ->
+    override suspend fun ban(username: String): Boolean = requestWithReauth { token ->
         raw("POST", "/ban/${username.encodeURLParameter()}", token = token).isSuccess()
     }
 
-    fun cachedUser(): DantotsuUser? = cachedSession?.user
+    override fun cachedUser(): DantotsuUser? = cachedSession?.user
 
     fun invalidateSession() {
         cachedSession = null
@@ -168,19 +204,26 @@ internal object DantotsuCommentsApi {
         cachedAniListTokenHash = null
     }
 
-    private suspend fun <T> requestWithReauth(block: suspend (String) -> T): T {
-        val firstToken = ensureSession().token
+    private suspend fun <T> requestWithReauth(
+        accountToken: String? = null,
+        block: suspend (String) -> T,
+    ): T {
+        val firstToken = ensureSession(accountToken).token
         return try {
             block(firstToken)
         } catch (error: DantotsuUnauthorizedException) {
             invalidateSession()
-            block(ensureSession().token)
+            try {
+                block(ensureSession(accountToken).token)
+            } catch (error: DantotsuUnauthorizedException) {
+                throw DantotsuSignInRejectedException()
+            }
         }
     }
 
-    private suspend fun ensureSession(): DantotsuAuthSession {
+    private suspend fun ensureSession(accountToken: String?): DantotsuAuthSession {
         val now = com.nuvio.app.core.time.EpisodeReleaseDatePlatform.nowEpochMs()
-        val aniListToken = AniListAuthRepository.accessTokenOrNull()
+        val aniListToken = accountToken ?: AniListAuthRepository.accessTokenOrNull()
             ?: throw DantotsuCommentsException("Connect AniList to use comments.")
         if (cachedAniListTokenHash != null && cachedAniListTokenHash != aniListToken.hashCode()) {
             invalidateSession()
@@ -193,7 +236,7 @@ internal object DantotsuCommentsApi {
             contentType = "application/x-www-form-urlencoded",
             token = null,
         )
-        if (response.status == 401) throw DantotsuCommentsException("AniList authentication was rejected.")
+        if (response.status == 401) throw DantotsuSignInRejectedException()
         val session = response.requireSuccess().toAuthSession()
         cachedSession = session
         cachedAtEpochMs = now
