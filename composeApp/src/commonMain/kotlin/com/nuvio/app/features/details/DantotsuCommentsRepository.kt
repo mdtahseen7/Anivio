@@ -104,7 +104,7 @@ internal open class DantotsuCommentsStore(
                 val page = service.comments(mediaId, page = 0, sort = request.sort)
                 updateFor(request) {
                     it.copy(
-                        comments = page.comments,
+                        comments = page.comments.distinctBy(DantotsuComment::id),
                         totalPages = page.totalPages,
                         page = 0,
                         isLoading = false,
@@ -165,7 +165,7 @@ internal open class DantotsuCommentsStore(
                 posted = true
                 updateFor(request, anySort = true) {
                     val updated = if (parentCommentId == null) {
-                        it.copy(comments = listOf(comment) + it.comments)
+                        it.copy(comments = (listOf(comment) + it.comments).distinctBy(DantotsuComment::id))
                     } else {
                         it.withComment(parentCommentId) { parent ->
                             parent.copy(replyCount = parent.replyCount + 1, replies = parent.replies + comment)
@@ -273,15 +273,5 @@ internal open class DantotsuCommentsStore(
     private fun DantotsuCommentsUiState.withComment(
         id: Int,
         transform: (DantotsuComment) -> DantotsuComment,
-    ): DantotsuCommentsUiState = copy(
-        comments = comments.map { parent ->
-            when {
-                parent.id == id -> transform(parent)
-                parent.replies.any { it.id == id } -> parent.copy(
-                    replies = parent.replies.map { reply -> if (reply.id == id) transform(reply) else reply },
-                )
-                else -> parent
-            }
-        },
-    )
+    ): DantotsuCommentsUiState = copy(comments = comments.map { it.updating(id, transform) })
 }

@@ -46,7 +46,6 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAddCheckCircle
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -109,9 +108,15 @@ import com.nuvio.app.features.details.components.DetailAdditionalInfoSection
 import com.nuvio.app.features.details.components.DetailCastSection
 import com.nuvio.app.features.details.components.DetailContentTab
 import com.nuvio.app.features.details.components.DantotsuCommentsComposer
-import com.nuvio.app.features.details.components.DantotsuCommentsSection
+import com.nuvio.app.features.details.components.DantotsuCommentsUi
+import com.nuvio.app.features.details.components.DantotsuCommentEditDialog
+import com.nuvio.app.features.details.components.dantotsuCommentsItems
+import com.nuvio.app.features.details.components.rememberDantotsuCommentsUi
 import com.nuvio.app.core.ui.ArtworkBackdrop
 import com.nuvio.app.core.ui.rememberArtworkBackdrop
+import com.nuvio.app.core.ui.textVeilFor
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import com.nuvio.app.features.details.components.CinematicHeaderBackdrop
 import com.nuvio.app.features.details.components.DetailFloatingHeader
 import com.nuvio.app.features.details.components.DetailHero
@@ -1015,6 +1020,11 @@ fun MetaDetailsScreen(
                     val cinematicBackground = backgroundMode == MetaScreenBackgroundMode.Cinematic && !backdropUrl.isNullOrBlank()
                     val cinematicBackdrop = rememberArtworkBackdrop(backdropUrl.takeIf { cinematicBackground }, enabled = deferredMetaWorkAllowed)
                     val cinematicScreenHeight = maxHeight
+                    val showsComments = detailContentTab == DetailContentTab.COMMENTS
+                    val commentsUi = if (showsComments) rememberDantotsuCommentsUi(meta.id) else null
+                    val commentsHazeState = rememberHazeState()
+                    val commentsVeilTarget = remember(cinematicBackdrop) { cinematicBackdrop?.let(::textVeilFor) ?: 0f }
+                    val commentsVeil by animateFloatAsState(if (showsComments) commentsVeilTarget else 0f, tween(320))
                     val dominantColorEnabled = backgroundMode == MetaScreenBackgroundMode.DominantColor &&
                         deferredMetaWorkAllowed &&
                         !backdropUrl.isNullOrBlank()
@@ -1066,11 +1076,15 @@ fun MetaDetailsScreen(
                     )
 
                     Box(modifier = Modifier.fillMaxSize()) {
-                        Box(Modifier.fillMaxSize().detailsContentReveal(metaScreenSettingsUiState.posterTransitionEnabled)) {
+                        Box(
+                            Modifier.fillMaxSize()
+                                .then(if (showsComments) Modifier.hazeSource(commentsHazeState) else Modifier)
+                                .detailsContentReveal(metaScreenSettingsUiState.posterTransitionEnabled),
+                        ) {
                             when (backgroundMode) {
                                 MetaScreenBackgroundMode.Normal -> Unit
                                 MetaScreenBackgroundMode.Cinematic -> if (cinematicBackground) {
-                                    ArtworkBackdrop(image = cinematicBackdrop)
+                                    ArtworkBackdrop(image = cinematicBackdrop, veil = { commentsVeil })
                                 }
                                 MetaScreenBackgroundMode.DominantColor -> if (deferredMetaWorkAllowed) {
                                     Box(
@@ -1169,7 +1183,7 @@ fun MetaDetailsScreen(
                                     onOpenMeta = onOpenMeta,
                                     onCastClick = onCastClick,
                                     onCompanyClick = onCompanyClick,
-                                    contentTab = detailContentTab,
+                                    commentsUi = commentsUi,
                                     sharedTransitionScope = sharedTransitionScope,
                                     animatedVisibilityScope = animatedVisibilityScope,
                                 )
@@ -1178,7 +1192,7 @@ fun MetaDetailsScreen(
                                     Spacer(
                                         modifier = Modifier.height(
                                             nuvioSafeBottomPadding(
-                                                if (detailContentTab == DetailContentTab.COMMENTS) 176.dp else 32.dp,
+                                                if (showsComments) 120.dp else 32.dp,
                                             ),
                                         ),
                                     )
@@ -1216,7 +1230,7 @@ fun MetaDetailsScreen(
                             isHeroCollapsed = isHeroCollapsed,
                             backgroundColor = dominantBackdropColor.takeIf { dominantColorEnabled },
                             headerBackground = if (cinematicBackground) {
-                                { CinematicHeaderBackdrop(cinematicBackdrop, cinematicScreenHeight) }
+                                { CinematicHeaderBackdrop(cinematicBackdrop, cinematicScreenHeight, veil = { commentsVeil }) }
                             } else null,
                             onBack = {
                                 if (detailContentTab == DetailContentTab.COMMENTS) {
@@ -1231,54 +1245,42 @@ fun MetaDetailsScreen(
                             onShareClick = { shareDetail(meta, null) },
                         )
 
-                        if (detailContentTab == DetailContentTab.COMMENTS) {
+                        commentsUi?.let { comments ->
                             DantotsuCommentsComposer(
-                                meta = meta,
+                                ui = comments,
+                                hazeState = commentsHazeState,
+                                maxWidth = contentMaxWidth,
+                                horizontalPadding = contentHorizontalPadding,
+                                onShowInfo = { detailContentTab = DetailContentTab.INFO },
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
-                                    .fillMaxWidth()
-                                    .padding(horizontal = contentHorizontalPadding)
                                     .zIndex(2f),
                             )
+                            DantotsuCommentEditDialog(comments)
                         }
 
+                        // On the comments tab, the comment box carries the way back instead.
                         AnimatedVisibility(
-                            visible = !isDetailScrolling,
+                            visible = !isDetailScrolling && !showsComments,
                             enter = fadeIn(animationSpec = tween(180)) + scaleIn(animationSpec = tween(180)),
                             exit = fadeOut(animationSpec = tween(120)) + scaleOut(animationSpec = tween(120)),
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
                                 .padding(
                                     end = contentHorizontalPadding,
-                                    bottom = nuvioSafeBottomPadding(
-                                        if (detailContentTab == DetailContentTab.COMMENTS) 156.dp else 16.dp,
-                                    ),
+                                    bottom = nuvioSafeBottomPadding(16.dp),
                                 )
                                 .zIndex(2f),
                         ) {
                             SmallFloatingActionButton(
-                                onClick = {
-                                    detailContentTab = if (detailContentTab == DetailContentTab.INFO) {
-                                        DetailContentTab.COMMENTS
-                                    } else {
-                                        DetailContentTab.INFO
-                                    }
-                                },
+                                onClick = { detailContentTab = DetailContentTab.COMMENTS },
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(56.dp),
                             ) {
                                 Icon(
-                                    imageVector = if (detailContentTab == DetailContentTab.INFO) {
-                                        Icons.Default.ChatBubbleOutline
-                                    } else {
-                                        Icons.Default.Info
-                                    },
-                                    contentDescription = if (detailContentTab == DetailContentTab.INFO) {
-                                        "Open comments"
-                                    } else {
-                                        "Open info"
-                                    },
+                                    imageVector = Icons.Default.ChatBubbleOutline,
+                                    contentDescription = "Open comments",
                                 )
                             }
                         }
@@ -1884,7 +1886,8 @@ private fun LazyListScope.configuredMetaSectionItems(
     onOpenMeta: ((MetaPreview) -> Unit)?,
     onCastClick: ((MetaPerson, String?) -> Unit)?,
     onCompanyClick: ((MetaCompany, String) -> Unit)?,
-    contentTab: DetailContentTab,
+    /** Set on the comments tab, where it takes the place of the sections below the actions. */
+    commentsUi: DantotsuCommentsUi?,
     sharedTransitionScope: SharedTransitionScope?,
     animatedVisibilityScope: AnimatedVisibilityScope?,
 ) {
@@ -1950,7 +1953,7 @@ private fun LazyListScope.configuredMetaSectionItems(
                     onOpenMeta = onOpenMeta,
                     onCastClick = onCastClick,
                     onCompanyClick = onCompanyClick,
-                    contentTab = contentTab,
+                    contentTab = if (commentsUi != null) DetailContentTab.COMMENTS else DetailContentTab.INFO,
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope,
                 )
@@ -1958,7 +1961,7 @@ private fun LazyListScope.configuredMetaSectionItems(
         }
     }
 
-    if (contentTab == DetailContentTab.COMMENTS) {
+    if (commentsUi != null) {
         // Keep the hero and quick actions visible while replacing everything below them.
         enabledItems.firstOrNull { it.key == MetaScreenSectionKey.ACTIONS }?.let { action ->
             addSectionItem(
@@ -1967,13 +1970,12 @@ private fun LazyListScope.configuredMetaSectionItems(
                 forceTabLayout = false,
             )
         }
-        item(key = "detail-community-comments") {
+        dantotsuCommentsItems(commentsUi) { content ->
             DetailSectionContainer(
                 horizontalPadding = contentHorizontalPadding,
                 contentMaxWidth = contentMaxWidth,
-            ) {
-                DantotsuCommentsSection(meta = meta)
-            }
+                content = content,
+            )
         }
         return
     }

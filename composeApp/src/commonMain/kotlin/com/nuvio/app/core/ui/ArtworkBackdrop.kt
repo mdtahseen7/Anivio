@@ -18,6 +18,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -25,6 +26,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.ContentScale
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
@@ -81,6 +84,8 @@ internal fun ArtworkBackdrop(
     image: ImageBitmap?,
     modifier: Modifier = Modifier,
     alignment: Alignment = Alignment.Center,
+    /** Extra darkening on top of the usual scrim, for pages that put a lot of text on the artwork. */
+    veil: () -> Float = { 0f },
 ) {
     Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Crossfade(
@@ -98,9 +103,28 @@ internal fun ArtworkBackdrop(
                 )
             }
         }
-        Box(Modifier.fillMaxSize().background(backdropScrim))
+        Box(Modifier.fillMaxSize().background(backdropScrim).drawBehind { drawRect(Color.Black, alpha = veil()) })
     }
 }
+
+/**
+ * How much [veil][ArtworkBackdrop] long text needs over [image]: bright artwork is darkened until
+ * white text reads well on it, and dark artwork keeps its colours.
+ */
+internal fun textVeilFor(image: ImageBitmap): Float {
+    val pixels = image.toPixelMap()
+    var total = 0f
+    var count = 0
+    for (y in 0 until image.height step 4) {
+        for (x in 0 until image.width step 4) {
+            total += pixels[x, y].luminance()
+            count++
+        }
+    }
+    return textVeilForLuminance(if (count == 0) 0f else total / count)
+}
+
+internal fun textVeilForLuminance(luminance: Float): Float = (0.10f + luminance * 0.5f).coerceIn(0.10f, 0.46f)
 
 internal fun Modifier.featherArtwork(
     edgeMask: (CacheDrawScope.() -> Brush)? = null,

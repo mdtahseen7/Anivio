@@ -1,6 +1,5 @@
 package com.nuvio.app.features.details.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,67 +10,42 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddComment
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Send
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.Sort
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.ThumbDown
-import androidx.compose.material.icons.rounded.ThumbUp
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
-import com.nuvio.app.features.details.DantotsuComment
-import com.nuvio.app.features.details.DantotsuCommentsRepository
-import com.nuvio.app.features.details.DantotsuCommentsUiState
-import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.anilist.AniListAuthRepository
 import com.nuvio.app.features.anilist.AniListFeedPhase
 import com.nuvio.app.features.anilist.parseAniListMediaId
-import com.nuvio.app.core.ui.NuvioSurfaceCard
-import com.nuvio.app.core.ui.nuvio
-import kotlinx.coroutines.launch
-import kotlinx.datetime.Instant
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
+import com.nuvio.app.features.details.DantotsuComment
+import com.nuvio.app.features.details.DantotsuCommentsRepository
+import com.nuvio.app.features.details.DantotsuCommentsUiState
 
 enum class DantotsuCommentSort(val apiValue: Int, val label: String) {
     NEWEST(0, "Newest"),
@@ -79,156 +53,160 @@ enum class DantotsuCommentSort(val apiValue: Int, val label: String) {
     HIGHEST_RATED(2, "Highest rated"),
 }
 
-/** Loads [mediaId]'s comments, and again if the account changes while the page is open. */
-@Composable
-private fun rememberCommentsState(mediaId: Int): DantotsuCommentsUiState {
-    val session by AniListAuthRepository.session.collectAsStateWithLifecycle()
-    val state by DantotsuCommentsRepository.uiState.collectAsStateWithLifecycle()
-    LaunchedEffect(mediaId, session) {
-        DantotsuCommentsRepository.start(mediaId)
+/** One title's comments, plus what the reader has opened, kept while rows scroll in and out. */
+@Stable
+internal class DantotsuCommentsUi(val mediaId: Int?) {
+    var state by mutableStateOf(DantotsuCommentsUiState(mediaId = mediaId))
+    var editing by mutableStateOf<DantotsuComment?>(null)
+    val openThreads = mutableStateMapOf<Int, Boolean>()
+    val revealedSpoilers = mutableStateMapOf<Int, Boolean>()
+
+    fun toggleThread(comment: DantotsuComment) {
+        val open = openThreads[comment.id] != true
+        openThreads[comment.id] = open
+        if (open && comment.replies.size < comment.replyCount) DantotsuCommentsRepository.loadReplies(comment.id)
     }
-    return state.forTitle(mediaId, session)
 }
 
+/** Loads the title's comments, and again if the account changes while the page is open. */
 @Composable
-fun DantotsuCommentsSection(
-    meta: MetaDetails,
-    modifier: Modifier = Modifier,
+internal fun rememberDantotsuCommentsUi(metaId: String): DantotsuCommentsUi {
+    val mediaId = parseAniListMediaId(metaId)
+    val ui = remember(mediaId) { DantotsuCommentsUi(mediaId) }
+    if (mediaId != null) {
+        val session by AniListAuthRepository.session.collectAsStateWithLifecycle()
+        val loaded by DantotsuCommentsRepository.uiState.collectAsStateWithLifecycle()
+        ui.state = loaded.forTitle(mediaId, session)
+        LaunchedEffect(mediaId, session) {
+            DantotsuCommentsRepository.start(mediaId)
+        }
+    }
+    return ui
+}
+
+/** Lays the comments straight on the details page, one lazy row each, so only visible GIFs load. */
+internal fun LazyListScope.dantotsuCommentsItems(
+    ui: DantotsuCommentsUi,
+    container: @Composable (content: @Composable () -> Unit) -> Unit,
 ) {
-    val mediaId = parseAniListMediaId(meta.id)
-    if (mediaId == null) {
-        NuvioSurfaceCard(modifier = modifier) {
-            Text("Comments are unavailable for this title because it has no AniList media id.")
+    val state = ui.state
+    if (ui.mediaId == null) {
+        item(key = "comments-unavailable") {
+            container { CommentsMessage(Icons.Rounded.ChatBubbleOutline, "No comments here", "This title isn't on AniList, so it has no comments.") }
         }
         return
     }
+    item(key = "comments-header") { container { CommentsHeader(state) } }
 
-    val state = rememberCommentsState(mediaId)
-    var editingComment by remember(mediaId) { mutableStateOf<DantotsuComment?>(null) }
-    var showRules by remember(mediaId) { mutableStateOf(false) }
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Community",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = if (state.isLoaded) "${state.comments.size} comments · AniList community" else "AniList community",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            IconButton(onClick = { showRules = true }) {
-                Icon(Icons.Rounded.Info, contentDescription = "Open rules")
-            }
-            if (state.phase != AniListFeedPhase.NOT_CONNECTED) {
-                IconButton(onClick = DantotsuCommentsRepository::refresh) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh comments")
-                }
-            }
-        }
-
-        if (state.phase == AniListFeedPhase.NOT_CONNECTED) {
-            NuvioSurfaceCard {
-                Text("Connect AniList in Settings → Tracking to read and write comments.")
-            }
-            return@Column
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(Icons.Rounded.Sort, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            DantotsuCommentSort.entries.forEach { sort ->
-                FilterChip(
-                    selected = state.sort == sort,
-                    onClick = { DantotsuCommentsRepository.setSort(sort) },
-                    label = { Text(sort.label) },
+    val hasMore = state.totalPages > state.page + 1
+    val error = state.errorMessage
+    when {
+        state.phase == AniListFeedPhase.NOT_CONNECTED -> item(key = "comments-connect") {
+            container {
+                CommentsMessage(
+                    icon = Icons.Rounded.Link,
+                    title = "Connect AniList to join in",
+                    text = "You can read and write comments once AniList is connected in Settings → Tracking.",
                 )
             }
         }
-
-        state.errorMessage?.let { error ->
-            NuvioSurfaceCard {
-                Text(error, color = MaterialTheme.colorScheme.error)
-                Spacer(Modifier.height(6.dp))
-                TextButton(onClick = {
-                    DantotsuCommentsRepository.clearError()
-                    DantotsuCommentsRepository.refresh()
-                }) { Text("Retry") }
+        state.phase == AniListFeedPhase.LOADING -> item(key = "comments-loading") {
+            container { CommentsLoading() }
+        }
+        state.phase == AniListFeedPhase.FAILED -> item(key = "comments-failed") {
+            container {
+                CommentsMessage(Icons.Rounded.CloudOff, "Couldn't load comments", error.orEmpty(), onRetry = DantotsuCommentsRepository::refresh)
             }
         }
-
-        if (state.phase == AniListFeedPhase.LOADING) {
-            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+        state.comments.isEmpty() -> item(key = "comments-empty") {
+            container {
+                CommentsMessage(Icons.Rounded.ChatBubbleOutline, "No comments yet", "Be the first to say something about this one.")
             }
-        } else if (state.phase == AniListFeedPhase.READY && state.comments.isEmpty()) {
-            NuvioSurfaceCard {
-                Text("No comments yet. Start the conversation.")
+        }
+        else -> {
+            if (error != null && !hasMore) {
+                item(key = "comments-error") { container { CommentsInlineError(error) } }
             }
-        } else {
-            state.comments.forEach { comment ->
-                DantotsuCommentCard(
-                    comment = comment,
-                    currentUser = state.signedInUser,
-                    onVote = DantotsuCommentsRepository::vote,
-                    onReply = DantotsuCommentsRepository::setReplyingTo,
-                    onEdit = { editingComment = it },
-                    onDelete = DantotsuCommentsRepository::delete,
-                    onReport = { DantotsuCommentsRepository.report(it, "Reported from Anivio") },
-                    onBan = DantotsuCommentsRepository::ban,
-                    onLoadReplies = DantotsuCommentsRepository::loadReplies,
-                )
+            itemsIndexed(state.comments, key = { _, comment -> "comment-${comment.id}" }) { index, comment ->
+                container { DantotsuCommentThread(comment = comment, ui = ui, showDivider = index > 0) }
             }
-            if (state.totalPages > state.page + 1) {
-                TextButton(
-                    onClick = DantotsuCommentsRepository::loadMore,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !state.isLoadingMore,
-                ) {
-                    if (state.isLoadingMore) CircularProgressIndicator(modifier = Modifier.size(18.dp))
-                    else Text("Load more comments")
+            if (hasMore) {
+                item(key = "comments-more") {
+                    container {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            error?.let { CommentsInlineError(it) }
+                            CommentPill(
+                                label = if (state.isLoadingMore) "Loading…" else "Load more comments",
+                                onClick = DantotsuCommentsRepository::loadMore,
+                                enabled = !state.isLoadingMore,
+                            )
+                        }
+                    }
                 }
             }
         }
     }
+}
 
-    editingComment?.let { comment ->
-        var editText by remember(comment.id) { mutableStateOf(comment.content) }
-        AlertDialog(
-            onDismissRequest = { editingComment = null },
-            title = { Text("Edit comment") },
-            text = {
-                OutlinedTextField(
-                    value = editText,
-                    onValueChange = { editText = it.take(300) },
-                    modifier = Modifier.fillMaxWidth(),
-                    supportingText = { Text("${editText.length}/300") },
+@Composable
+private fun CommentsHeader(state: DantotsuCommentsUiState) {
+    var sortOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var showRules by remember { mutableStateOf(false) }
+    val isConnected = state.phase != AniListFeedPhase.NOT_CONNECTED
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DetailSectionTitle(title = "Comments", fullWidth = false)
+        if (isConnected) {
+            Box {
+                CommentPill(label = state.sort.label, onClick = { sortOpen = true }, showArrow = true)
+                DropdownMenu(expanded = sortOpen, onDismissRequest = { sortOpen = false }) {
+                    DantotsuCommentSort.entries.forEach { sort ->
+                        DropdownMenuItem(
+                            text = { Text(sort.label) },
+                            trailingIcon = if (sort == state.sort) {
+                                { Icon(Icons.Rounded.Check, contentDescription = "Selected", modifier = Modifier.size(18.dp)) }
+                            } else null,
+                            onClick = {
+                                sortOpen = false
+                                DantotsuCommentsRepository.setSort(sort)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Box {
+            CommentMenuButton("Comment options") { menuOpen = true }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                if (isConnected) {
+                    DropdownMenuItem(
+                        text = { Text("Refresh") },
+                        onClick = {
+                            menuOpen = false
+                            DantotsuCommentsRepository.refresh()
+                        },
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text("Community rules") },
+                    onClick = {
+                        menuOpen = false
+                        showRules = true
+                    },
                 )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    DantotsuCommentsRepository.edit(comment.id, editText)
-                    editingComment = null
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { editingComment = null }) { Text("Cancel") } },
-        )
+            }
+        }
     }
 
     if (showRules) {
         AlertDialog(
             onDismissRequest = { showRules = false },
-            icon = { Icon(Icons.Rounded.Info, contentDescription = null) },
             title = { Text("Community rules") },
             text = {
                 Text("Be respectful, avoid harassment and spam, and use spoiler labels when discussing plot details. Comments are limited to 300 characters.")
@@ -239,280 +217,74 @@ fun DantotsuCommentsSection(
 }
 
 @Composable
-fun DantotsuCommentsComposer(
-    meta: MetaDetails,
-    modifier: Modifier = Modifier,
+private fun CommentsMessage(
+    icon: ImageVector,
+    title: String,
+    text: String,
+    onRetry: (() -> Unit)? = null,
 ) {
-    val mediaId = parseAniListMediaId(meta.id) ?: return
-    val state = rememberCommentsState(mediaId)
-    val scope = rememberCoroutineScope()
-    var composerText by remember(mediaId) { mutableStateOf("") }
-    var composerSpoiler by remember(mediaId) { mutableStateOf(false) }
-
-    DantotsuComposer(
-        modifier = modifier,
-        text = composerText,
-        onTextChange = { composerText = it.take(300) },
-        replyingTo = state.replyingTo,
-        isConnected = state.phase != AniListFeedPhase.NOT_CONNECTED,
-        isPosting = state.isPosting,
-        error = state.postError,
-        spoiler = composerSpoiler,
-        onSpoilerChange = { composerSpoiler = it },
-        onCancelReply = { DantotsuCommentsRepository.setReplyingTo(null) },
-        onSend = {
-            scope.launch {
-                val posted = DantotsuCommentsRepository.post(
-                    mediaId,
-                    composerText,
-                    state.replyingTo?.id,
-                    if (composerSpoiler) 1 else null,
-                )
-                if (posted) {
-                    composerText = ""
-                    composerSpoiler = false
-                    DantotsuCommentsRepository.setReplyingTo(null)
-                }
-            }
-        },
-    )
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = CommentColors.secondary, modifier = Modifier.size(30.dp))
+        Text(title, style = MaterialTheme.typography.titleMedium, color = CommentColors.primary, textAlign = TextAlign.Center)
+        Text(
+            text = text,
+            modifier = Modifier.widthIn(max = 300.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            color = CommentColors.secondary,
+            textAlign = TextAlign.Center,
+        )
+        if (onRetry != null) {
+            Spacer(Modifier.height(6.dp))
+            CommentPill(label = "Try again", onClick = onRetry)
+        }
+    }
 }
 
 @Composable
-private fun DantotsuComposer(
-    modifier: Modifier,
-    text: String,
-    onTextChange: (String) -> Unit,
-    replyingTo: DantotsuComment?,
-    spoiler: Boolean,
-    onSpoilerChange: (Boolean) -> Unit,
-    isConnected: Boolean,
-    isPosting: Boolean,
-    error: String?,
-    onCancelReply: () -> Unit,
-    onSend: () -> Unit,
-) {
-    var optionsExpanded by remember { mutableStateOf(false) }
-    NuvioSurfaceCard(
-        modifier = modifier,
-        contentPadding = 10.dp,
+private fun CommentsInlineError(message: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (!isConnected) {
-            Text(
-                "Connect AniList in Settings → Tracking to join the discussion.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            replyingTo?.let { reply ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Replying to ${reply.username}", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                    IconButton(onClick = onCancelReply) { Icon(Icons.Rounded.Close, contentDescription = "Cancel reply") }
-                }
-            }
-            error?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            }
+        Text(message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = CommentColors.danger)
+        Text(
+            text = "Dismiss",
+            modifier = Modifier.clickable(onClick = DantotsuCommentsRepository::clearError).padding(vertical = 10.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = CommentColors.primary,
+        )
+    }
+}
+
+@Composable
+internal fun DantotsuCommentEditDialog(ui: DantotsuCommentsUi) {
+    val comment = ui.editing ?: return
+    var text by remember(comment.id) { mutableStateOf(comment.content) }
+    AlertDialog(
+        onDismissRequest = { ui.editing = null },
+        title = { Text("Edit comment") },
+        text = {
             OutlinedTextField(
                 value = text,
-                onValueChange = onTextChange,
+                onValueChange = { text = it.take(COMMENT_MAX_LENGTH) },
                 modifier = Modifier.fillMaxWidth(),
-                // Kept as it is until the post goes through, so a failed one loses nothing.
-                readOnly = isPosting,
-                placeholder = { Text("Write a response…") },
-                singleLine = true,
-                supportingText = { Text("${text.length}/300") },
-                colors = TextFieldDefaults.colors(
-                    focusedContainerColor = Color.Transparent,
-                    unfocusedContainerColor = Color.Transparent,
-                    disabledContainerColor = Color.Transparent,
-                ),
-                trailingIcon = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box {
-                            IconButton(onClick = { optionsExpanded = true }) {
-                                Icon(Icons.Rounded.MoreHoriz, contentDescription = "More comment options")
-                            }
-                            DropdownMenu(
-                                expanded = optionsExpanded,
-                                onDismissRequest = { optionsExpanded = false },
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(if (spoiler) "Remove spoiler" else "Mark as spoiler") },
-                                    onClick = {
-                                        onSpoilerChange(!spoiler)
-                                        optionsExpanded = false
-                                    },
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = onSend,
-                            enabled = !isPosting && text.isNotBlank(),
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            if (isPosting) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Rounded.Send, contentDescription = "Post comment")
-                            }
-                        }
-                    }
+                supportingText = { Text("${text.length}/$COMMENT_MAX_LENGTH") },
+            )
+        },
+        confirmButton = {
+            TextButton(
+                enabled = text.isNotBlank(),
+                onClick = {
+                    DantotsuCommentsRepository.edit(comment.id, text)
+                    ui.editing = null
                 },
-            )
-        }
-    }
-}
-
-private fun formatCommentTimestamp(raw: String): String {
-    val instant = runCatching { Instant.parse(raw) }.getOrNull() ?: return raw
-    val local = instant.toLocalDateTime(TimeZone.currentSystemDefault())
-    return buildString {
-        append(local.date)
-        append(' ')
-        append(local.time.hour.toString().padStart(2, '0'))
-        append(':')
-        append(local.time.minute.toString().padStart(2, '0'))
-    }
-}
-
-@Composable
-private fun DantotsuCommentCard(
-    comment: DantotsuComment,
-    currentUser: com.nuvio.app.features.details.DantotsuUser?,
-    onVote: (Int, Int) -> Unit,
-    onReply: (DantotsuComment) -> Unit,
-    onEdit: (DantotsuComment) -> Unit,
-    onDelete: (Int) -> Unit,
-    onReport: (Int) -> Unit,
-    onBan: (String) -> Unit,
-    onLoadReplies: (Int) -> Unit,
-) {
-    var menuExpanded by remember(comment.id) { mutableStateOf(false) }
-    var repliesExpanded by remember(comment.id) { mutableStateOf(false) }
-    var spoilerRevealed by remember(comment.id) { mutableStateOf(comment.tag == null) }
-    val canModerate = currentUser?.isAdmin == true || currentUser?.isMod == true
-    val isOwner = currentUser?.id == comment.userId
-
-    NuvioSurfaceCard {
-        Row(verticalAlignment = Alignment.Top) {
-            CommentAvatar(comment)
-            Spacer(Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(comment.username.ifBlank { "Anonymous" }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (comment.isAdmin) Badge("Admin", MaterialTheme.colorScheme.primary)
-                    if (comment.isMod) Badge("Mod", MaterialTheme.colorScheme.secondary)
-                    Spacer(Modifier.weight(1f))
-                    Box {
-                        IconButton(onClick = { menuExpanded = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Comment actions") }
-                        DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                            DropdownMenuItem(text = { Text("Reply") }, onClick = { menuExpanded = false; onReply(comment) })
-                            if (isOwner) {
-                                DropdownMenuItem(text = { Text("Edit") }, onClick = { menuExpanded = false; onEdit(comment) })
-                                DropdownMenuItem(text = { Text("Delete comment") }, onClick = { menuExpanded = false; onDelete(comment.id) })
-                            } else {
-                                DropdownMenuItem(text = { Text("Report comment") }, onClick = { menuExpanded = false; onReport(comment.id) })
-                            }
-                            if (canModerate) {
-                                DropdownMenuItem(text = { Text("Ban user") }, onClick = { menuExpanded = false; onBan(comment.username) })
-                            }
-                        }
-                    }
-                }
-                Text(formatCommentTimestamp(comment.timestamp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (comment.tag != null) {
-                    Text("Spoiler", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
-                }
-                Spacer(Modifier.height(8.dp))
-                if (comment.tag != null && !spoilerRevealed) {
-                    Text(
-                        "Spoiler · tap to reveal",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { spoilerRevealed = true }
-                            .padding(12.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                } else {
-                    CommentContent(comment.content)
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    VoteButton(Icons.Rounded.ThumbUp, comment.userVoteType == 1) { onVote(comment.id, 1) }
-                    Text("${comment.totalVotes}", style = MaterialTheme.typography.labelMedium)
-                    VoteButton(Icons.Rounded.ThumbDown, comment.userVoteType == -1) { onVote(comment.id, -1) }
-                    if (comment.replyCount > 0) {
-                        TextButton(onClick = {
-                            repliesExpanded = !repliesExpanded
-                            if (repliesExpanded && comment.replies.size < comment.replyCount) onLoadReplies(comment.id)
-                        }) {
-                            Icon(Icons.Rounded.AddComment, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("${comment.replyCount} replies")
-                        }
-                    }
-                }
-            }
-        }
-        if (repliesExpanded) {
-            comment.replies.forEach { reply ->
-                Spacer(Modifier.height(10.dp))
-                DantotsuCommentCard(
-                    comment = reply,
-                    currentUser = currentUser,
-                    onVote = onVote,
-                    onReply = onReply,
-                    onEdit = onEdit,
-                    onDelete = onDelete,
-                    onReport = onReport,
-                    onBan = onBan,
-                    onLoadReplies = onLoadReplies,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CommentAvatar(comment: DantotsuComment) {
-    Box(
-        modifier = Modifier.size(38.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (!comment.profilePictureUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = comment.profilePictureUrl,
-                contentDescription = null,
-                modifier = Modifier.matchParentSize().clip(CircleShape),
-                contentScale = ContentScale.Crop,
-            )
-        } else {
-            Text(comment.username.firstOrNull()?.uppercase() ?: "?", fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-@Composable
-private fun Badge(label: String, color: Color) {
-    Text(
-        label,
-        modifier = Modifier.padding(start = 6.dp),
-        style = MaterialTheme.typography.labelSmall,
-        color = color,
-        fontWeight = FontWeight.SemiBold,
+            ) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = { ui.editing = null }) { Text("Cancel") } },
     )
-}
-
-@Composable
-private fun VoteButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    active: Boolean,
-    onClick: () -> Unit,
-) {
-    IconButton(onClick = onClick) {
-        Icon(icon, contentDescription = null, tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-    }
 }
