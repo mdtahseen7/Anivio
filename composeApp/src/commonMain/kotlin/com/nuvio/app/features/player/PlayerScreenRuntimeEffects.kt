@@ -21,7 +21,10 @@ import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamRequest
 import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.p2p.P2pStreamingState
+import com.nuvio.app.features.player.skip.NextEpisodeHold
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
+import com.nuvio.app.features.player.skip.NextEpisodePrompt
+import com.nuvio.app.features.player.skip.NextEpisodePromptInput
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
 import com.nuvio.app.features.player.skip.SkipIntroRepository
 import com.nuvio.app.features.streams.BingeGroupCacheRepository
@@ -492,8 +495,8 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         activeSkipInterval = null
         skipIntervalDismissed = false
         showNextEpisodeCard = false
-        nextEpisodeAutoPlayJob?.cancel()
-        nextEpisodeAutoPlaySearching = false
+        cancelNextEpisodeAutoPlay()
+        nextEpisodeHold = NextEpisodeHold.NONE
 
         val season = activeSeasonNumber
         val episode = activeEpisodeNumber
@@ -633,40 +636,52 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         } else null
     }
 
+    // Playing to the end lifts a hold set before the end (see NextEpisodePrompt.holdAfterEnded).
+    LaunchedEffect(playbackSnapshot.isEnded) {
+        if (playbackSnapshot.isEnded) {
+            nextEpisodeHold = NextEpisodePrompt.holdAfterEnded(nextEpisodeHold)
+        }
+    }
+
     LaunchedEffect(
         playbackSnapshot.positionMs,
         playbackSnapshot.durationMs,
+        playbackSnapshot.isEnded,
         nextEpisodeInfo,
         skipIntervals,
         playerSettingsUiState.nextEpisodeThresholdMode,
         playerSettingsUiState.nextEpisodeThresholdPercent,
         playerSettingsUiState.nextEpisodeThresholdMinutesBeforeEnd,
+        playerSettingsUiState.streamAutoPlayNextEpisodeEnabled,
+        nextEpisodeHold,
+        isScrubbingTimeline,
+        stillWatchingCountdown != null,
     ) {
-        if (nextEpisodeInfo == null || playbackSnapshot.durationMs <= 0L) {
-            showNextEpisodeCard = false
-            return@LaunchedEffect
-        }
-        val shouldShow = PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
-            positionMs = playbackSnapshot.positionMs,
-            durationMs = playbackSnapshot.durationMs,
-            skipIntervals = skipIntervals,
-            thresholdMode = playerSettingsUiState.nextEpisodeThresholdMode,
-            thresholdPercent = playerSettingsUiState.nextEpisodeThresholdPercent,
-            thresholdMinutesBeforeEnd = playerSettingsUiState.nextEpisodeThresholdMinutesBeforeEnd,
+        val info = nextEpisodeInfo
+        val decision = NextEpisodePrompt.decide(
+            NextEpisodePromptInput(
+                hasNextEpisode = info != null,
+                nextEpisodeAired = info?.hasAired == true,
+                autoPlayEnabled = playerSettingsUiState.streamAutoPlayNextEpisodeEnabled,
+                atTrigger = info != null && PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
+                    positionMs = playbackSnapshot.positionMs,
+                    durationMs = playbackSnapshot.durationMs,
+                    skipIntervals = skipIntervals,
+                    thresholdMode = playerSettingsUiState.nextEpisodeThresholdMode,
+                    thresholdPercent = playerSettingsUiState.nextEpisodeThresholdPercent,
+                    thresholdMinutesBeforeEnd = playerSettingsUiState.nextEpisodeThresholdMinutesBeforeEnd,
+                ),
+                isEnded = playbackSnapshot.isEnded,
+                isScrubbing = isScrubbingTimeline,
+                stillWatchingPromptOpen = stillWatchingCountdown != null,
+                hold = nextEpisodeHold,
+                cardVisible = showNextEpisodeCard,
+                automaticSearchRunning = isAutomaticNextEpisodeSearchRunning,
+            ),
         )
-        if (shouldShow && !showNextEpisodeCard) {
-            showNextEpisodeCard = true
-            autoPlayOrAskIfStillWatching()
-        } else if (!shouldShow && stillWatchingCountdown == null) {
-            showNextEpisodeCard = false
-        }
-    }
-
-    LaunchedEffect(playbackSnapshot.isEnded, nextEpisodeInfo) {
-        if (playbackSnapshot.isEnded && nextEpisodeInfo != null && !showNextEpisodeCard) {
-            showNextEpisodeCard = true
-            autoPlayOrAskIfStillWatching()
-        }
+        if (decision.cancelAutomaticSearch) cancelNextEpisodeAutoPlay()
+        showNextEpisodeCard = decision.cardVisible
+        if (decision.startAutoPlay) autoPlayOrAskIfStillWatching()
     }
 }
 

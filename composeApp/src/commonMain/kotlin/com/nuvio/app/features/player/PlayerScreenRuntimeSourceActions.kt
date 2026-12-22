@@ -10,6 +10,7 @@ import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamingEngine
+import com.nuvio.app.features.player.skip.NextEpisodeHold
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.streams.runCatchingUnlessCancelled
@@ -448,7 +449,10 @@ internal fun PlayerScreenRuntime.switchToDownloadedEpisode(downloadItem: Downloa
 }
 
 internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
+    // Autoplay never starts a second search on top of one that is already running.
+    if (automatic && nextEpisodeAutoPlayJob?.isActive == true) return
     cancelStillWatchingPrompt()
+    nextEpisodeAutoPlayAutomatic = automatic
     scope.launchPlayerNextEpisodeAutoPlay(
         previousJob = nextEpisodeAutoPlayJob,
         nextEpisodeInfo = nextEpisodeInfo,
@@ -460,9 +464,21 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
         currentStreamBingeGroup = currentStreamBingeGroup,
         currentStreamAddonName = activeProviderName,
         currentServerKey = com.nuvio.app.features.streams.streamServerKey(activeProviderAddonId, activeStreamTitle),
-        onDownloadedEpisodeSelected = { item, episode -> switchToDownloadedEpisode(item, episode, automatic) },
-        onEpisodeStreamSelected = { stream, episode -> switchToEpisodeStream(stream, episode, automatic) },
+        // Hold the card before handing over: a switch that starts the next episode resets the hold,
+        // while one that waits (debrid resolving, the P2P prompt, an external player) keeps the card
+        // and autoplay from starting over on the next position update.
+        onDownloadedEpisodeSelected = { item, episode ->
+            nextEpisodeHold = NextEpisodeHold.HANDED_OFF
+            switchToDownloadedEpisode(item, episode, automatic)
+        },
+        onEpisodeStreamSelected = { stream, episode ->
+            nextEpisodeHold = NextEpisodeHold.HANDED_OFF
+            switchToEpisodeStream(stream, episode, automatic)
+        },
         onManualSelectionRequired = { nextVideo ->
+            // No server could be picked by itself, so the user picks one. Hold the card back so that
+            // closing this list doesn't bring the card (and this list) straight back.
+            nextEpisodeHold = NextEpisodeHold.HANDED_OFF
             episodeStreamsPanelState = EpisodeStreamsPanelState(
                 showStreams = true,
                 selectedEpisode = nextVideo,
@@ -475,6 +491,9 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
         onNextEpisodeCardVisibleChanged = { showNextEpisodeCard = it },
     )?.let { job ->
         nextEpisodeAutoPlayJob = job
+    } ?: run {
+        // Nothing to search (a downloaded copy was used, or the episode isn't out yet).
+        nextEpisodeAutoPlayAutomatic = false
     }
 }
 
@@ -511,10 +530,8 @@ private fun PlayerScreenRuntime.resetEpisodePanelAndNextEpisodeState() {
     showSourcesPanel = false
     showEpisodesPanel = false
     episodeStreamsPanelState = EpisodeStreamsPanelState()
-    nextEpisodeAutoPlayJob?.cancel()
-    nextEpisodeAutoPlaySearching = false
-    nextEpisodeAutoPlaySourceName = null
-    nextEpisodeAutoPlayCountdown = null
+    cancelNextEpisodeAutoPlay()
+    nextEpisodeHold = NextEpisodeHold.NONE
     PlayerStreamsRepository.clearEpisodeStreams()
     // Clear per-episode subtitle state immediately so next episode doesn't show stale subs
     selectedAddonSubtitleId = null

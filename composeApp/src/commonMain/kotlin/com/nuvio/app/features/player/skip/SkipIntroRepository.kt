@@ -424,17 +424,7 @@ object SkipIntroRepository {
                         (season == null || ep.season?.toIntOrNull() == season)
                 } ?: continue
 
-                val sorted = (targetEpisode.timestamps ?: continue).sortedBy { it.at }
-                val result = sorted.mapIndexedNotNull { i, ts ->
-                    val endTime = sorted.getOrNull(i + 1)?.at ?: Double.MAX_VALUE
-                    val type = when (ts.type.name.lowercase()) {
-                        "intro", "new intro" -> "op"
-                        "credits" -> "ed"
-                        "recap" -> "recap"
-                        else -> return@mapIndexedNotNull null
-                    }
-                    SkipInterval(startTime = ts.at, endTime = endTime, type = type, provider = "animeskip")
-                }
+                val result = animeSkipIntervals(targetEpisode.timestamps ?: continue)
                 if (result.isNotEmpty()) return result
             }
             emptyList()
@@ -500,5 +490,26 @@ object SkipIntroRepository {
         imdbEntriesCache.clear()
         animeSkipShowIdCache.clear()
         anizipCache.clear()
+    }
+}
+
+/**
+ * Turns Anime-Skip timestamps into skip segments. Anime-Skip marks only where each segment starts, so a
+ * segment ends where the next timestamp starts. The last timestamp has no known end and is dropped
+ * rather than run to the end of the file, which would skip (and start the next-episode card over) any
+ * scene after the credits.
+ */
+internal fun animeSkipIntervals(timestamps: List<AnimeSkipTimestamp>): List<SkipInterval> {
+    val sorted = timestamps.filter { it.at.isFinite() }.sortedBy { it.at }
+    return sorted.mapIndexedNotNull { i, ts ->
+        val endTime = sorted.getOrNull(i + 1)?.at ?: return@mapIndexedNotNull null
+        if (endTime <= ts.at) return@mapIndexedNotNull null
+        val type = when (ts.type.name.lowercase()) {
+            "intro", "new intro" -> "op"
+            "credits" -> "ed"
+            "recap" -> "recap"
+            else -> return@mapIndexedNotNull null
+        }
+        SkipInterval(startTime = ts.at, endTime = endTime, type = type, provider = "animeskip")
     }
 }
