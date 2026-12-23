@@ -358,7 +358,17 @@ object DownloadsRepository {
         return true
     }
 
-    internal fun statusForWorker(downloadId: String): DownloadStatus? {
+    /**
+     * The status of a download whose worker is still waiting for it to end. Opening a profile loads the
+     * list again and puts running downloads back in the queue. Their worker stays, so scheduling them does
+     * nothing, and only that worker can start them again.
+     */
+    internal fun keepRunningForWorker(downloadId: String): DownloadStatus? {
+        if (statusForWorker(downloadId) == DownloadStatus.Queued) runDownloadForWorker(downloadId)
+        return statusForWorker(downloadId)
+    }
+
+    private fun statusForWorker(downloadId: String): DownloadStatus? {
         ensureLoaded()
         return _uiState.value.items.firstOrNull { it.id == downloadId }?.status
     }
