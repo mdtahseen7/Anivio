@@ -20,10 +20,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
+import com.nuvio.app.features.details.RatingSource
 import com.nuvio.app.features.details.components.DetailHeroMetaBadge
-import com.nuvio.app.features.details.components.ImdbRatingSourceLabel
-import com.nuvio.app.features.details.components.ImdbYellow
+import com.nuvio.app.features.details.components.RatingSourceLabel
 import com.nuvio.app.features.details.components.RatingsRow
+import com.nuvio.app.features.details.components.ratingValueColor
 import com.nuvio.app.features.details.formatRuntimeForDisplay
 import com.nuvio.app.features.home.MetaPreview
 import nuvio.composeapp.generated.resources.Res
@@ -53,11 +54,11 @@ internal fun HomeHeroMetaRows(
     val badges = listOfNotNull(item.ageRating?.trim()?.takeIf { it.isNotBlank() }, status)
     val language = item.language?.trim()?.takeIf { it.isNotBlank() }?.uppercase()
     val ratings = if (showMdbListRatings) item.externalRatings else emptyList()
-    val imdbRating = item.imdbRating?.trim()
+    val rating = item.imdbRating?.trim()
         ?.takeIf { showImdbRating && ratings.isEmpty() }
         ?.takeIf { raw -> raw.toDoubleOrNull()?.let { it > 0.0 } == true }
-    val primaryImdbRating = imdbRating?.takeIf { type == "movie" && badges.isEmpty() }
-    val secondaryImdbRating = imdbRating?.takeIf { primaryImdbRating == null }
+    val primaryRating = rating?.takeIf { type == "movie" && badges.isEmpty() }
+    val secondaryRating = rating?.takeIf { primaryRating == null }
     val horizontalAlignment = if (isTablet) Alignment.Start else Alignment.CenterHorizontally
     val rowArrangement = Arrangement.spacedBy(8.dp, horizontalAlignment)
 
@@ -84,13 +85,13 @@ internal fun HomeHeroMetaRows(
                 HeroMetaDot()
                 HeroMetaText(text = it)
             }
-            primaryImdbRating?.let {
+            primaryRating?.let {
                 HeroMetaDot()
-                HeroImdbRating(rating = it)
+                HeroRating(rating = it, source = item.ratingSource)
             }
         }
 
-        if (badges.isNotEmpty() || secondaryImdbRating != null || language != null) {
+        if (badges.isNotEmpty() || secondaryRating != null || language != null) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = rowArrangement,
@@ -103,12 +104,12 @@ internal fun HomeHeroMetaRows(
                         contentColor = MaterialTheme.colorScheme.onBackground,
                     )
                 }
-                secondaryImdbRating?.let {
+                secondaryRating?.let {
                     if (badges.isNotEmpty()) HeroMetaDot()
-                    HeroImdbRating(rating = it)
+                    HeroRating(rating = it, source = item.ratingSource)
                 }
                 language?.let {
-                    if (badges.isNotEmpty() || secondaryImdbRating != null) HeroMetaDot()
+                    if (badges.isNotEmpty() || secondaryRating != null) HeroMetaDot()
                     HeroMetaText(text = it)
                 }
             }
@@ -121,12 +122,13 @@ internal fun HomeHeroMetaRows(
 }
 
 @Composable
-private fun HeroImdbRating(rating: String) {
+private fun HeroRating(rating: String, source: RatingSource?) {
     val textStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold)
+    val valueColor = ratingValueColor(source)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        ImdbRatingSourceLabel(storeTextStyle = textStyle, storeTextColor = ImdbYellow)
+        RatingSourceLabel(source = source, storeTextStyle = textStyle, storeTextColor = valueColor)
         Spacer(modifier = Modifier.width(5.dp))
-        Text(text = rating, style = textStyle, color = ImdbYellow, maxLines = 1)
+        Text(text = rating, style = textStyle, color = valueColor, maxLines = 1)
     }
 }
 

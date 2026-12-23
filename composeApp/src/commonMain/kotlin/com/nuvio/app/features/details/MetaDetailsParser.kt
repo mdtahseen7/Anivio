@@ -40,6 +40,7 @@ internal object MetaDetailsParser {
             lastAirDate = meta.string("lastAirDate"),
             status = meta.string("status"),
             imdbRating = meta.string("imdbRating"),
+            ratingSource = addonRatingSource(meta.requiredString("id")),
             ageRating = meta.string("ageRating"),
             runtime = meta.string("runtime"),
             genres = meta.stringList("genres"),

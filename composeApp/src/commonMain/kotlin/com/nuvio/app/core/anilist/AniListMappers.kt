@@ -1,5 +1,6 @@
 package com.nuvio.app.core.anilist
 
+import com.nuvio.app.features.details.RatingSource
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
 
@@ -50,6 +51,7 @@ fun AniListMedia.toMetaPreview(): MetaPreview? {
         rawReleaseDate = startDate?.toIsoDateOrNull(),
         popularity = popularity?.toDouble(),
         imdbRating = averageScore?.takeIf { it > 0 }?.let { (it / 10.0).toString() },
+        ratingSource = RatingSource.ANILIST,
         genres = genres,
         airingStatus = status,
         countryOfOrigin = countryOfOrigin,

@@ -18,6 +18,8 @@ data class MetaDetails(
     val lastAirDate: String? = null,
     val status: String? = null,
     val imdbRating: String? = null,
+    /** Site [imdbRating] was read from; see [RatingSource]. */
+    val ratingSource: RatingSource? = null,
     val ageRating: String? = null,
     val runtime: String? = null,
     /** AniList-only reading information. Null for anime and addon metadata. */

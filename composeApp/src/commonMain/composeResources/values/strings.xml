@@ -1557,6 +1557,7 @@
     <string name="trakt_days_format">%1$d days</string>
     <string name="source_audience_score">Audience Score</string>
     <string name="source_imdb">IMDb</string>
+    <string name="source_kitsu">Kitsu</string>
     <string name="source_letterboxd">Letterboxd</string>
     <string name="source_metacritic">Metacritic</string>
     <string name="source_rotten_tomatoes">Rotten Tomatoes</string>

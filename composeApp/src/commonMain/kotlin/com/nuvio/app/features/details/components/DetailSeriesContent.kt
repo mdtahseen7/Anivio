@@ -414,7 +414,7 @@ fun DetailSeriesContent(
                                     video = episode,
                                     fallbackImage = meta.background ?: meta.poster,
                                     progressEntry = progressByVideoId[episodeVideoId],
-                                    imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.rating,
+                                    imdbRating = episode.seasonEpisodeKey()?.let(episodeRatings::get),
                                     isWatched = progressByVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
                                         WatchingState.isEpisodeWatched(
                                             watchedKeys = watchedKeys,
@@ -795,7 +795,7 @@ private fun EpisodeHorizontalRow(
                 video = episode,
                 fallbackImage = fallbackImage,
                 progressEntry = progressByVideoId[episodeVideoId],
-                imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.rating,
+                imdbRating = episode.seasonEpisodeKey()?.let(episodeRatings::get),
                 isWatched = progressByVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
                     WatchingState.isEpisodeWatched(
                         watchedKeys = watchedKeys,
@@ -819,6 +819,7 @@ private fun EpisodeHorizontalCard(
     video: MetaVideo,
     fallbackImage: String?,
     progressEntry: WatchProgressEntry?,
+    /** IMDb's score. When it is missing, [MetaVideo.rating] is shown without a site name. */
     imdbRating: Double?,
     isWatched: Boolean,
     blurUnwatchedEpisodes: Boolean,
@@ -828,7 +829,9 @@ private fun EpisodeHorizontalCard(
     onLongPress: (() -> Unit)? = null,
 ) {
     val cardShape = RoundedCornerShape(metrics.cornerRadius)
-    val ratingLabel = remember(imdbRating) { imdbRating?.takeIf { it > 0.0 }?.let(::formatEpisodeRating) }
+    val ratingLabel = remember(imdbRating, video.rating) {
+        (imdbRating ?: video.rating)?.takeIf { it > 0.0 }?.let(::formatEpisodeRating)
+    }
     val dateLabel = if (isUnreleased) {
         video.notOutYetLabel()
     } else {
@@ -964,8 +967,9 @@ private fun EpisodeHorizontalCard(
                         )
                     }
                     ratingLabel?.let { rating ->
-                        ImdbEpisodeRatingBadge(
+                        EpisodeRatingBadge(
                             rating = rating,
+                            isImdb = imdbRating != null,
                             logoWidth = metrics.imdbLogoWidth,
                             logoHeight = metrics.imdbLogoHeight,
                             textSize = metrics.metaTextSize,
@@ -1208,8 +1212,9 @@ private fun EpisodeAnnotationBadge(text: String) = EpisodeCodeBadge(
 )
 
 @Composable
-private fun ImdbEpisodeRatingBadge(
+private fun EpisodeRatingBadge(
     rating: String,
+    isImdb: Boolean,
     logoWidth: Dp,
     logoHeight: Dp,
     textSize: androidx.compose.ui.unit.TextUnit,
@@ -1218,7 +1223,14 @@ private fun ImdbEpisodeRatingBadge(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (AppFeaturePolicy.imdbRatingLogoEnabled) {
+        if (!isImdb) {
+            RatingSourceLabel(
+                source = null,
+                storeTextStyle = MaterialTheme.typography.labelSmall,
+                storeTextColor = Color.White,
+                iconSize = logoHeight,
+            )
+        } else if (AppFeaturePolicy.imdbRatingLogoEnabled) {
             Image(
                 painter = painterResource(Res.drawable.rating_imdb),
                 contentDescription = stringResource(Res.string.source_imdb),
@@ -1245,7 +1257,7 @@ private fun ImdbEpisodeRatingBadge(
                 fontSize = textSize,
                 fontWeight = FontWeight.SemiBold,
             ),
-            color = Color(0xFFF5C518),
+            color = if (isImdb) Color(0xFFF5C518) else Color.White,
             maxLines = 1,
         )
     }
@@ -1257,6 +1269,7 @@ private fun EpisodeListCard(
     video: MetaVideo,
     fallbackImage: String?,
     progressEntry: WatchProgressEntry?,
+    /** IMDb's score. When it is missing, [MetaVideo.rating] is shown without a site name. */
     imdbRating: Double?,
     isWatched: Boolean,
     blurUnwatchedEpisodes: Boolean,
@@ -1267,7 +1280,9 @@ private fun EpisodeListCard(
     onLongPress: (() -> Unit)? = null,
 ) {
     val cardShape = RoundedCornerShape(sizing.cardRadius)
-    val ratingLabel = remember(imdbRating) { imdbRating?.takeIf { it > 0.0 }?.let(::formatEpisodeRating) }
+    val ratingLabel = remember(imdbRating, video.rating) {
+        (imdbRating ?: video.rating)?.takeIf { it > 0.0 }?.let(::formatEpisodeRating)
+    }
     val dateLabel = if (isUnreleased) {
         video.notOutYetLabel()
     } else {
@@ -1389,8 +1404,9 @@ private fun EpisodeListCard(
                             )
                         }
                         ratingLabel?.let { rating ->
-                            ImdbEpisodeRatingBadge(
+                            EpisodeRatingBadge(
                                 rating = rating,
+                                isImdb = imdbRating != null,
                                 logoWidth = 24.dp,
                                 logoHeight = 12.dp,
                                 textSize = sizing.metaTextSize,

@@ -1879,6 +1879,7 @@ internal fun MetaDetails.toMetaPreview(): MetaPreview =
         description = description,
         releaseInfo = releaseInfo,
         imdbRating = imdbRating,
+        ratingSource = ratingSource,
         genres = genres,
     )
 

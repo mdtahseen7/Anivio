@@ -35,6 +35,7 @@ import com.nuvio.app.features.details.MetaCompany
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaLink
 import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.details.RatingSource
 import com.nuvio.app.features.details.formatRuntimeFromMinutes
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
@@ -210,6 +211,7 @@ object MalPublicAnimeProvider : PublicAnimeFallbackProvider {
             rawReleaseDate = startDate,
             popularity = numListUsers?.toDouble() ?: popularity?.let { 1_000_000.0 / it.coerceAtLeast(1) },
             imdbRating = score?.takeIf { it > 0 }?.toString(),
+            ratingSource = RatingSource.MAL,
             genres = genres.map { it.name },
             mediaFormat = mediaType,
             episodeDurationMinutes = episodeDurationSeconds?.takeIf { it > 0 }?.let { (it / 60).coerceAtLeast(1) },
@@ -260,6 +262,7 @@ object MalPublicAnimeProvider : PublicAnimeFallbackProvider {
             lastAirDate = endDate,
             status = status?.replace('_', ' ')?.replaceFirstChar { it.uppercase() },
             imdbRating = score?.takeIf { it > 0 }?.toString(),
+            ratingSource = RatingSource.MAL,
             runtime = episodeDurationSeconds?.takeIf { it > 0 }?.div(60)?.let(::formatRuntimeFromMinutes),
             genres = genres.map { it.name },
             productionCompanies = studios.map { MetaCompany(it.name) },
@@ -336,6 +339,7 @@ object MalPublicAnimeProvider : PublicAnimeFallbackProvider {
             rawReleaseDate = startDate,
             popularity = userCount?.toDouble(),
             imdbRating = rating?.let { value -> ((value * 10).toInt() / 10.0).toString() },
+            ratingSource = RatingSource.KITSU,
         )
     }
 
