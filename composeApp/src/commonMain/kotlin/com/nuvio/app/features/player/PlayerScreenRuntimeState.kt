@@ -16,6 +16,7 @@ import com.nuvio.app.features.p2p.P2pSettingsUiState
 import com.nuvio.app.features.p2p.P2pStreamingState
 import com.nuvio.app.features.player.skip.NextEpisodeHold
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
+import com.nuvio.app.features.player.skip.SavedSkipTime
 import com.nuvio.app.features.player.skip.SkipInterval
 import com.nuvio.app.features.party.PartyMedia
 import com.nuvio.app.features.streams.StreamsUiState
@@ -208,6 +209,9 @@ internal class PlayerScreenRuntime(
     var playerMetaVideos by mutableStateOf<List<MetaVideo>>(emptyList())
     var playerAnimeEpisodeIds by mutableStateOf<AnimeEpisodeIds?>(null)
     var skipIntervals by mutableStateOf<List<SkipInterval>>(emptyList())
+    /** What the online services answered; [skipIntervals] adds Anivio's saved list to it. */
+    var onlineSkipIntervals by mutableStateOf<List<SkipInterval>>(emptyList())
+    var savedSkipTimes by mutableStateOf<List<SavedSkipTime>>(emptyList())
     var activeSkipInterval by mutableStateOf<SkipInterval?>(null)
     var skipIntervalDismissed by mutableStateOf(false)
     var parentalWarnings by mutableStateOf<List<ParentalWarning>>(emptyList())

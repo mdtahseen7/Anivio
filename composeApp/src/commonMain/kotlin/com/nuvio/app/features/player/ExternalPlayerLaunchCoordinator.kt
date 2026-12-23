@@ -2,6 +2,8 @@ package com.nuvio.app.features.player
 
 import com.nuvio.app.features.player.skip.SkipInterval
 import com.nuvio.app.features.player.skip.SkipIntroRepository
+import com.nuvio.app.features.player.skip.SkipTimesList
+import com.nuvio.app.features.player.skip.mergeSkipTimes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -92,7 +94,8 @@ suspend fun prepareExternalPlayerLaunch(
  */
 private suspend fun resolveSkipSegmentsJson(videoId: String, season: Int?, episode: Int?): String? {
     val ep = episode ?: return null
-    val intervals = skipResolveScope.async {
+    val savedDeferred = skipResolveScope.async { SkipTimesList.find(videoId, ep) }
+    val online = skipResolveScope.async {
         withTimeoutOrNull(SkipSegmentResolveTimeoutMs) {
             when {
                 videoId.startsWith("mal:") -> {
@@ -110,9 +113,11 @@ private suspend fun resolveSkipSegmentsJson(videoId: String, season: Int?, episo
                 }
             }
         }
-    }.await()
+    }.await().orEmpty()
 
-    if (intervals.isNullOrEmpty()) return null
+    // The other app plays the video, so its length isn't known here.
+    val intervals = mergeSkipTimes(online, savedDeferred.await(), videoSeconds = null)
+    if (intervals.isEmpty()) return null
     return intervals.toSkipSegmentsJson()
 }
 

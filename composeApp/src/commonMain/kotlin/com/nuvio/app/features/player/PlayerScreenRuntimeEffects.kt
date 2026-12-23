@@ -30,6 +30,8 @@ import com.nuvio.app.features.player.skip.NextEpisodePrompt
 import com.nuvio.app.features.player.skip.NextEpisodePromptInput
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
 import com.nuvio.app.features.player.skip.SkipIntroRepository
+import com.nuvio.app.features.player.skip.SkipTimesList
+import com.nuvio.app.features.player.skip.mergeSkipTimes
 import com.nuvio.app.features.streams.BingeGroupCacheRepository
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.streams.StreamItem
@@ -529,6 +531,8 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
 
     LaunchedEffect(activeVideoId, activeSeasonNumber, activeEpisodeNumber) {
         skipIntervals = emptyList()
+        onlineSkipIntervals = emptyList()
+        savedSkipTimes = emptyList()
         activeSkipInterval = null
         skipIntervalDismissed = false
         showNextEpisodeCard = false
@@ -539,6 +543,11 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         val episode = activeEpisodeNumber
         val vid = activeVideoId
         if (season == null || episode == null || vid == null) return@LaunchedEffect
+
+        // Read separately, so the saved times show at once while the online services answer or time out.
+        launch {
+            if (playerSettingsUiState.skipIntroEnabled) savedSkipTimes = SkipTimesList.find(vid, episode)
+        }
 
         launch {
             val intervals = when {
@@ -564,7 +573,16 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                     episode = episode,
                 )
             }
-            skipIntervals = intervals
+            onlineSkipIntervals = intervals
+        }
+    }
+
+    val videoSeconds = playbackSnapshot.durationMs / 1_000L
+    LaunchedEffect(onlineSkipIntervals, savedSkipTimes, videoSeconds) {
+        skipIntervals = if (videoSeconds > 0L) {
+            mergeSkipTimes(onlineSkipIntervals, savedSkipTimes, videoSeconds.toDouble())
+        } else {
+            onlineSkipIntervals
         }
     }
 

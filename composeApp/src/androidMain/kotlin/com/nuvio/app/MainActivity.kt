@@ -38,6 +38,7 @@ import com.nuvio.app.features.notifications.EpisodeReleaseNotificationPlatform
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsStorage
 import com.nuvio.app.features.player.PlayerSettingsStorage
 import com.nuvio.app.features.player.PlayerTrackPreferenceStorage
+import com.nuvio.app.features.player.skip.SkipTimesStorage
 import com.nuvio.app.features.player.ExternalPlayerPlatform
 import com.nuvio.app.features.player.SubtitleFileCache
 import com.nuvio.app.features.player.PlayerPictureInPictureManager
@@ -117,6 +118,7 @@ open class MainActivity : AppCompatActivity() {
         PlayerSettingsStorage.initialize(applicationContext)
         com.nuvio.app.features.cloudflare.CfClearanceStorage.initialize(applicationContext)
         PlayerTrackPreferenceStorage.initialize(applicationContext)
+        SkipTimesStorage.initialize(applicationContext)
         P2pSettingsStorage.initialize(applicationContext)
         P2pStreamingEngine.initialize(applicationContext)
         ExternalPlayerPlatform.initialize(applicationContext)

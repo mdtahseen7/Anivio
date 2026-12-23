@@ -135,6 +135,7 @@ import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.player.SubtitleLanguageOption
 import com.nuvio.app.features.player.prepareExternalPlayerLaunch
 import com.nuvio.app.features.player.rememberExternalPlayerLauncher
+import com.nuvio.app.features.player.skip.SkipTimesList
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.AccountSettingsScreen
 import com.nuvio.app.features.settings.AddonsSettingsScreen
@@ -511,6 +512,13 @@ internal fun MainAppContent(
         EpisodeReleaseNotificationsRepository.refreshAsync()
         kotlinx.coroutines.delay(5_000)
         initialHomeReady = true
+    }
+
+    // Fetched ahead of time, so skip buttons work on downloads the first time the phone is offline.
+    LaunchedEffect(networkStatusUiState.isOnline, playerSettingsUiState.skipIntroEnabled) {
+        if (!ownsAppRuntime || !networkStatusUiState.isOnline || !playerSettingsUiState.skipIntroEnabled) return@LaunchedEffect
+        kotlinx.coroutines.delay(5_000)
+        SkipTimesList.refreshIfStale()
     }
 
     LaunchedEffect(networkStatusUiState.condition) {
