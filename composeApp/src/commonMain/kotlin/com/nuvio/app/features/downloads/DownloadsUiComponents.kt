@@ -173,6 +173,41 @@ internal fun DefaultServerRow(serverName: String?, onClick: () -> Unit) {
     }
 }
 
+/** Offers to move the downloads that are still in the app's own storage, and shows how that goes. */
+@Composable
+internal fun MoveToPublicFolderRow(waitingCount: Int, moves: PublicMovesUiState, onMove: () -> Unit) {
+    val colors = MaterialTheme.nuvio.colors
+    val moving = moves.movingCount > 0
+    val title = if (moving) {
+        stringResource(Res.string.downloads_public_folder_moving, moves.movingCount)
+    } else {
+        stringResource(Res.string.downloads_public_folder_move, waitingCount)
+    }
+    val description = when {
+        moving -> stringResource(Res.string.downloads_public_folder_moving_description)
+        moves.problem == PublicMoveProblem.StorageFull -> stringResource(Res.string.downloads_public_folder_storage_full)
+        moves.problem == PublicMoveProblem.Failed -> stringResource(Res.string.downloads_public_folder_failed)
+        else -> stringResource(Res.string.downloads_public_folder_move_description)
+    }
+    Surface(onClick = onMove, enabled = !moving, shape = RoundedCornerShape(22.dp), color = colors.surface) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (moving) {
+                CircularProgressIndicator(Modifier.size(22.dp), color = colors.accent, strokeWidth = 2.dp)
+            } else {
+                Icon(Icons.Rounded.FolderOpen, null, Modifier.size(22.dp), tint = colors.textSecondary)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                Text(
+                    description, style = MaterialTheme.typography.bodySmall,
+                    color = if (!moving && moves.problem != null) MaterialTheme.colorScheme.error else colors.textSecondary,
+                )
+            }
+            if (!moving) Icon(Icons.Rounded.ChevronRight, null, tint = colors.textSecondary)
+        }
+    }
+}
+
 @Composable
 internal fun SectionTitle(title: String, count: Int? = null) {
     val colors = MaterialTheme.nuvio.colors

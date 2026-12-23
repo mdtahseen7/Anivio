@@ -102,7 +102,7 @@ fun EpisodeDownloadSheet(
     val scope = rememberCoroutineScope()
 
     val downloadsUiState by remember {
-        DownloadsRepository.ensureLoaded()
+        DownloadsRepository.refreshMissingFiles()
         DownloadsRepository.uiState
     }.collectAsStateWithLifecycle()
     remember {
@@ -111,7 +111,7 @@ fun EpisodeDownloadSheet(
     }
 
     val downloadedVideoIds = remember(downloadsUiState) {
-        downloadsUiState.completedItems.mapNotNullTo(mutableSetOf()) { it.videoId.takeIf { id -> id.isNotBlank() } }
+        downloadsUiState.availableItems.mapNotNullTo(mutableSetOf()) { it.videoId.takeIf { id -> id.isNotBlank() } }
     }
 
     val todayIsoDate = CurrentDateProvider.todayIsoDate()

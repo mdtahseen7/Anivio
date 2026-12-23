@@ -14,6 +14,11 @@ internal actual object DownloadsStorage {
         NSUserDefaults.standardUserDefaults.setObject(payload, forKey = ProfileScopedKey.of(payloadKey))
     }
 
+    actual fun savePayloadNow(payload: String): Boolean {
+        savePayload(payload)
+        return true
+    }
+
     actual fun loadMangaPayload(): String? =
         NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(mangaPayloadKey))
 

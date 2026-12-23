@@ -24,6 +24,9 @@ data class DownloadedSubtitle(
     val localFileUri: String,
     val language: String,
     val name: String? = null,
+    /** Where the stream itself offered this subtitle, so that it can be downloaded again. */
+    val sourceUrl: String? = null,
+    val sourceHeaders: Map<String, String> = emptyMap(),
 )
 
 @Serializable
@@ -51,6 +54,8 @@ data class DownloadItem(
     val sourceResponseHeaders: Map<String, String> = emptyMap(),
     val localFileUri: String? = null,
     val fileName: String,
+    /** Set when the download finishes while the public folder is on, or when the user moves it there. */
+    val saveToPublicFolder: Boolean = false,
     val status: DownloadStatus,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long? = null,
@@ -85,13 +90,29 @@ data class DownloadItem(
 
 data class DownloadsUiState(
     val items: List<DownloadItem> = emptyList(),
+    /** Finished downloads whose file was moved or deleted outside the app. */
+    val missingIds: Set<String> = emptySet(),
 ) {
     val activeItems: List<DownloadItem>
         get() = items.filter { it.status != DownloadStatus.Completed }
 
     val completedItems: List<DownloadItem>
         get() = items.filter { it.status == DownloadStatus.Completed }
+
+    /** The finished downloads that can still be played. */
+    val availableItems: List<DownloadItem>
+        get() = completedItems.filterNot(::isMissing)
+
+    fun isMissing(item: DownloadItem): Boolean = item.status == DownloadStatus.Completed && item.id in missingIds
 }
+
+/** What is happening with the downloads that belong in the public folder but aren't there yet. */
+data class PublicMovesUiState(
+    val movingCount: Int = 0,
+    val problem: PublicMoveProblem? = null,
+)
+
+enum class PublicMoveProblem { StorageFull, Failed }
 
 data class DownloadsStorageSummary(
     val queuedCount: Int,
@@ -106,9 +127,9 @@ internal fun DownloadsUiState.storageSummary(): DownloadsStorageSummary = Downlo
     queuedCount = items.count { it.status == DownloadStatus.Queued },
     activeCount = items.count { it.status == DownloadStatus.Downloading },
     pausedCount = items.count { it.status == DownloadStatus.Paused },
-    completedCount = items.count { it.status == DownloadStatus.Completed },
+    completedCount = availableItems.size,
     failedCount = items.count { it.status == DownloadStatus.Failed },
-    bytes = items.sumOf { item ->
+    bytes = items.filterNot(::isMissing).sumOf { item ->
         (item.totalBytes ?: item.downloadedBytes).coerceAtLeast(0L)
     },
 )

@@ -191,11 +191,11 @@ fun StreamsScreen(
     var streamActionsTarget by remember(videoId) { mutableStateOf<StreamItem?>(null) }
     val downloadScope = rememberCoroutineScope()
     val downloadsUiState by remember {
-        DownloadsRepository.ensureLoaded()
+        DownloadsRepository.refreshMissingFiles()
         DownloadsRepository.uiState
     }.collectAsStateWithLifecycle()
     val downloadedVideoIds = remember(downloadsUiState) {
-        downloadsUiState.completedItems.mapNotNullTo(mutableSetOf()) { item ->
+        downloadsUiState.availableItems.mapNotNullTo(mutableSetOf()) { item ->
             item.videoId.takeIf { it.isNotBlank() }
         }
     }

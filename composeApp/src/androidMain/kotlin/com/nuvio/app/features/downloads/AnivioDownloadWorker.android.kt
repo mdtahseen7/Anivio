@@ -19,6 +19,7 @@ internal class AnivioDownloadWorker(
         if (downloadId.isBlank()) return Result.failure()
 
         DownloadsStorage.initialize(applicationContext)
+        DownloadSettingsStorage.initialize(applicationContext)
         DownloadsPlatformDownloader.initialize(applicationContext)
         DownloadsLiveStatusPlatform.initialize(applicationContext)
         DownloadBackgroundExecution.initialize(applicationContext)
@@ -42,7 +43,11 @@ internal class AnivioDownloadWorker(
                 DownloadWorkKind.MANGA -> MangaDownloadsRepository.statusForWorker(downloadId)
             } ?: return Result.success()
             when (status) {
-                DownloadStatus.Completed -> return Result.success()
+                DownloadStatus.Completed -> {
+                    // Saving to the public folder is part of the work: without a worker the app may be closed.
+                    if (kind == DownloadWorkKind.ANIME) DownloadsRepository.moveFinishedDownloads().join()
+                    return Result.success()
+                }
                 DownloadStatus.Failed -> {
                     val canRetry = kind == DownloadWorkKind.MANGA || DownloadsRepository.canRetryAutomatically(downloadId)
                     return if (canRetry) Result.retry() else Result.failure()
