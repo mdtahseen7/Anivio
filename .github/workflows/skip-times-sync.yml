@@ -1,0 +1,118 @@
+name: Skip times sync
+
+# Rebuilds Anivio's own list of opening, ending and recap times from AniSkip's weekly public export,
+# adds the fixes in data/skip-times/overrides.json, and saves it as skip-times.jsonl on the
+# `skip-times` branch. See data/skip-times/README.md.
+
+on:
+  schedule:
+    - cron: '47 4 * * *'
+  workflow_dispatch:
+    inputs:
+      allow_shrink:
+        description: "Publish even if the list would lose more than 10% of its episodes"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - 'data/skip-times/**'
+      - 'scripts/build-skip-times.py'
+      - 'scripts/test_build_skip_times.py'
+      - '.github/workflows/skip-times-sync.yml'
+  pull_request:
+    paths:
+      - 'data/skip-times/**'
+      - 'scripts/build-skip-times.py'
+      - 'scripts/test_build_skip_times.py'
+      - '.github/workflows/skip-times-sync.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: skip-times-sync
+  cancel-in-progress: false
+
+env:
+  ANISKIP_URL: https://raw.githubusercontent.com/aniskip/sanitize-db-dump/main/skip_times_public.csv
+  IDS_URL: https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-mini.json
+  BRANCH: skip-times
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test the build script
+        run: python scripts/test_build_skip_times.py
+      - name: Check the fixes file
+        run: python scripts/build-skip-times.py --check-overrides data/skip-times/overrides.json
+      - name: Download AniSkip's export
+        run: curl -fsSL --retry 3 --retry-delay 10 --max-time 180 -o "$RUNNER_TEMP/aniskip.csv" "$ANISKIP_URL"
+      - name: Download Fribb's list, for the AniList and Kitsu ids
+        run: curl -fsSL --retry 3 --retry-delay 10 --max-time 180 -o "$RUNNER_TEMP/ids.json" "$IDS_URL"
+      - name: Read the published list
+        run: |
+          if git fetch --depth 1 origin "$BRANCH" 2>/dev/null; then
+            git show FETCH_HEAD:skip-times.jsonl > "$RUNNER_TEMP/previous.jsonl" || rm -f "$RUNNER_TEMP/previous.jsonl"
+          else
+            echo "No published list yet."
+          fi
+      - name: Build the list
+        env:
+          ALLOW_SHRINK: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_shrink && '--allow-shrink' || '' }}
+        run: |
+          python scripts/build-skip-times.py \
+            --aniskip "$RUNNER_TEMP/aniskip.csv" \
+            --ids "$RUNNER_TEMP/ids.json" \
+            --overrides data/skip-times/overrides.json \
+            --previous "$RUNNER_TEMP/previous.jsonl" \
+            --out out/skip-times.jsonl $ALLOW_SHRINK
+          cp data/skip-times/BRANCH_README.md out/README.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: skip-times
+          path: out/
+          retention-days: 3
+
+  publish:
+    needs: build
+    # Pull requests only check the fixes; only main, the schedule and a manual run publish.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - uses: actions/download-artifact@v8
+        with:
+          name: skip-times
+          path: ${{ runner.temp }}/out
+      - name: Commit to the skip-times branch if anything changed
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          dir="$RUNNER_TEMP/branch"
+          if git fetch --depth 1 origin "$BRANCH" 2>/dev/null; then
+            git worktree add -B "$BRANCH" "$dir" FETCH_HEAD
+          else
+            git worktree add --orphan -b "$BRANCH" "$dir"
+          fi
+          cp "$RUNNER_TEMP/out/skip-times.jsonl" "$RUNNER_TEMP/out/README.md" "$dir/"
+          cd "$dir"
+          git add skip-times.jsonl README.md
+          if git diff --cached --quiet; then
+            echo "The list is already up to date."
+            exit 0
+          fi
+          git commit -q -m "Update skip-times.jsonl ($(($(wc -l < skip-times.jsonl) - 1)) anime)"
+          git push origin "HEAD:refs/heads/$BRANCH"
