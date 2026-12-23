@@ -52,6 +52,7 @@ private const val PremiumizeUrl = "https://www.premiumize.me"
 private const val TorboxUrl = "https://torbox.app"
 private const val MdbListUrl = "https://mdblist.com"
 private const val IntroDbUrl = "https://introdb.app/"
+private const val AniSkipDataUrl = "https://github.com/aniskip/sanitize-db-dump"
 private const val MpvKitUrl = "https://github.com/mpvkit/MPVKit"
 private const val ApacheLicenseUrl = "https://www.apache.org/licenses/LICENSE-2.0"
 private const val DiscordUrl = "https://discord.com"
@@ -495,6 +496,13 @@ private fun attributionItems(): List<AttributionItem> = listOf(
         bodyRes = Res.string.settings_licenses_attributions_introdb_body,
         logo = IntegrationLogo.IntroDb,
         link = IntroDbUrl,
+    ),
+    AttributionItem(
+        titleRes = Res.string.settings_licenses_attributions_aniskip_title,
+        bodyRes = Res.string.settings_licenses_attributions_aniskip_body,
+        logo = null,
+        logoUrl = faviconUrl("aniskip.com"),
+        link = AniSkipDataUrl,
     ),
     AttributionItem(
         titleRes = Res.string.settings_licenses_attributions_imdb_title,
