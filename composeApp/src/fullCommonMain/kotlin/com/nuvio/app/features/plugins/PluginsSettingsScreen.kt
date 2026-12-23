@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Refresh
@@ -33,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -73,8 +73,6 @@ import nuvio.composeapp.generated.resources.plugins_button_testing
 import nuvio.composeapp.generated.resources.plugins_cd_delete_repo
 import nuvio.composeapp.generated.resources.plugins_cd_refresh_repo
 import nuvio.composeapp.generated.resources.plugins_empty_providers
-import nuvio.composeapp.generated.resources.plugins_empty_repos_subtitle
-import nuvio.composeapp.generated.resources.plugins_empty_repos_title
 import nuvio.composeapp.generated.resources.plugins_enable_globally_desc
 import nuvio.composeapp.generated.resources.plugins_enable_globally_title
 import nuvio.composeapp.generated.resources.plugins_error_enter_repo_url
@@ -101,7 +99,7 @@ import nuvio.composeapp.generated.resources.plugins_test_results_count
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableColumn
 
-private enum class PluginContentFilter { ALL, ANIME, MANGA }
+private enum class PluginContentFilter { ALL, ANIME, TORRENTS, HENTAI, MANGA }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -130,12 +128,20 @@ fun PluginsSettingsPageContent(
     var expandedScraperId by rememberSaveable { mutableStateOf<String?>(null) }
     var providerFilter by rememberSaveable { mutableStateOf(PluginContentFilter.ALL) }
     var showPluginSettings by rememberSaveable { mutableStateOf(false) }
+    var adultConfirmed by rememberSaveable { mutableStateOf(false) }
+    var askAge by rememberSaveable { mutableStateOf(false) }
     var showManifestUrl by rememberSaveable { mutableStateOf(false) }
-    var showInstalledRepositories by rememberSaveable { mutableStateOf(false) }
 
     val sortedRepos = remember(uiState.repositories) {
         uiState.repositories.sortedBy { it.name.lowercase() }
     }
+    // Each official repository has its own card, so the list below it only holds the rest.
+    val officialRepos = remember(sortedRepos) {
+        OfficialPluginRepository.entries.mapNotNull { entry ->
+            sortedRepos.firstOrNull { officialPluginRepositoryFor(it.manifestUrl) == entry }?.let { entry to it }
+        }.toMap()
+    }
+    val otherRepos = remember(sortedRepos, officialRepos) { sortedRepos - officialRepos.values.toSet() }
     val repositoryNameByUrl = remember(sortedRepos) {
         sortedRepos.associate { it.manifestUrl to it.name }
     }
@@ -152,7 +158,9 @@ fun PluginsSettingsPageContent(
         ).filter { scraper ->
             when (providerFilter) {
                 PluginContentFilter.ALL -> true
-                PluginContentFilter.ANIME -> !scraper.manga
+                PluginContentFilter.ANIME -> !scraper.manga && scraper.group == ProviderGroup.Anime
+                PluginContentFilter.TORRENTS -> !scraper.manga && scraper.group == ProviderGroup.Torrents
+                PluginContentFilter.HENTAI -> !scraper.manga && scraper.group == ProviderGroup.Hentai
                 PluginContentFilter.MANGA -> scraper.manga
             }
         }
@@ -187,6 +195,14 @@ fun PluginsSettingsPageContent(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (sortedRepos.isNotEmpty()) {
+                        NuvioIconActionButton(
+                            icon = Icons.Rounded.Refresh,
+                            contentDescription = "Update all plugins",
+                            tint = MaterialTheme.colorScheme.primary,
+                            onClick = { PluginRepository.refreshAll() },
+                        )
+                    }
                     NuvioIconActionButton(
                         icon = Icons.Rounded.Settings,
                         contentDescription = "Plugin settings",
@@ -259,17 +275,20 @@ fun PluginsSettingsPageContent(
 
         NuvioSectionLabel("Official repositories")
         OfficialPluginRepository.entries.forEach { entry ->
-            val installed = sortedRepos.any { officialPluginRepositoryFor(it.manifestUrl) == entry }
+            val installed = officialRepos[entry]
             OfficialRepositoryCard(
                 repository = entry,
+                installed = installed,
+                onRefresh = { url -> PluginRepository.refreshRepository(url, pushAfterRefresh = true) },
+                onRemove = { url -> PluginRepository.removeRepository(url) },
                 actionLabel = when {
                     installingOfficial == entry -> "Installing…"
-                    installed -> "Installed"
+                    installed != null -> "Installed"
                     else -> "Install"
                 },
                 busy = installingOfficial == entry,
                 enabled = installingOfficial == null && !isAdding,
-                onAction = if (installed) null else {
+                onAction = if (installed != null) null else {
                     {
                         installingOfficial = entry
                         officialMessage = null
@@ -291,52 +310,9 @@ fun PluginsSettingsPageContent(
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
-        NuvioSurfaceCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Installed Repositories", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Refresh or remove plugin repositories.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Row {
-                    NuvioIconActionButton(
-                        icon = Icons.Rounded.Refresh,
-                        contentDescription = "Update all plugins",
-                        tint = MaterialTheme.colorScheme.primary,
-                        onClick = { PluginRepository.refreshAll() },
-                    )
-                    NuvioIconActionButton(
-                        icon = Icons.Rounded.KeyboardArrowDown,
-                        contentDescription = "Show installed repositories",
-                        tint = MaterialTheme.colorScheme.primary,
-                        onClick = { showInstalledRepositories = !showInstalledRepositories },
-                    )
-                }
-            }
-        }
-        if (showInstalledRepositories && sortedRepos.isEmpty()) {
-            NuvioSurfaceCard {
-                Text(
-                    text = stringResource(Res.string.plugins_empty_repos_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(Res.string.plugins_empty_repos_subtitle),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else if (showInstalledRepositories) {
-            sortedRepos.forEach { repo ->
+        if (otherRepos.isNotEmpty()) {
+            NuvioSectionLabel("Other repositories")
+            otherRepos.forEach { repo ->
                 NuvioSurfaceCard {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -437,72 +413,84 @@ fun PluginsSettingsPageContent(
                         OfficialRepositoryBadge()
                     }
                     Spacer(modifier = Modifier.height(12.dp))
-                    ReorderableColumn(
-                        list = scrapers,
-                        onSettle = { from, to ->
-                            if (from != to) {
-                                PluginRepository.moveScraperTo(scrapers[from].id, scrapers[to].id)
-                            }
-                        },
-                        onMove = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        },
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) { _, scraper, isDragging ->
-                        key(scraper.id) {
-                            ReorderableItem {
-                                val elevation by animateDpAsState(if (isDragging) 6.dp else 0.dp)
-                                Surface(
-                                    color = MaterialTheme.nuvio.colors.surface,
-                                    shadowElevation = elevation,
-                                    shape = RoundedCornerShape(12.dp),
-                                ) {
-                                    ProviderRow(
-                                        modifier = Modifier.longPressDraggableHandle(
-                                            onDragStarted = {
-                                                hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            },
-                                        ),
-                                        scraper = scraper,
-                                        results = testResults[scraper.id],
-                                        detailsExpanded = expandedScraperId == scraper.id,
-                                        onToggleDetails = {
-                                            if (!isDragging) {
-                                                expandedScraperId = if (expandedScraperId == scraper.id) null else scraper.id
-                                            }
-                                        },
-                                        isTesting = testingScraperId == scraper.id,
-                                        testEnabled = !scraper.manga && scraper.enabled && scraper.code.isNotBlank(),
-                                        onTest = {
-                                            testingScraperId = scraper.id
-                                            coroutineScope.launch {
-                                                PluginRepository.testScraper(scraper.id)
-                                                    .onSuccess { testResults[scraper.id] = it }
-                                                    .onFailure { error ->
-                                                        testResults[scraper.id] = listOf(
-                                                            PluginRuntimeResult(
-                                                                title = testErrorTitle,
-                                                                name = error.message ?: testFailedDefault,
-                                                                url = "about:error",
-                                                            ),
-                                                        )
+                    val groups = if (scrapers.all { it.manga }) listOf(null to scrapers) else scrapers.inGroups()
+                    groups.forEachIndexed { index, (group, members) ->
+                        val closed = group == ProviderGroup.Hentai && !adultConfirmed && members.none { it.enabled }
+                        if (group != null) {
+                            if (index > 0) Spacer(modifier = Modifier.height(20.dp))
+                            ProviderGroupHeader(group, members, closed, onShow = { askAge = true })
+                            if (!closed) Spacer(modifier = Modifier.height(10.dp))
+                        }
+                        if (closed) return@forEachIndexed
+                        key(group) {
+                            ReorderableColumn(
+                                list = members,
+                                onSettle = { from, to ->
+                                    if (from != to) {
+                                        PluginRepository.moveScraperTo(members[from].id, members[to].id)
+                                    }
+                                },
+                                onMove = {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                },
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) { _, scraper, isDragging ->
+                                key(scraper.id) {
+                                    ReorderableItem {
+                                        val elevation by animateDpAsState(if (isDragging) 6.dp else 0.dp)
+                                        Surface(
+                                            color = MaterialTheme.nuvio.colors.surface,
+                                            shadowElevation = elevation,
+                                            shape = RoundedCornerShape(12.dp),
+                                        ) {
+                                            ProviderRow(
+                                                modifier = Modifier.longPressDraggableHandle(
+                                                    onDragStarted = {
+                                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    },
+                                                ),
+                                                scraper = scraper,
+                                                results = testResults[scraper.id],
+                                                detailsExpanded = expandedScraperId == scraper.id,
+                                                onToggleDetails = {
+                                                    if (!isDragging) {
+                                                        expandedScraperId = if (expandedScraperId == scraper.id) null else scraper.id
                                                     }
-                                                testingScraperId = null
-                                            }
-                                        },
-                                        onToggle = { PluginRepository.toggleScraper(scraper.id, it) },
-                                        onConfigure = if (scraper.hasSettings && scraper.enabled && scraper.code.isNotBlank()) {
-                                            {
-                                                coroutineScope.launch {
-                                                    val layout = PluginRuntime.getPluginSettingsLayout(scraper.code, scraper.id)
-                                                    if (layout != null) {
-                                                        configuringScraper = scraper
-                                                        configuringLayout = layout
+                                                },
+                                                isTesting = testingScraperId == scraper.id,
+                                                testEnabled = !scraper.manga && scraper.enabled && scraper.code.isNotBlank(),
+                                                onTest = {
+                                                    testingScraperId = scraper.id
+                                                    coroutineScope.launch {
+                                                        PluginRepository.testScraper(scraper.id)
+                                                            .onSuccess { testResults[scraper.id] = it }
+                                                            .onFailure { error ->
+                                                                testResults[scraper.id] = listOf(
+                                                                    PluginRuntimeResult(
+                                                                        title = testErrorTitle,
+                                                                        name = error.message ?: testFailedDefault,
+                                                                        url = "about:error",
+                                                                    ),
+                                                                )
+                                                            }
+                                                        testingScraperId = null
                                                     }
-                                                }
-                                            }
-                                        } else null,
-                                    )
+                                                },
+                                                onToggle = { PluginRepository.toggleScraper(scraper.id, it) },
+                                                onConfigure = if (scraper.hasSettings && scraper.enabled && scraper.code.isNotBlank()) {
+                                                    {
+                                                        coroutineScope.launch {
+                                                            val layout = PluginRuntime.getPluginSettingsLayout(scraper.code, scraper.id)
+                                                            if (layout != null) {
+                                                                configuringScraper = scraper
+                                                                configuringLayout = layout
+                                                            }
+                                                        }
+                                                    }
+                                                } else null,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -510,6 +498,10 @@ fun PluginsSettingsPageContent(
                 }
             }
         }
+    }
+
+    if (askAge) {
+        AdultProvidersSheet(onConfirm = { adultConfirmed = true }, onDismiss = { askAge = false })
     }
 
     if (configuringScraper != null && configuringLayout != null) {
@@ -524,6 +516,28 @@ fun PluginsSettingsPageContent(
         )
     }
 
+}
+
+@Composable
+private fun ProviderGroupHeader(group: ProviderGroup, providers: List<PluginScraper>, closed: Boolean, onShow: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(group.title, style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = buildString {
+                if (group == ProviderGroup.Hentai) append("18+, ")
+                val on = providers.count { it.enabled }
+                append(if (on == 0) "all off" else "$on on")
+            },
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (closed) TextButton(onClick = onShow) { Text("Show") }
+    }
 }
 
 @Composable
