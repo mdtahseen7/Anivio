@@ -45,6 +45,7 @@ import com.nuvio.app.features.downloads.DownloadStatus
 import com.nuvio.app.features.downloads.MangaDownloadItem
 import com.nuvio.app.features.downloads.MangaDownloadsRepository
 import com.nuvio.app.features.plugins.MangaPluginChapter
+import com.nuvio.app.features.plugins.name
 import com.nuvio.app.features.plugins.PluginScraper
 import kotlinx.coroutines.launch
 
@@ -230,7 +231,7 @@ private fun MangaBulkDownloadRow(
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.SemiBold,
             )
-            chapter.title?.takeIf(String::isNotBlank)?.let { title ->
+            chapter.name?.let { title ->
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodySmall,

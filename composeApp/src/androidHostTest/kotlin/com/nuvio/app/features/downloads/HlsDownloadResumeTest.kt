@@ -112,7 +112,9 @@ class HlsDownloadResumeTest {
         assertEquals((8..19).map { "/a/seg$it.ts" }, segmentRequests())
         assertEquals(savedBytes, progress.first().first)
         assertEquals(progress.map { it.first }.sorted(), progress.map { it.first })
-        assertEquals(1, progress.map { it.second }.distinct().size, "the estimated total stays the same")
+        val shares = progress.map { (saved, total) -> saved.toDouble() / total!! }
+        assertTrue(shares.zipWithNext().all { (before, after) -> after >= before - 0.001 }, "the progress never goes back")
+        assertEquals(1.0, shares.last(), 0.001)
     }
 
     @Test

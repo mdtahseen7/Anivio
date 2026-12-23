@@ -28,5 +28,15 @@ internal expect object DownloadsPlatformDownloader {
 
     fun resolveLocalFileUri(localFileUri: String?, destinationFileName: String): String?
 
-    fun openDownloadsDirectory(): Boolean
+    /** Shows the folder that other apps can read in the phone's file app. */
+    fun openDownloadsDirectory(): OpenFolderResult
+}
+
+internal enum class OpenFolderResult {
+    Opened,
+
+    /** There is no such folder yet, because every download is still inside the app. */
+    NothingSaved,
+
+    Failed,
 }

@@ -1,10 +1,10 @@
 package com.nuvio.app.features.downloads
 
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.os.Environment
 import android.provider.DocumentsContract
-import androidx.core.content.FileProvider
 import com.nuvio.app.core.network.NetworkErrorInterceptor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -243,41 +243,11 @@ internal actual object DownloadsPlatformDownloader {
         return localFile.takeIf { it.exists() }?.toURI()?.toString()
     }
 
-    actual fun openDownloadsDirectory(): Boolean {
-        val context = appContext ?: return false
-        if (context.openPublicDownloadsFolder()) return true
-        val downloadsDir = File(context.filesDir, "downloads").apply { mkdirs() }
-        val uri = runCatching {
-            FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                downloadsDir,
-            )
-        }.getOrNull() ?: return false
-
-        val intents = listOf(
-            Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "resource/folder")
-            },
-            Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "vnd.android.document/directory")
-            },
-            Intent(Intent.ACTION_VIEW).apply {
-                data = uri
-            },
-        )
-
-        return intents.any { intent ->
-            intent.addCategory(Intent.CATEGORY_DEFAULT)
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            intent.addFlags(Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
-
-            runCatching {
-                context.startActivity(intent)
-                true
-            }.getOrDefault(false)
-        }
+    actual fun openDownloadsDirectory(): OpenFolderResult {
+        val context = appContext ?: return OpenFolderResult.Failed
+        val folder = PublicDownloadsFolder.files?.publicDirectory?.takeIf(File::isDirectory)
+            ?: return OpenFolderResult.NothingSaved
+        return if (context.openInSystemFiles(folder)) OpenFolderResult.Opened else OpenFolderResult.Failed
     }
 }
 
@@ -291,19 +261,30 @@ private class AndroidDownloadsTaskHandle(
     }
 }
 
-/** Opens Download/Anivio in the phone's file app, when something is saved there. */
-private fun Context.openPublicDownloadsFolder(): Boolean {
-    val folder = PublicDownloadsFolder.files?.publicDirectory?.takeIf(File::isDirectory) ?: return false
+// Google's build of Android's own Files app, and the one from the open source project.
+private val systemFilesPackages = listOf("com.google.android.documentsui", "com.android.documentsui")
+
+/**
+ * Opens [folder] in Android's own Files app, or else the phone's list of downloads.
+ *
+ * Both are asked for by name. File apps from phone makers also answer a request to open a folder, but
+ * many can't read this kind of address and only show an error, which this app never hears about.
+ */
+private fun Context.openInSystemFiles(folder: File): Boolean {
     @Suppress("DEPRECATION")
     val storage = Environment.getExternalStorageDirectory()
-    val uri = DocumentsContract.buildDocumentUri(
+    val address = DocumentsContract.buildDocumentUri(
         "com.android.externalstorage.documents",
         "primary:${folder.relativeTo(storage).path}",
     )
-    val intent = Intent(Intent.ACTION_VIEW)
-        .setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    return runCatching { startActivity(intent) }.isSuccess
+    val showFolder = Intent(Intent.ACTION_VIEW).setDataAndType(address, DocumentsContract.Document.MIME_TYPE_DIR)
+    val showDownloads = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS)
+    val attempts = systemFilesPackages.map { Intent(showFolder).setPackage(it) } +
+        systemFilesPackages.map { Intent(showDownloads).setPackage(it) } +
+        showDownloads
+    return attempts.any { intent ->
+        runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+    }
 }
 
 private fun resolveTotalBytes(

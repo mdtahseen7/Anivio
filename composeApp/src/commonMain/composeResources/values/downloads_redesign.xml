@@ -1,28 +1,60 @@
 <resources>
     <string name="downloads_tab_anime">Anime</string>
     <string name="downloads_tab_manga">Manga</string>
-    <string name="downloads_offline_library">Your offline library</string>
-    <string name="downloads_saved_count">%1$d saved</string>
-    <string name="downloads_size_label">Download size</string>
-    <string name="downloads_pending_count">%1$d pending</string>
     <string name="downloads_pause_all">Pause all</string>
     <string name="downloads_resume_all">Resume all</string>
     <string name="downloads_retry_all">Retry failed</string>
     <string name="downloads_item_actions">Download actions</string>
-    <string name="downloads_read">Read chapter</string>
     <string name="downloads_empty_hint">Save an episode or movie to watch it here, even without a connection.</string>
     <string name="downloads_manga_empty_title">Your next chapter, offline</string>
     <string name="downloads_manga_empty_hint">Download manga chapters and take your reading with you.</string>
-    <string name="downloads_manga_saved">Saved chapters</string>
     <string name="downloads_public_folder">Save to the Download folder</string>
-    <string name="downloads_public_folder_description">Finished episodes and movies go to Download/Anivio, where other apps can open them. Manga stays inside Anivio.</string>
-    <string name="downloads_public_folder_move">Move %1$d download(s) to Download/Anivio</string>
-    <string name="downloads_public_folder_move_description">Still inside Anivio, where other apps can&apos;t see them. They keep playing here after the move.</string>
+    <plurals name="downloads_public_folder_move">
+        <item quantity="one">Move %1$d download to Download/Anivio</item>
+        <item quantity="other">Move %1$d downloads to Download/Anivio</item>
+    </plurals>
     <string name="downloads_public_folder_moving">Moving to Download/Anivio • %1$d left</string>
     <string name="downloads_public_folder_moving_description">You can keep using Anivio.</string>
     <string name="downloads_public_folder_storage_full">Not enough storage to move them. They still play here. Free up some space, then tap to try again.</string>
     <string name="downloads_public_folder_failed">They couldn&apos;t be moved, but they still play here. Tap to try again.</string>
     <string name="downloads_public_folder_permission_refused">Anivio needs storage access for that. You can allow it in your phone&apos;s settings.</string>
-    <string name="downloads_status_missing">File moved or deleted outside Anivio. Download it again?</string>
     <string name="downloads_missing_count">%1$d missing</string>
+    <string name="downloads_downloading">Downloading</string>
+    <string name="downloads_unfinished">Not finished</string>
+    <string name="downloads_saved">Saved</string>
+    <plurals name="downloads_episodes">
+        <item quantity="one">%1$d episode</item>
+        <item quantity="other">%1$d episodes</item>
+    </plurals>
+    <plurals name="downloads_chapters">
+        <item quantity="one">%1$d chapter</item>
+        <item quantity="other">%1$d chapters</item>
+    </plurals>
+    <plurals name="downloads_chapters_failed">
+        <item quantity="one">%1$d chapter failed</item>
+        <item quantity="other">%1$d chapters failed</item>
+    </plurals>
+    <plurals name="downloads_chapters_waiting">
+        <item quantity="one">%1$d chapter not finished</item>
+        <item quantity="other">%1$d chapters not finished</item>
+    </plurals>
+    <plurals name="downloads_pages">
+        <item quantity="one">%1$d page</item>
+        <item quantity="other">%1$d pages</item>
+    </plurals>
+    <string name="downloads_pages_progress">%1$d of %2$d pages</string>
+    <string name="downloads_chapter">Chapter %1$s</string>
+    <string name="downloads_play_item">Play %1$s</string>
+    <string name="downloads_read_item">Read %1$s</string>
+    <string name="downloads_queued">Queued</string>
+    <string name="downloads_paused">Paused</string>
+    <string name="downloads_missing">File missing</string>
+    <string name="downloads_show_more">Show %1$d more</string>
+    <string name="downloads_settings">Download settings</string>
+    <string name="downloads_settings_move_available">Download settings, older downloads can be moved</string>
+    <string name="downloads_remove_watched_short">After you&apos;ve seen 90% of one</string>
+    <string name="downloads_public_folder_short">Other apps can open them there. Manga stays inside Anivio.</string>
+    <string name="downloads_public_folder_move_short">Still saved inside Anivio</string>
+    <string name="downloads_folder_empty">Nothing is saved in Download/Anivio yet. Downloads that stay inside Anivio only open here.</string>
+    <string name="downloads_folder_failed">No app on this phone can show the folder. Your files are in Download/Anivio.</string>
 </resources>

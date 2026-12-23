@@ -1,6 +1,6 @@
-"""Export the design-only straight-edge SVG into the runtime transparent PNG.
+"""Export the design-only straight-edge SVG into a transparent PNG.
 
-Requires Pillow. SVG is never packaged or decoded by the app.
+Requires Pillow. The app no longer shows this wordmark; it draws the アニ mark.
 """
 from pathlib import Path
 import re
@@ -10,7 +10,7 @@ from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "design/anivio-branding/anivio-av-wordmark.svg"
-OUTPUT = ROOT / "composeApp/src/commonMain/composeResources/drawable/app_logo_av_wordmark.png"
+OUTPUT = ROOT / "design/anivio-branding/anivio-av-wordmark.png"
 SCALE = 12  # Supersample before exporting at 3x the design dimensions.
 
 
