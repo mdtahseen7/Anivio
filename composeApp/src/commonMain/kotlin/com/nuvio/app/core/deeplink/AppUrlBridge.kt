@@ -5,6 +5,7 @@ import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
 import com.nuvio.app.features.tracking.TrackingProviderRegistry
 import com.nuvio.app.features.party.PARTY_CODE_LENGTH
 import com.nuvio.app.features.party.normalizePartyCode
+import com.nuvio.app.features.widget.HomeWidgetTap
 import io.ktor.http.Url
 import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,12 @@ internal sealed interface AppDeepLink {
     data object Downloads : AppDeepLink
 
     data class Party(val code: String) : AppDeepLink
+
+    /**
+     * A tap on the home screen widget, which plays right away. Never parsed from a link, so a web
+     * page cannot start playback.
+     */
+    data class Widget(val tap: HomeWidgetTap) : AppDeepLink
 }
 
 internal object AppDeepLinkRepository {
@@ -40,6 +47,10 @@ internal object AppDeepLinkRepository {
         parseAppDeepLink(url)?.let { deepLink ->
             _pendingDeepLink.value = deepLink
         }
+    }
+
+    fun openFromWidget(tap: HomeWidgetTap) {
+        _pendingDeepLink.value = AppDeepLink.Widget(tap)
     }
 
     fun markConsumed(deepLink: AppDeepLink) {

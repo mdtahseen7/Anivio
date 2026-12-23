@@ -4,6 +4,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import com.nuvio.app.features.widget.HomeWidgetPlatform
 
 internal actual object AppIconPlatform {
     actual val requiresCloseConfirmation: Boolean = true
@@ -110,7 +111,7 @@ internal actual object AppIconPlatform {
                     )
                 }
             }
-        }.isSuccess
+        }.isSuccess.also { HomeWidgetPlatform.onAppIconChanged() }
     }
 
     private fun component(context: Context, className: String): ComponentName =

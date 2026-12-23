@@ -2849,5 +2849,14 @@
     <string name="settings_playback_vod_cache_size_value">%1$d MB</string>
     <string name="settings_playback_vod_cache_warning">Disk writes continue while a cached stream plays. A new size applies the next time the app starts.</string>
     <string name="settings_playback_page_buffer">Buffer and cache</string>
+    <string name="home_widget_name">Today and Continue Watching</string>
+    <string name="home_widget_up_next">Up next</string>
+    <string name="home_widget_out_now">Out now</string>
+    <string name="home_widget_locked">This profile is locked with a PIN</string>
+    <string name="home_widget_incognito">Incognito mode is on</string>
+    <string name="home_widget_not_ready">Open Anivio to fill this widget</string>
+    <string name="home_widget_nothing_today">None of your shows air today</string>
+    <string name="home_widget_all_watched">You’ve seen everything out today</string>
+    <string name="home_widget_follows_nothing">Save a show to see its new episodes here</string>
 </resources>
 

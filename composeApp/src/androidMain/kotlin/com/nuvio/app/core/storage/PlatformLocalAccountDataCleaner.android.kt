@@ -1,6 +1,7 @@
 package com.nuvio.app.core.storage
 
 import android.content.Context
+import com.nuvio.app.features.widget.HomeWidgetStorage
 
 internal actual object PlatformLocalAccountDataCleaner {
     private val preferenceNames = listOf(
@@ -42,6 +43,7 @@ internal actual object PlatformLocalAccountDataCleaner {
         "nuvio_collections",
         "nuvio_plugins",
         "nuvio_member_access",
+        HomeWidgetStorage.PREFERENCES_NAME,
     )
 
     private var appContext: Context? = null
