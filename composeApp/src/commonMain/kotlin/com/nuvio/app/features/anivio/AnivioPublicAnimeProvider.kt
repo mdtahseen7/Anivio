@@ -5,6 +5,7 @@ import com.nuvio.app.core.anivio.AnivioClient
 import com.nuvio.app.core.anivio.AnivioMedia
 import com.nuvio.app.core.anivio.AnivioMediaSort
 import com.nuvio.app.features.catalog.CatalogPage
+import com.nuvio.app.features.details.RatingSource
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
@@ -171,6 +172,7 @@ object AnivioPublicAnimeProvider {
             releaseInfo = seasonYear?.toString(),
             popularity = popularity?.toDouble(),
             imdbRating = averageScore?.takeIf { it > 0 }?.let { (it / 10.0).toString() },
+            ratingSource = RatingSource.ANILIST,
             airingStatus = status?.replace('_', ' ')?.replaceFirstChar { it.uppercase() },
             countryOfOrigin = countryOfOrigin,
             mediaFormat = format,

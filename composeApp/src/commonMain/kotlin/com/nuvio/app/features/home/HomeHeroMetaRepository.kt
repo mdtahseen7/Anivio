@@ -113,9 +113,11 @@ internal object HomeHeroMetaRepository {
 
 internal fun MetaPreview.withHeroMeta(meta: HomeHeroMeta): MetaPreview {
     val details = meta.details
+    val hasDetailsRating = !details?.imdbRating.isNullOrBlank()
     return copy(
         genres = details?.genres?.takeIf { it.isNotEmpty() } ?: genres,
-        imdbRating = details?.imdbRating?.takeIf { it.isNotBlank() } ?: imdbRating,
+        imdbRating = if (hasDetailsRating) details?.imdbRating else imdbRating,
+        ratingSource = if (hasDetailsRating) details?.ratingSource else ratingSource,
         runtime = details?.runtime?.takeIf { it.isNotBlank() } ?: runtime,
         status = details?.status?.takeIf { it.isNotBlank() } ?: status,
         ageRating = details?.ageRating?.takeIf { it.isNotBlank() } ?: ageRating,

@@ -23,6 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -41,8 +44,10 @@ import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaExternalRating
+import com.nuvio.app.features.details.RatingSource
 import com.nuvio.app.features.details.formatRuntimeForDisplay
 import com.nuvio.app.features.details.formatMetaReleaseLineForDetails
+import com.nuvio.app.features.details.standaloneRating
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_AUDIENCE
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_IMDB
 import com.nuvio.app.features.mdblist.MdbListMetadataService.PROVIDER_LETTERBOXD
@@ -82,13 +87,11 @@ fun DetailMetaInfo(
         val releaseLine = formatMetaReleaseLineForDetails(meta)
         val runtimeText = formatRuntimeForDisplay(meta.runtime)
         val ageBadge = meta.ageRating?.trim()?.takeIf { it.isNotBlank() }
-        val hasMdbImdbRating = meta.externalRatings.any { it.source == PROVIDER_IMDB }
-        val validImdbRating = meta.imdbRating
-            ?.takeIf { raw -> raw.toDoubleOrNull()?.let { it > 0.0 } == true }
+        val standaloneRating = meta.standaloneRating()
         val hasMetaRow = releaseLine != null ||
             runtimeText != null ||
             ageBadge != null ||
-            (validImdbRating != null && !hasMdbImdbRating)
+            standaloneRating != null
         if (hasMetaRow) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -113,23 +116,24 @@ fun DetailMetaInfo(
                 ageBadge?.let { badge ->
                     DetailHeroMetaBadge(text = badge)
                 }
-                if (validImdbRating != null && !hasMdbImdbRating) {
-                    val imdbTextStyle = MaterialTheme.typography.titleMedium.copy(
+                if (standaloneRating != null) {
+                    val ratingTextStyle = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.sp,
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ImdbRatingSourceLabel(
-                            storeTextStyle = imdbTextStyle,
+                        RatingSourceLabel(
+                            source = meta.ratingSource,
+                            storeTextStyle = ratingTextStyle,
                             storeTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = validImdbRating,
-                            style = imdbTextStyle,
-                            color = ImdbYellow,
+                            text = standaloneRating,
+                            style = ratingTextStyle,
+                            color = ratingValueColor(meta.ratingSource),
                         )
                     }
                 }
@@ -215,7 +219,8 @@ internal fun RatingsRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (visuals.source == PROVIDER_IMDB && !AppFeaturePolicy.imdbRatingLogoEnabled) {
-                    ImdbRatingSourceLabel(
+                    RatingSourceLabel(
+                        source = RatingSource.IMDB,
                         storeTextStyle = ratingTextStyle,
                         storeTextColor = visuals.valueColor,
                     )
@@ -237,35 +242,90 @@ internal fun RatingsRow(
     }
 }
 
+/**
+ * Names the site a score came from, next to the score itself. A score with no known source gets a
+ * plain star instead of a name.
+ */
 @Composable
-internal fun ImdbRatingSourceLabel(
+internal fun RatingSourceLabel(
+    source: RatingSource?,
     storeTextStyle: TextStyle,
     storeTextColor: Color,
+    iconSize: Dp = 16.dp,
 ) {
-    if (AppFeaturePolicy.imdbRatingLogoEnabled) {
-        Surface(
-            shape = RoundedCornerShape(4.dp),
-            color = ImdbYellow,
-        ) {
+    when (source) {
+        RatingSource.IMDB -> if (AppFeaturePolicy.imdbRatingLogoEnabled) {
+            RatingSourceChip(text = stringResource(Res.string.source_imdb), color = ImdbYellow)
+        } else {
             Text(
                 text = stringResource(Res.string.source_imdb),
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Black,
-                    letterSpacing = 0.sp,
-                ),
-                color = ImdbBlack,
+                style = storeTextStyle,
+                color = storeTextColor,
+                maxLines = 1,
             )
         }
-    } else {
+        RatingSource.ANILIST -> RatingSourceChip(
+            text = stringResource(Res.string.anilist_source_name),
+            color = AniListBlue,
+        )
+        RatingSource.KITSU -> RatingSourceChip(
+            text = stringResource(Res.string.source_kitsu),
+            color = KitsuOrange,
+        )
+        RatingSource.TMDB -> RatingSourceLogo(
+            logo = Res.drawable.rating_tmdb,
+            name = stringResource(Res.string.source_tmdb),
+        )
+        RatingSource.MAL -> RatingSourceLogo(
+            logo = Res.drawable.rating_mal,
+            name = stringResource(Res.string.source_mal),
+        )
+        null -> Icon(
+            imageVector = Icons.Rounded.Star,
+            contentDescription = stringResource(Res.string.home_discovery_catalog_score),
+            modifier = Modifier.size(iconSize),
+            tint = UnknownSourceGold,
+        )
+    }
+}
+
+/** MyAnimeList's own navy is unreadable on the near-black background, so its score stays white. */
+@Composable
+internal fun ratingValueColor(source: RatingSource?): Color = when (source) {
+    RatingSource.IMDB -> ImdbYellow
+    RatingSource.TMDB -> TmdbBlue
+    RatingSource.ANILIST -> AniListBlue
+    RatingSource.KITSU -> KitsuOrange
+    RatingSource.MAL, null -> MaterialTheme.colorScheme.onBackground
+}
+
+@Composable
+private fun RatingSourceChip(text: String, color: Color) {
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = color,
+    ) {
         Text(
-            text = stringResource(Res.string.source_imdb),
-            style = storeTextStyle,
-            color = storeTextColor,
+            text = text,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Black,
+                letterSpacing = 0.sp,
+            ),
+            color = Color.Black,
             maxLines = 1,
         )
     }
+}
+
+@Composable
+private fun RatingSourceLogo(logo: DrawableResource, name: String) {
+    Image(
+        painter = painterResource(logo),
+        contentDescription = name,
+        modifier = Modifier.size(16.dp),
+    )
 }
 
 @Composable
@@ -329,8 +389,11 @@ private fun MetaBadgeText(text: String, color: Color) {
     )
 }
 
-internal val ImdbYellow = Color(0xFFF5C518)
-private val ImdbBlack = Color(0xFF000000)
+private val ImdbYellow = Color(0xFFF5C518)
+private val TmdbBlue = Color(0xFF01B4E4)
+private val AniListBlue = Color(0xFF3DB4F2)
+private val KitsuOrange = Color(0xFFFF7A5C)
+private val UnknownSourceGold = Color(0xFFFFD27A)
 
 private data class RatingVisuals(
     val source: String,

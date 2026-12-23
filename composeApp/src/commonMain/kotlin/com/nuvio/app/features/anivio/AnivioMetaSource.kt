@@ -23,6 +23,7 @@ import com.nuvio.app.features.details.MetaCompany
 import com.nuvio.app.features.details.MetaLink
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.details.MoreLikeThisSource
+import com.nuvio.app.features.details.RatingSource
 import com.nuvio.app.features.details.formatRuntimeFromMinutes
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
@@ -121,6 +122,7 @@ object AnivioMetaSource {
             releaseInfo = seasonYear?.toString(),
             status = status?.replace('_', ' ')?.replaceFirstChar { it.uppercase() },
             imdbRating = averageScore?.takeIf { it > 0 }?.let { (it / 10.0).toString() },
+            ratingSource = RatingSource.ANILIST,
             ageRating = "18+".takeIf { isAdult },
             runtime = duration?.takeIf { it > 0 }?.let(::formatRuntimeFromMinutes),
             genres = genres,
@@ -164,6 +166,7 @@ object AnivioMetaSource {
             releaseInfo = seasonYear?.toString(),
             popularity = popularity?.toDouble(),
             imdbRating = averageScore?.takeIf { it > 0 }?.let { (it / 10.0).toString() },
+            ratingSource = RatingSource.ANILIST,
             airingStatus = status?.replace('_', ' ')?.replaceFirstChar { it.uppercase() },
             countryOfOrigin = countryOfOrigin,
             mediaFormat = format,

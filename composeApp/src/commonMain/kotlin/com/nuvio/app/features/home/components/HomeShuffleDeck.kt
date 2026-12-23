@@ -21,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -43,6 +42,7 @@ import com.nuvio.app.core.i18n.localizedMediaTypeLabel
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.parseHexColor
 import com.nuvio.app.core.ui.posterCardClickable
+import com.nuvio.app.features.details.components.RatingSourceLabel
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.stableKey
 import nuvio.composeapp.generated.resources.*
@@ -163,7 +163,7 @@ private fun ShuffleFeatureCard(
             val score = item.imdbRating?.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 && it <= 10.0 }
             if (score != null) Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.46f)) {
                 Row(Modifier.padding(horizontal = 9.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Rounded.Star, stringResource(Res.string.home_discovery_catalog_score), Modifier.size(14.dp), tint = Color(0xFFFFD27A))
+                    RatingSourceLabel(source = item.ratingSource, storeTextStyle = MaterialTheme.typography.labelMedium, storeTextColor = Color.White)
                     Text(((score * 10).roundToInt() / 10.0).toString(), style = MaterialTheme.typography.labelMedium, color = Color.White)
                 }
             }

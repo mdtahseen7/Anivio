@@ -3,6 +3,7 @@ package com.nuvio.app.features.home
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.details.MetaExternalRating
+import com.nuvio.app.features.details.RatingSource
 import kotlinx.serialization.Serializable
 
 /** Serializable so the home rows can be cached on disk between launches (`HomeCatalogCache`). */
@@ -21,6 +22,8 @@ data class MetaPreview(
     val popularity: Double? = null,
     val voteCount: Int? = null,
     val imdbRating: String? = null,
+    /** Site [imdbRating] was read from; see [RatingSource]. */
+    val ratingSource: RatingSource? = null,
     val genres: List<String> = emptyList(),
     val airingStatus: String? = null,
     val runtime: String? = null,

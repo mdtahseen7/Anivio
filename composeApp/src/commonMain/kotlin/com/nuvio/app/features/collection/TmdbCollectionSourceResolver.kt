@@ -3,6 +3,7 @@ package com.nuvio.app.features.collection
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.catalog.CatalogPage
+import com.nuvio.app.features.details.RatingSource
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
@@ -425,6 +426,7 @@ object TmdbCollectionSourceResolver {
             popularity = popularity,
             voteCount = voteCount,
             imdbRating = voteAverage?.let { ((it * 10).roundToInt() / 10.0).toString() },
+            ratingSource = RatingSource.TMDB,
         )
     }
 
@@ -443,6 +445,7 @@ object TmdbCollectionSourceResolver {
             popularity = popularity,
             voteCount = voteCount,
             imdbRating = voteAverage?.let { ((it * 10).roundToInt() / 10.0).toString() },
+            ratingSource = RatingSource.TMDB,
         )
     }
 
@@ -472,6 +475,7 @@ object TmdbCollectionSourceResolver {
             popularity = popularity,
             voteCount = voteCount,
             imdbRating = voteAverage?.let { ((it * 10).roundToInt() / 10.0).toString() },
+            ratingSource = RatingSource.TMDB,
         )
     }
 
@@ -501,6 +505,7 @@ object TmdbCollectionSourceResolver {
             popularity = popularity,
             voteCount = voteCount,
             imdbRating = voteAverage?.let { ((it * 10).roundToInt() / 10.0).toString() },
+            ratingSource = RatingSource.TMDB,
         )
     }
 

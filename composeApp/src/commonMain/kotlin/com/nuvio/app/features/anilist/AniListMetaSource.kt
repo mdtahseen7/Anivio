@@ -52,6 +52,7 @@ import com.nuvio.app.features.details.MetaLink
 import com.nuvio.app.features.details.MangaInfo
 import com.nuvio.app.features.details.MetaPerson
 import com.nuvio.app.features.details.MoreLikeThisSource
+import com.nuvio.app.features.details.RatingSource
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.details.MetaTrailer
 import com.nuvio.app.features.details.MetaVideo
@@ -447,6 +448,7 @@ object AniListMetaSource {
             lastAirDate = endDate?.toIsoDateOrNull(),
             status = status?.humanizeAniListEnum(),
             imdbRating = averageScore?.takeIf { it > 0 }?.let { (it / 10.0).toString() },
+            ratingSource = RatingSource.ANILIST,
             runtime = duration?.takeIf { it > 0 }?.let(::formatRuntimeFromMinutes),
             genres = genres,
             director = staffEdges.namesForRoles(DIRECTOR_ROLE_HINTS),
@@ -523,6 +525,7 @@ object AniListMetaSource {
             releaseInfo = (seasonYear ?: startDate?.year)?.toString(),
             status = status?.humanizeAniListEnum(),
             imdbRating = averageScore?.takeIf { it > 0 }?.let { (it / 10.0).toString() },
+            ratingSource = RatingSource.ANILIST,
             genres = genres,
             writer = staffEdges.namesForRoles(WRITER_ROLE_HINTS),
             productionCompanies = studios?.nodes.orEmpty().map { MetaCompany(name = it.name) },
