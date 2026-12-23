@@ -23,6 +23,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.i18n.localizedByteUnit
+import com.nuvio.app.core.ui.OpenPage
+import com.nuvio.app.core.ui.OpenPageHeader
+import com.nuvio.app.core.ui.OpenPagePill
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.PlatformBackHandler
@@ -127,11 +130,11 @@ fun DownloadsScreen(
             val mangaListState = rememberLazyListState()
             val animeTab = selectedTab == ANIME_TAB
             val summary = if (animeTab) uiState.storageSummary() else mangaUiState.storageSummary()
-            DownloadsPage(
+            OpenPage(
                 artwork = if (animeTab) uiState.pageArtwork(shows) else manga.firstOrNull()?.poster,
                 listState = if (animeTab) animeListState else mangaListState,
                 header = {
-                    DownloadsHeader(
+                    OpenPageHeader(
                         title = stringResource(Res.string.compose_settings_root_downloads_title),
                         onBack = onBack,
                         actions = {
@@ -423,10 +426,10 @@ private fun ShowPage(
     onDownloadAgain: (DownloadItem) -> Unit,
     onDeleteDownload: (String) -> Unit,
 ) {
-    DownloadsPage(
+    OpenPage(
         artwork = show?.let { it.episodes.first().background ?: it.poster },
         listState = rememberLazyListState(),
-        header = { DownloadsHeader(title = "", onBack = onBack) },
+        header = { OpenPageHeader(title = "", onBack = onBack) },
     ) {
         if (show == null) {
             item(key = "empty") {
@@ -435,7 +438,7 @@ private fun ShowPage(
                     subtitle = stringResource(Res.string.downloads_empty_hint),
                 )
             }
-            return@DownloadsPage
+            return@OpenPage
         }
         item(key = "header") {
             val available = show.episodes.filterNot(uiState::isMissing)
@@ -499,10 +502,10 @@ private fun MangaPage(
     onOpenChapter: (MangaDownloadItem) -> Unit,
     onDeleteChapter: (String) -> Unit,
 ) {
-    DownloadsPage(
+    OpenPage(
         artwork = manga.poster,
         listState = rememberLazyListState(),
-        header = { DownloadsHeader(title = "", onBack = onBack, alwaysShowBack = true) },
+        header = { OpenPageHeader(title = "", onBack = onBack, alwaysShowBack = true) },
     ) {
         item(key = "header") {
             val next = manga.rememberNextChapter()
@@ -576,7 +579,7 @@ private fun <T> LazyListScope.foldedItems(items: List<T>, key: (T) -> Any, row: 
                 rest.forEach { key(key(it)) { row(it) } }
             }
         } else {
-            DownloadsPill(
+            OpenPagePill(
                 label = stringResource(Res.string.downloads_show_more, rest.size),
                 onClick = { open = true },
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
