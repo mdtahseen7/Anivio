@@ -39,6 +39,7 @@ import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.profiles.NuvioProfile
 import com.nuvio.app.features.profiles.ProfileEditScreen
+import com.nuvio.app.features.profiles.ProfileLockHost
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.profiles.ProfileSelectionScreen
 import com.nuvio.app.features.profiles.profileAvatarImageUrl
@@ -56,6 +57,49 @@ private enum class AppGateScreen {
 
 @Composable
 internal fun AppGate(
+    initialTab: AppScreenTab,
+    initialRoute: AppRoute,
+    useNativeNavigation: Boolean,
+    useNativeTabBar: Boolean,
+    useTabletFloatingTabBar: Boolean,
+    ownsAppRuntime: Boolean,
+    bypassAppGate: Boolean,
+    renderMainContent: Boolean,
+    onNavigate: ((AppRoute, launchSingleTop: Boolean) -> Unit)?,
+    onGoBack: (() -> Unit)?,
+    onReplace: ((AppRoute) -> Unit)?,
+    onActivate: ((AppScreenTab) -> Unit)?,
+    onAppReady: ((Boolean) -> Unit)?,
+    onMainContentMountChanged: ((Boolean) -> Unit)?,
+    onMainContentVisibleChanged: ((Boolean) -> Unit)?,
+    onTabTitles: ((home: String, search: String, library: String, profile: String, switchProfile: String, addProfile: String) -> Unit)?,
+    nativeProfileSwitcherController: NativeProfileSwitcherController?,
+    appGateController: AppGateController?,
+) = ProfileLockHost {
+    AppGateContent(
+        initialTab = initialTab,
+        initialRoute = initialRoute,
+        useNativeNavigation = useNativeNavigation,
+        useNativeTabBar = useNativeTabBar,
+        useTabletFloatingTabBar = useTabletFloatingTabBar,
+        ownsAppRuntime = ownsAppRuntime,
+        bypassAppGate = bypassAppGate,
+        renderMainContent = renderMainContent,
+        onNavigate = onNavigate,
+        onGoBack = onGoBack,
+        onReplace = onReplace,
+        onActivate = onActivate,
+        onAppReady = onAppReady,
+        onMainContentMountChanged = onMainContentMountChanged,
+        onMainContentVisibleChanged = onMainContentVisibleChanged,
+        onTabTitles = onTabTitles,
+        nativeProfileSwitcherController = nativeProfileSwitcherController,
+        appGateController = appGateController,
+    )
+}
+
+@Composable
+private fun AppGateContent(
     initialTab: AppScreenTab,
     initialRoute: AppRoute,
     useNativeNavigation: Boolean,
