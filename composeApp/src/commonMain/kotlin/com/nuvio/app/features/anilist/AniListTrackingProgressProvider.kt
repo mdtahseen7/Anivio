@@ -76,7 +76,7 @@ object AniListTrackingProgressProvider : TrackingProgressProvider {
                     ?: return@forEach
                 AniListMutations.setProgress(mediaId = mediaId, progress = (watched - 1).coerceAtLeast(0))
             }
-        AniListListRepository.refresh(forceRefresh = true)
+        AniListListRepository.refresh()
     }
 }
 

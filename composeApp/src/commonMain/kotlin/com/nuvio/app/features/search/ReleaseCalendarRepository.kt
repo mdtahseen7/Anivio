@@ -1,7 +1,7 @@
 package com.nuvio.app.features.search
 
-import com.nuvio.app.core.anilist.ANILIST_MEDIA_FIELDS
 import com.nuvio.app.core.anilist.AniListAiringPage
+import com.nuvio.app.core.anilist.ANILIST_MEDIA_CARD_FIELDS
 import com.nuvio.app.core.anilist.AniListClient
 import com.nuvio.app.core.anilist.toMetaPreview
 import com.nuvio.app.core.network.SupabaseProvider
@@ -153,19 +153,19 @@ internal object ReleaseCalendarRepository {
 
     private suspend fun broadcastWeek(start: Long, end: Long, refresh: Boolean): List<CalendarRelease> = buildList {
         val historical = end <= EpisodeReleaseDatePlatform.nowEpochMs()
-        for (page in 1..4) {
-            val data = AniListClient.query(
-                query = BROADCAST_QUERY,
-                forceRefresh = refresh,
-                cacheTtlMs = if (historical) 7 * 24 * 60 * 60_000L else 15 * 60_000L,
-                persistPublicResponse = true,
-                variables = buildJsonObject {
-                    put("page", page)
-                    put("start", start / 1000 - 1)
-                    put("end", end / 1000)
-                },
-            )
-            val pageObject = data["Page"] ?: break
+        val data = AniListClient.query(
+            query = BROADCAST_QUERY,
+            forceRefresh = refresh,
+            // Broadcast times are published well ahead, so an episode airing now is already in here.
+            cacheTtlMs = if (historical) 7 * 24 * 60 * 60_000L else 60 * 60_000L,
+            persistPublicResponse = true,
+            variables = buildJsonObject {
+                put("start", start / 1000 - 1)
+                put("end", end / 1000)
+            },
+        )
+        for (page in 1..BROADCAST_PAGES) {
+            val pageObject = data["page$page"] ?: break
             val airing = AniListClient.json.decodeFromJsonElement(AniListAiringPage.serializer(), pageObject)
             for (release in airing.airingSchedules) {
                 val media = release.media ?: continue
@@ -191,14 +191,14 @@ internal object ReleaseCalendarRepository {
     }.distinctBy { Triple(it.route, it.episode, it.airAtMs) }
 }
 
-private val BROADCAST_QUERY = """
-    query ReleaseWeek(${'$'}page: Int, ${'$'}start: Int, ${'$'}end: Int) {
-        Page(page: ${'$'}page, perPage: 50) {
-            pageInfo { hasNextPage }
-            airingSchedules(airingAt_greater: ${'$'}start, airingAt_lesser: ${'$'}end, sort: TIME) {
-                episode airingAt
-                media { $ANILIST_MEDIA_FIELDS }
-            }
-        }
-    }
-""".trimIndent()
+private const val BROADCAST_PAGES = 4
+
+/** The whole week in one request: AniList returns 50 broadcasts a page, and pages can be asked for together. */
+internal val BROADCAST_QUERY: String = (1..BROADCAST_PAGES).joinToString(
+    separator = "\n",
+    prefix = "query ReleaseWeek(\$start: Int, \$end: Int) {\n",
+    postfix = "\n}\nfragment Week on Page {\n" +
+        "pageInfo { hasNextPage }\n" +
+        "airingSchedules(airingAt_greater: \$start, airingAt_lesser: \$end, sort: TIME) {\n" +
+        "episode airingAt media { $ANILIST_MEDIA_CARD_FIELDS }\n}\n}",
+) { page -> "page$page: Page(page: $page, perPage: 50) { ...Week }" }

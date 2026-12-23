@@ -2,14 +2,22 @@ package com.nuvio.app.core.anilist
 
 import com.nuvio.app.core.network.retryAfterDelayMillis
 import com.nuvio.app.features.addons.RawHttpResponse
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 private const val WINDOW_MS = 60_000L
-private const val MAX_REQUESTS_PER_WINDOW = 18
+
+/**
+ * AniList currently answers about 15 requests a minute per connection. Its documentation still says 30,
+ * and its headers do not report the lowered cap, so the number is fixed here. One below the cap leaves
+ * room for two requests that arrive closer together than they were sent.
+ */
+internal const val MAX_REQUESTS_PER_WINDOW = 14
+
+/** Slots in every minute that background work leaves free, so a tap does not find the minute used up. */
+internal const val SLOTS_KEPT_FOR_USER = 6
 private const val REQUEST_SPACING_MS = 1_250L
 private const val LOW_BUDGET_SPACING_MS = 5_000L
 private const val LOW_BUDGET_THRESHOLD = 3
@@ -18,7 +26,6 @@ internal class AniListRequestThrottle(
     private val nowMs: () -> Long,
     private val loadCooldown: () -> Long = { 0L },
     private val saveCooldown: (Long) -> Unit = {},
-    private val pause: suspend (Long) -> Unit = { delay(it) },
 ) {
     private val lock = Mutex()
     private val sends = ArrayDeque<Long>()
@@ -29,30 +36,28 @@ internal class AniListRequestThrottle(
     private val _rateLimitUntilMs = MutableStateFlow(0L)
     val rateLimitUntilMs = _rateLimitUntilMs.asStateFlow()
 
-    // Call while holding a transport permit. Only reserve a slot when it can actually be used.
-    suspend fun awaitSendSlot() {
-        while (true) {
-            val waitMs = lock.withLock {
-                val now = nowMs()
-                val rejectedUntil = rejectedUntilMs ?: loadCooldown().also { rejectedUntilMs = it }
-                if (rejectedUntil > now) {
-                    _rateLimitUntilMs.value = rejectedUntil
-                    throw AniListRateLimitedException()
-                }
-                _rateLimitUntilMs.value = 0L
-                if (exhaustedUntilMs > now) throw AniListRateLimitedException()
-
-                while (sends.isNotEmpty() && now - sends.first() >= WINDOW_MS) sends.removeFirst()
-                val spacing = if (lowBudgetUntilMs > now) LOW_BUDGET_SPACING_MS else REQUEST_SPACING_MS
-                val spacingAt = sends.lastOrNull()?.plus(spacing) ?: now
-                val windowAt = if (sends.size >= budget) sends[sends.size - budget] + WINDOW_MS else now
-                val wait = maxOf(spacingAt, windowAt) - now
-                if (wait <= 0L) sends.addLast(now)
-                wait
-            }
-            if (waitMs <= 0L) return
-            pause(waitMs)
+    /**
+     * Takes a send slot and returns 0, or returns how long to wait before asking again. Call it only
+     * when the request can go out at once, because a taken slot counts as a request sent.
+     */
+    suspend fun reserve(background: Boolean = false): Long = lock.withLock {
+        val now = nowMs()
+        val rejectedUntil = rejectedUntilMs ?: loadCooldown().also { rejectedUntilMs = it }
+        if (rejectedUntil > now) {
+            _rateLimitUntilMs.value = rejectedUntil
+            throw AniListRateLimitedException()
         }
+        _rateLimitUntilMs.value = 0L
+        if (exhaustedUntilMs > now) throw AniListRateLimitedException()
+
+        while (sends.isNotEmpty() && now - sends.first() >= WINDOW_MS) sends.removeFirst()
+        val spacing = if (lowBudgetUntilMs > now) LOW_BUDGET_SPACING_MS else REQUEST_SPACING_MS
+        val spacingAt = sends.lastOrNull()?.plus(spacing) ?: now
+        val limit = if (background) (budget - SLOTS_KEPT_FOR_USER).coerceAtLeast(1) else budget
+        val windowAt = if (sends.size >= limit) sends[sends.size - limit] + WINDOW_MS else now
+        val wait = maxOf(spacingAt, windowAt) - now
+        if (wait <= 0L) sends.addLast(now)
+        wait.coerceAtLeast(0L)
     }
 
     suspend fun record(response: RawHttpResponse) = lock.withLock {

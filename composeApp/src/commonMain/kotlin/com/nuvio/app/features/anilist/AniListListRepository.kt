@@ -36,6 +36,7 @@ internal const val ANILIST_MEDIA_STATUS_RELEASING = "RELEASING"
 
 private const val ANILIST_LIST_FRESHNESS_MS = 30 * 60_000L
 private const val ANILIST_LIST_RETRY_INTERVAL_MS = 60_000L
+private const val MAX_RECENT_WRITES = 50
 private const val ANILIST_LIST_RESPONSE_MAX_BYTES = 8 * 1024 * 1024
 
 internal fun shouldRefreshAniListLists(
@@ -73,6 +74,14 @@ object AniListListRepository {
     private var cacheHydrated = false
     private var lastFailureAtMs: Long? = null
 
+    // Writes made here are applied to the lists straight away. Each gets a number, so a read that was
+    // already on its way can be brought up to date when it lands.
+    private var lastWriteNumber = 0L
+    private var lastReadIncludes = 0L
+    private var outdatedSince = 0L
+    private val recentWrites = ArrayDeque<Pair<Long, AniListListWrite>>()
+    private val saveMutex = Mutex()
+
     private val _uiState = MutableStateFlow(AniListListsUiState())
     val uiState: StateFlow<AniListListsUiState> = _uiState.asStateFlow()
 
@@ -91,7 +100,40 @@ object AniListListRepository {
         activeConnection = null
         cacheHydrated = false
         lastFailureAtMs = null
+        recentWrites.clear()
+        lastReadIncludes = lastWriteNumber
+        outdatedSince = 0L
         _uiState.value = AniListListsUiState()
+    }
+
+    /**
+     * Puts AniList's answer to a write into the lists, in place of reading both of them again. The
+     * next full read still happens on its usual schedule, which is what picks up other devices.
+     */
+    internal suspend fun applyWrite(token: String, write: AniListListWrite) {
+        val connection = synchronized(stateLock) {
+            val current = activeConnection?.takeIf { it.token == token && isCurrent(it) } ?: return
+            lastWriteNumber++
+            recentWrites.addLast(lastWriteNumber to write)
+            while (recentWrites.size > MAX_RECENT_WRITES) recentWrites.removeFirst()
+            val state = _uiState.value
+            if (state.snapshot.loadedAtEpochMs != null) {
+                _uiState.value = state.copy(snapshot = state.snapshot.withWrite(write))
+            }
+            current
+        }
+        saveToDisk(connection)
+    }
+
+    /** The lists may no longer match the account, so the next [refresh] reads them whatever their age. */
+    internal fun markOutdated() = synchronized(stateLock) { outdatedSince = ++lastWriteNumber }
+
+    private suspend fun saveToDisk(connection: ListConnection) = withContext(Dispatchers.Default) {
+        saveMutex.withLock {
+            val accountId = AniListAuthRepository.snapshot().accountId ?: return@withLock
+            val latest = synchronized(stateLock) { if (isCurrent(connection)) snapshot() else null }
+            if (latest?.loadedAtEpochMs != null) AniListListCache.save(latest, accountId, connection.profileId)
+        }
     }
 
     /**
@@ -109,7 +151,7 @@ object AniListListRepository {
 
     /**
      * Shares one cache and refresh lock across library, progress and watched-history reads.
-     * Manual refreshes and post-write reads bypass freshness.
+     * Manual refreshes bypass freshness. A write does not need one: see [applyWrite].
      */
     suspend fun refresh(forceRefresh: Boolean = false) = refresh(forceRefresh, useSnapshotFreshness = !forceRefresh)
 
@@ -123,7 +165,8 @@ object AniListListRepository {
             synchronized(stateLock) {
                 if (!isCurrent(connection)) return
                 val now = EpisodeReleaseDatePlatform.nowEpochMs()
-                if (!shouldRefreshAniListLists(!useSnapshotFreshness, snapshot().loadedAtEpochMs, lastFailureAtMs, now)) {
+                val loadedAtMs = snapshot().loadedAtEpochMs.takeUnless { outdatedSince > lastReadIncludes }
+                if (!shouldRefreshAniListLists(!useSnapshotFreshness, loadedAtMs, lastFailureAtMs, now)) {
                     return
                 }
                 _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
@@ -141,16 +184,23 @@ object AniListListRepository {
                         return
                     }
                 }
-                val snapshot = withContext(Dispatchers.Default) {
-                    fetchSnapshot(userId, connection.token, forceRefresh)
+                val (writesBefore, hasWritten) = synchronized(stateLock) {
+                    lastWriteNumber to (lastWriteNumber > lastReadIncludes)
+                }
+                val fetched = withContext(Dispatchers.Default) {
+                    // An answer from before a write would undo it on screen, so it is not reused.
+                    fetchSnapshot(userId, connection.token, forceRefresh || hasWritten)
                 }
                 updateFor(connection) {
                     lastFailureAtMs = null
+                    lastReadIncludes = writesBefore
+                    while (recentWrites.firstOrNull()?.let { (number, _) -> number <= writesBefore } == true) {
+                        recentWrites.removeFirst()
+                    }
+                    val snapshot = recentWrites.fold(fetched) { lists, (_, write) -> lists.withWrite(write) }
                     AniListListsUiState(snapshot = snapshot, isLoading = false)
                 }
-                withContext(Dispatchers.Default) {
-                    if (isCurrentConnection(connection)) AniListListCache.save(snapshot, userId, connection.profileId)
-                }
+                saveToDisk(connection)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
@@ -205,11 +255,7 @@ object AniListListRepository {
             hydrate(connection)
             if (snapshot().unreadNotificationCount == unread) return@withLock
             updateFor(connection) { it.copy(snapshot = it.snapshot.copy(unreadNotificationCount = unread.coerceAtLeast(0))) }
-            val accountId = AniListAuthRepository.snapshot().accountId ?: return@withLock
-            val updated = snapshot()
-            if (updated.loadedAtEpochMs != null && isCurrentConnection(connection)) {
-                withContext(Dispatchers.Default) { AniListListCache.save(updated, accountId, profileId) }
-            }
+            saveToDisk(connection)
         }
     }
 
@@ -225,15 +271,16 @@ object AniListListRepository {
     }
 }
 
+/** Everything the lists keep about an entry. Writes ask for the same, so their answer can replace it. */
+internal const val ANILIST_LIST_ENTRY_FIELDS =
+    "id status progress progressVolumes score updatedAt media { $ANILIST_LIST_MEDIA_FIELDS }"
+
 internal fun buildAniListSnapshotQuery(userId: Int): String {
     val fields = """
         lists {
             name
             status
-            entries {
-                id status progress progressVolumes score updatedAt
-                media { $ANILIST_LIST_MEDIA_FIELDS }
-            }
+            entries { $ANILIST_LIST_ENTRY_FIELDS }
         }
     """.trimIndent()
     return """

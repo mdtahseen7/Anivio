@@ -752,6 +752,9 @@ fun HomeScreen(
 
                 var failed = false
                 val results = Channel<HomeNextUpCandidateResolution>(Channel.UNLIMITED)
+                candidates.groupBy { it.content.type }.forEach { (type, shows) ->
+                    MetaDetailsRepository.prefetch(type, shows.map { it.content.id })
+                }
                 val semaphore = Semaphore(NEXT_UP_RESOLUTION_CONCURRENCY)
                 candidates.forEach { candidate ->
                     launch {

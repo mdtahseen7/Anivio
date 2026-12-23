@@ -1056,6 +1056,9 @@ object WatchProgressRepository {
                         providerFingerprint = providerReadiness.fingerprint,
                     )
                 }
+                needsResolution.keys.groupBy { it.metaType }.forEach { (type, keys) ->
+                    MetaDetailsRepository.prefetch(type, keys.map { it.metaId })
+                }
                 val semaphore = Semaphore(WATCH_PROGRESS_METADATA_RESOLUTION_CONCURRENCY)
                 val resolutionResults = Channel<RemoteMetadataResolutionResult>(Channel.UNLIMITED)
                 needsResolution.forEach { (key, entries) ->

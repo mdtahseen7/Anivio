@@ -169,20 +169,17 @@ object AniListTrackingLibraryProvider : TrackingLibraryProvider {
             desiredMembership[tab.key] == true
         }
 
-        val succeeded = if (requestedStatus == null) {
+        if (requestedStatus == null) {
             // No status selected: drop the entry entirely. Without an entry id there is nothing on
             // the account to delete, so treat that as already done.
             val entryId = findEntry(item.id)?.id
-            entryId == null || AniListMutations.deleteEntry(entryId)
+            if (entryId != null) AniListMutations.deleteEntry(entryId)
         } else {
             AniListMutations.setStatus(mediaId = mediaId, status = requestedStatus.wireStatus)
         }
 
-        if (succeeded) {
-            // AniList is the source of truth for derived fields such as progress and completedAt,
-            // so re-read rather than patching the snapshot locally.
-            AniListListRepository.refresh(forceRefresh = true)
-        }
+        // The write put AniList's answer in the lists. This reads them only if it could not.
+        AniListListRepository.refresh()
         return null
     }
 

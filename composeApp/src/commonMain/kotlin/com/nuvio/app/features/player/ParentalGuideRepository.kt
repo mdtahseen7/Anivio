@@ -3,6 +3,7 @@ package com.nuvio.app.features.player
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.anilist.AniListClient
 import com.nuvio.app.core.anilist.AniListMediaDetailDiskCache
+import com.nuvio.app.core.anilist.AniListMediaSummaryDiskCache
 import com.nuvio.app.core.anilist.AniListMediaTag
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.addons.httpRequestRaw
@@ -107,10 +108,9 @@ internal object ParentalGuideRepository {
     private suspend fun cachedDetailTags(anilistId: Int): List<AniListMediaTag>? =
         // The disk cache loads its file on first use, so keep that off the caller's (UI) thread.
         withContext(Dispatchers.Default) {
-            AniListMediaDetailDiskCache
-                .peek(anilistId, EpisodeReleaseDatePlatform.nowEpochMs())
-                ?.detail
-                ?.tags
+            val now = EpisodeReleaseDatePlatform.nowEpochMs()
+            AniListMediaDetailDiskCache.peek(anilistId, now)?.detail?.tags
+                ?: AniListMediaSummaryDiskCache.peek(anilistId, now)?.detail?.tags
         }
 
     /** The standalone tags query, for a player opened on a title whose details were never cached. */

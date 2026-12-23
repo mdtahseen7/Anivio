@@ -43,7 +43,7 @@ object AniListListWriter : TrackingListWriter {
             }
         }
 
-        if (resolutions.isNotEmpty()) AniListListRepository.refresh(forceRefresh = true)
+        AniListListRepository.refresh()
         return TrackingMutationResult(
             attemptedCount = items.size,
             notFoundCount = notFound,
@@ -56,7 +56,6 @@ object AniListListWriter : TrackingListWriter {
         items: Collection<TrackingMediaReference>,
     ): TrackingMutationResult {
         var notFound = 0
-        var removed = 0
 
         items.forEach { item ->
             val mediaId = item.aniListMediaId()
@@ -68,16 +67,12 @@ object AniListListWriter : TrackingListWriter {
                         ?.id
                 }
             }
-            if (entryId == null) {
-                notFound++
-            } else if (AniListMutations.deleteEntry(entryId)) {
-                removed++
-            } else {
+            if (entryId == null || !AniListMutations.deleteEntry(entryId)) {
                 notFound++
             }
         }
 
-        if (removed > 0) AniListListRepository.refresh(forceRefresh = true)
+        AniListListRepository.refresh()
         return TrackingMutationResult(attemptedCount = items.size, notFoundCount = notFound)
     }
 }
@@ -117,9 +112,7 @@ object AniListHistoryWriter : TrackingHistoryWriter {
             if (!advanceAniListProgress(mediaId, episode)) notFound++
         }
 
-        if (highestByMedia.isNotEmpty() || items.size > notFound) {
-            AniListListRepository.refresh(forceRefresh = true)
-        }
+        AniListListRepository.refresh()
         return TrackingMutationResult(attemptedCount = items.size, notFoundCount = notFound)
     }
 
@@ -128,7 +121,6 @@ object AniListHistoryWriter : TrackingHistoryWriter {
         items: Collection<TrackingMediaReference>,
     ): TrackingMutationResult {
         var notFound = 0
-        var changed = false
 
         items.forEach { item ->
             val mediaId = item.aniListMediaId()
@@ -138,10 +130,10 @@ object AniListHistoryWriter : TrackingHistoryWriter {
             }
             val episode = item.episode?.number
             val target = if (episode != null) (episode - 1).coerceAtLeast(0) else 0
-            if (AniListMutations.setProgress(mediaId, target)) changed = true else notFound++
+            if (!AniListMutations.setProgress(mediaId, target)) notFound++
         }
 
-        if (changed) AniListListRepository.refresh(forceRefresh = true)
+        AniListListRepository.refresh()
         return TrackingMutationResult(attemptedCount = items.size, notFoundCount = notFound)
     }
 }
@@ -168,16 +160,15 @@ object AniListScrobbler : TrackingScrobbler {
 
         stopMutex.withLock {
             if (episode != null) {
-                advanceAniListProgress(mediaId, episode, refreshAfterWrite = true)
+                advanceAniListProgress(mediaId, episode)
             } else {
                 AniListListRepository.ensureLoaded()
                 val completed = AniListListRepository.snapshot().anime.any {
                     it.media?.id == mediaId && it.status == AniListListStatus.COMPLETED
                 }
-                if (!completed && AniListMutations.setStatus(mediaId, AniListListStatus.COMPLETED)) {
-                    AniListListRepository.refresh(forceRefresh = true)
-                }
+                if (!completed) AniListMutations.setStatus(mediaId, AniListListStatus.COMPLETED)
             }
+            AniListListRepository.refresh()
         }
     }
 }

@@ -1,14 +1,16 @@
 package com.nuvio.app.features.details
 
-import com.nuvio.app.core.anilist.ANILIST_MEDIA_FIELDS
 import com.nuvio.app.core.anilist.AniListClient
+import com.nuvio.app.core.anilist.ANILIST_MEDIA_CARD_FIELDS
 import com.nuvio.app.core.anilist.AniListMediaDetail
 import com.nuvio.app.core.anilist.toMetaPreview
 import com.nuvio.app.features.anilist.parseAniListMediaId
 import com.nuvio.app.features.home.MetaPreview
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 
 enum class FranchiseRelationKind { Prequel, Sequel, SideStory, SpinOff, Recap }
@@ -91,7 +93,8 @@ internal fun buildFranchiseWatchOrder(
     )
 }
 
-private const val FRANCHISE_MAX_ROUNDS = 6
+/** Each request reaches two steps further along the story, so this covers what six single steps did. */
+private const val FRANCHISE_MAX_ROUNDS = 3
 private const val FRANCHISE_BATCH_SIZE = 8
 
 internal suspend fun loadFranchiseWatchOrder(
@@ -110,16 +113,35 @@ internal suspend fun loadFranchiseWatchOrder(
         val result = AniListClient.query(
             query = FRANCHISE_QUERY,
             variables = buildJsonObject { put("ids", JsonArray(ids.map { JsonPrimitive(it) })) },
-            cacheTtlMs = 24 * 60 * 60_000L,
+            cacheTtlMs = 7 * 24 * 60 * 60_000L,
             persistPublicResponse = true,
         )
         val nodes = result["Page"]?.jsonObject?.get("media") as? JsonArray ?: return order
-        for (node in nodes) {
-            val detail = AniListClient.json.decodeFromJsonElement(AniListMediaDetail.serializer(), node)
-            graph["anilist:${detail.id}"] = detail.franchiseRelations()
-        }
+        val related = readFranchiseRelations(nodes)
+        graph.putAll(related.filterKeys { it !in graph })
+        checked.addAll(related.keys)
     }
     return buildFranchiseWatchOrder(current, graph)
+}
+
+/** The relations of each title in [nodes], and of the prequels and sequels they lead to. */
+internal fun readFranchiseRelations(nodes: JsonArray): Map<String, List<FranchiseRelation>> = buildMap {
+    fun read(fields: JsonObject, isRequested: Boolean) {
+        val edges = ((fields["relations"] as? JsonObject)?.get("edges") as? JsonArray) ?: return
+        val detail = AniListClient.json.decodeFromJsonElement(AniListMediaDetail.serializer(), fields)
+        val key = "anilist:${detail.id}"
+        val relations = detail.franchiseRelations()
+        if (isRequested || key !in this) put(key, relations)
+        if (!isRequested) return
+        // Only the story line is followed. What a side story is related to says nothing about its order.
+        val storyLine = relations
+            .filter { it.kind == FranchiseRelationKind.Prequel || it.kind == FranchiseRelationKind.Sequel }
+            .mapNotNull { parseAniListMediaId(it.title.id) }
+        edges.mapNotNull { (it as? JsonObject)?.get("node") as? JsonObject }
+            .filter { (it["id"] as? JsonPrimitive)?.intOrNull in storyLine }
+            .forEach { read(it, isRequested = false) }
+    }
+    nodes.forEach { node -> (node as? JsonObject)?.let { read(it, isRequested = true) } }
 }
 
 private val FRANCHISE_QUERY = """
@@ -127,7 +149,15 @@ private val FRANCHISE_QUERY = """
         Page(perPage: 8) {
             media(id_in: ${'$'}ids, type: ANIME) {
                 id
-                relations { edges { relationType node { $ANILIST_MEDIA_FIELDS } } }
+                relations {
+                    edges {
+                        relationType
+                        node {
+                            $ANILIST_MEDIA_CARD_FIELDS
+                            relations { edges { relationType node { $ANILIST_MEDIA_CARD_FIELDS } } }
+                        }
+                    }
+                }
             }
         }
     }

@@ -6,6 +6,7 @@ import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.core.anilist.AniListBackgroundWork
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlin.concurrent.Volatile
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -409,9 +411,14 @@ object EpisodeReleaseNotificationsRepository {
                 AddonRepository.awaitManifestsLoaded()
             }
 
+            withContext(AniListBackgroundWork) {
+                trackedShowsByKey.values.groupBy { it.contentType }.forEach { (type, shows) ->
+                    MetaDetailsRepository.prefetch(type, shows.map { it.contentId })
+                }
+            }
             val semaphore = Semaphore(metadataFetchConcurrency)
             val requests = trackedShowsByKey.values.map { trackedShow ->
-                scope.async {
+                scope.async(AniListBackgroundWork) {
                     semaphore.withPermit {
                         buildRequestsForShow(trackedShow)
                     }

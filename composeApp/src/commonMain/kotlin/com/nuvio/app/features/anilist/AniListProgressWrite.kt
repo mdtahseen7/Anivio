@@ -25,15 +25,13 @@ internal suspend fun advanceAniListProgress(
     mediaId: Int,
     progress: Int,
     manga: Boolean = false,
-    refreshAfterWrite: Boolean = false,
 ): Boolean {
-    AniListListRepository.ensureLoaded()
+    // Progress may have moved on another device. Reads only when the lists are due for it anyway.
+    AniListListRepository.refresh()
     fun entry() = (if (manga) AniListListRepository.snapshot().manga else AniListListRepository.snapshot().anime)
         .firstOrNull { it.media?.id == mediaId }
     if (entry() == null) AniListListRepository.refreshForProgressWrite()
     val write = aniListProgressWrite(entry(), progress) ?: return true
-    val changed = if (write.status == null) AniListMutations.setProgress(mediaId, write.progress)
+    return if (write.status == null) AniListMutations.setProgress(mediaId, write.progress)
         else AniListMutations.setStatusAndProgress(mediaId, write.status, write.progress)
-    if (changed && refreshAfterWrite) AniListListRepository.refresh(forceRefresh = true)
-    return changed
 }

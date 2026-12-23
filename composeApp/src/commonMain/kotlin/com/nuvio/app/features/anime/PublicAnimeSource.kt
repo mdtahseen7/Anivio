@@ -145,11 +145,13 @@ object PublicAnimeSource {
      * @param onPartialMeta called with a renderable-but-unenriched result when the full one is slow
      * enough to be worth pre-empting. Only the AniList path reports progress; the MAL fallback
      * returns in one shot.
+     * @param allowSummary see [AniListMetaSource.fetchMeta].
      */
     suspend fun details(
         id: String,
         contentType: String,
         forceRefresh: Boolean = false,
+        allowSummary: Boolean = false,
         onPartialMeta: ((MetaDetails) -> Unit)? = null,
     ): PublicAnimeMetaResult? {
         // Manga has an AniList-native identity (`anilist-manga:<mediaId>`), not an IMDb/TMDB/MAL
@@ -159,8 +161,9 @@ object PublicAnimeSource {
                 id = id,
                 type = "manga",
                 forceRefresh = forceRefresh,
+                allowSummary = allowSummary,
                 onPartialMeta = onPartialMeta,
-            )?.let { PublicAnimeMetaResult(it.meta, it.externalFallbackId) }
+            )?.let { PublicAnimeMetaResult(it.meta, it.externalFallbackId, it.isSummary) }
         }
         if (id.startsWith("mal:", ignoreCase = true)) {
             return PublicAnimeRouter.fallbackOnly { it.details(id, contentType, forceRefresh) }
@@ -170,9 +173,10 @@ object PublicAnimeSource {
                 id = id,
                 type = contentType,
                 forceRefresh = forceRefresh,
+                allowSummary = allowSummary,
                 onPartialMeta = onPartialMeta,
             )?.let {
-                PublicAnimeMetaResult(it.meta, it.externalFallbackId)
+                PublicAnimeMetaResult(it.meta, it.externalFallbackId, it.isSummary)
             }
         }
         return try {
