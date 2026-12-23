@@ -130,7 +130,9 @@ internal fun DownloadsUiState.storageSummary(): DownloadsStorageSummary = Downlo
     completedCount = availableItems.size,
     failedCount = items.count { it.status == DownloadStatus.Failed },
     bytes = items.filterNot(::isMissing).sumOf { item ->
-        (item.totalBytes ?: item.downloadedBytes).coerceAtLeast(0L)
+        // An unfinished download only takes up what it has saved; its total is often an estimate.
+        val size = if (item.status == DownloadStatus.Completed) item.totalBytes else null
+        (size ?: item.downloadedBytes).coerceAtLeast(0L)
     },
 )
 

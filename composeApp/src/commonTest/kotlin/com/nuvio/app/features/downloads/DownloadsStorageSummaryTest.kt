@@ -64,7 +64,7 @@ class DownloadsStorageSummaryTest {
         assertEquals(1, summary.pausedCount)
         assertEquals(1, summary.completedCount)
         assertEquals(1, summary.failedCount)
-        assertEquals(307L, summary.bytes)
+        assertEquals(100L + 7L + 120L + 120L, summary.bytes)
     }
 
     @Test

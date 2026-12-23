@@ -250,14 +250,14 @@ internal actual object DownloadsPlatformDownloader {
         }
     }
 
-    actual fun openDownloadsDirectory(): Boolean {
+    actual fun openDownloadsDirectory(): OpenFolderResult {
         val url = NSURL.fileURLWithPath(downloadsDirectoryPath())
         UIApplication.sharedApplication.openURL(
             url = url,
             options = emptyMap<Any?, Any>(),
             completionHandler = null,
         )
-        return true
+        return OpenFolderResult.Opened
     }
 }
 

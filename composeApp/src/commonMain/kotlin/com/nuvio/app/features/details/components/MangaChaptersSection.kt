@@ -53,6 +53,7 @@ import com.nuvio.app.features.downloads.DownloadStatus
 import com.nuvio.app.features.downloads.MangaDownloadItem
 import com.nuvio.app.features.downloads.MangaDownloadsRepository
 import com.nuvio.app.features.plugins.MangaPluginChapter
+import com.nuvio.app.features.plugins.name
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.PluginScraper
 import kotlinx.coroutines.launch
@@ -353,7 +354,7 @@ private fun MangaChapterRow(
                 fontWeight = FontWeight.SemiBold,
                 color = titleColor,
             )
-            chapter.title?.takeIf { it.isNotBlank() }?.let { chapterTitle ->
+            chapter.name?.let { chapterTitle ->
                 Text(
                     text = chapterTitle,
                     style = MaterialTheme.typography.bodyMedium,

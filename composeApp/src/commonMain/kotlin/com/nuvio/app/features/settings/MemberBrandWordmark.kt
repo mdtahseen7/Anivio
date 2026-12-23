@@ -13,7 +13,6 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,8 +39,8 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-private const val MemberWordmarkHeightRatio = 132f / 344f
-private const val MemberWordmarkVerticalOffsetRatio = -12f / 344f
+// The badge keeps its text size beside the mark, which stands taller than a wordmark would.
+private const val MemberBadgeTextHeightRatio = 0.25f
 internal const val MemberBadgeGradientAngleDegrees = 100f
 internal const val MemberBadgeGradientWidthMultiplier = 2.4f
 internal const val MemberBadgeSweepHalfDurationMs = 2_750
@@ -87,7 +86,7 @@ internal fun MemberBrandWordmark(
         modifier = modifier.height(height),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppBrandWordmark(
+        AppBrandMark(
             modifier = Modifier.height(height),
             contentDescription = contentDescription,
         )
@@ -121,17 +120,15 @@ private fun MemberBadge(
     )
 
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Spacer(modifier = Modifier.width(height * 0.14f))
+        Spacer(modifier = Modifier.width(height * 0.2f))
         Text(
             text = badgeStyle.label,
             style = TextStyle(
                 brush = gradientBrush,
-                fontSize = (height.value * MemberWordmarkHeightRatio).sp,
+                fontSize = (height.value * MemberBadgeTextHeightRatio).sp,
                 fontWeight = FontWeight.SemiBold,
             ),
-            modifier = Modifier
-                .offset(y = height * MemberWordmarkVerticalOffsetRatio)
-                .onSizeChanged { badgeSize = it },
+            modifier = Modifier.onSizeChanged { badgeSize = it },
         )
     }
 }

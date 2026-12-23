@@ -62,15 +62,20 @@ internal data class HlsDownloadRecord(
 
     fun plusSegment(bytes: ByteArray, totalSegments: Int): HlsDownloadRecord {
         val piece = pieceOf(bytes)
+        val segmentCount = savedSegments + 1
+        val byteCount = savedBytes + bytes.size
+        val otherBytes = initialization?.length ?: 0
         return copy(
-            savedSegments = savedSegments + 1,
-            savedBytes = savedBytes + bytes.size,
+            savedSegments = segmentCount,
+            savedBytes = byteCount,
             firstSegment = firstSegment ?: piece,
             lastSegment = piece,
-            // The first segment reveals the average segment size.
-            estimatedTotalBytes = estimatedTotalBytes
-                ?: (bytes.size.toLong() * totalSegments).takeIf { totalSegments > 1 },
-            complete = savedSegments + 1 == totalSegments,
+            // Segments differ a lot in size, and the first ones are often small, so this uses the average
+            // of everything saved so far. The progress it gives is the share of finished segments.
+            estimatedTotalBytes = (otherBytes + (byteCount - otherBytes).toDouble() * totalSegments / segmentCount)
+                .toLong()
+                .coerceAtLeast(byteCount),
+            complete = segmentCount == totalSegments,
         )
     }
 

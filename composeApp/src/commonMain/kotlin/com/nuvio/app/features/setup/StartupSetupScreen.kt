@@ -82,7 +82,7 @@ import com.nuvio.app.features.plugins.OfficialRepositoryCard
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.PluginScraper
 import com.nuvio.app.features.plugins.officialPluginRepositoryFor
-import com.nuvio.app.features.settings.AppBrandWordmark
+import com.nuvio.app.features.settings.AppBrandMark
 import com.nuvio.app.features.tmdb.TmdbKeyCheck
 import com.nuvio.app.features.tmdb.TmdbService
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
@@ -179,7 +179,7 @@ internal fun StartupSetupScreen(profileId: Int, onFinish: () -> Unit) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                         }
                     }
-                    AppBrandWordmark(modifier = Modifier.height(21.dp), contentDescription = "Anivio")
+                    AppBrandMark(modifier = Modifier.height(30.dp), contentDescription = "Anivio")
                     Spacer(Modifier.weight(1f))
                     if (step != SetupStep.Artwork) {
                         TextButton(onClick = onFinish, enabled = !installing) {

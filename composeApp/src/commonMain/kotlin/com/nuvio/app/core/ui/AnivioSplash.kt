@@ -63,7 +63,7 @@ private fun polygon(vararg xy: Float) = Path().apply {
     close()
 }
 
-private class AnivioMarkShapes {
+internal class AnivioMarkShapes {
     val strokes = listOf(
         polygon(244f, 318f, 566f, 318f, 566f, 396f, 244f, 396f),
         polygon(494f, 394f, 566f, 394f, 468f, 516f, 402f, 482f),
@@ -139,4 +139,25 @@ internal fun AnivioSplashSurface(modifier: Modifier = Modifier, timeSeconds: Flo
 private fun DrawScope.softFill(path: Path, color: Color) {
     drawPath(path, color)
     drawPath(path, color, style = Stroke(width = Soft, join = StrokeJoin.Round))
+}
+
+/** The mark's ink on the design canvas, its rounded corners included. */
+private const val MarkLeft = 229f
+private const val MarkTop = 307f
+private const val MarkWidth = 620f
+private const val MarkHeight = 448f
+internal const val AnivioMarkAspectRatio = MarkWidth / MarkHeight
+
+@Composable
+internal fun rememberAnivioMarkShapes(): AnivioMarkShapes = remember { AnivioMarkShapes() }
+
+/** Draws the finished mark over the full height of the canvas, with nothing around it. */
+internal fun DrawScope.drawAnivioMark(shapes: AnivioMarkShapes, strokeColor: Color) {
+    val k = size.height / MarkHeight
+    scale(k, k, pivot = Offset.Zero) {
+        translate(-MarkLeft, -MarkTop) {
+            shapes.strokes.forEach { softFill(it, strokeColor) }
+            softFill(shapes.wedge, AnivioRed)
+        }
+    }
 }

@@ -199,7 +199,7 @@ internal fun LazyListScope.settingsRootContent(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
             ) {
-                AppBrandWordmark(Modifier.height(28.dp), contentDescription = "Anivio")
+                AppBrandMark(Modifier.padding(bottom = 8.dp).height(46.dp), contentDescription = "Anivio")
                 Text(stringResource(Res.string.compose_about_made_with), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                 Text(stringResource(Res.string.compose_about_version_format, AppVersionConfig.VERSION_NAME, AppVersionConfig.VERSION_CODE.toString()), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
