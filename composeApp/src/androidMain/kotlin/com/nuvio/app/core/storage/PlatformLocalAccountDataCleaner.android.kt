@@ -1,6 +1,7 @@
 package com.nuvio.app.core.storage
 
 import android.content.Context
+import com.nuvio.app.features.profiles.AndroidFingerprintVault
 import com.nuvio.app.features.widget.HomeWidgetStorage
 
 internal actual object PlatformLocalAccountDataCleaner {
@@ -19,6 +20,7 @@ internal actual object PlatformLocalAccountDataCleaner {
         "nuvio_profile_cache",
         "nuvio_avatar_cache",
         "nuvio_profile_pin_cache",
+        AndroidFingerprintVault.PREFERENCES_NAME,
         "nuvio_profile_background_appearance",
         "nuvio_theme_settings",
         "nuvio_poster_card_style",

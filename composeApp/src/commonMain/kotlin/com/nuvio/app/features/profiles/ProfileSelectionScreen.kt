@@ -44,7 +44,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,8 +75,7 @@ fun ProfileSelectionScreen(
     modifier: Modifier = Modifier,
 ) {
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
-    val scope = rememberCoroutineScope()
-    var pinDialogProfile by remember { mutableStateOf<NuvioProfile?>(null) }
+    val lock = LocalProfileLock.current
     var isEditMode by remember { mutableStateOf(false) }
 
     val titleAlpha = remember { Animatable(0f) }
@@ -89,7 +87,9 @@ fun ProfileSelectionScreen(
                 profile = profile,
                 isEditMode = isEditMode,
                 onEditProfile = onEditProfile,
-                onPinRequired = { pinDialogProfile = it },
+                onPinRequired = { locked ->
+                    lock.open(ProfileLockRequest.Unlock(locked) { onProfileSelected(locked) })
+                },
                 onProfileSelected = onProfileSelected,
             )
         }
@@ -285,18 +285,6 @@ fun ProfileSelectionScreen(
             }
         }
     }
-
-    pinDialogProfile?.let { profile ->
-        PinEntryDialog(
-            profileName = profile.name,
-            onVerify = { pin -> ProfileRepository.verifyPin(profile.profileIndex, pin) },
-            onVerified = {
-                pinDialogProfile = null
-                onProfileSelected(profile)
-            },
-            onDismiss = { pinDialogProfile = null },
-        )
-    }
 }
 
 @Composable
@@ -353,9 +341,11 @@ private fun ProfileAvatarCard(
             .padding(8.dp),
     ) {
         Box(
-            modifier = Modifier.size(110.dp).supporterAvatarRing(),
+            modifier = Modifier.size(PROFILE_CARD_RING),
             contentAlignment = Alignment.Center,
         ) {
+            ProfileListRing(locked = profile.pinEnabled, modifier = Modifier.matchParentSize())
+
             if (avatarImageUrl != null) {
                 val bgColor = avatarItem?.bgColor?.let { parseHexColor(it) } ?: avatarColor
                 Box(
@@ -425,40 +415,34 @@ private fun ProfileAvatarCard(
                     )
                 }
             }
-
-            if (profile.pinEnabled && !isEditMode) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(2.dp, MaterialTheme.colorScheme.background, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
-            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        Text(
-            text = profile.name.ifBlank {
-                stringResource(Res.string.profile_label_number, profile.profileIndex)
-            },
-            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
-            color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (profile.pinEnabled) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = stringResource(Res.string.profile_locked),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+            Text(
+                text = profile.name.ifBlank {
+                    stringResource(Res.string.profile_label_number, profile.profileIndex)
+                },
+                style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -503,7 +487,7 @@ private fun AddProfileCard(
             .padding(8.dp),
     ) {
         Box(
-            modifier = Modifier.size(110.dp),
+            modifier = Modifier.size(PROFILE_CARD_RING),
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -538,3 +522,5 @@ private fun AddProfileCard(
         )
     }
 }
+
+private val PROFILE_CARD_RING = 116.dp

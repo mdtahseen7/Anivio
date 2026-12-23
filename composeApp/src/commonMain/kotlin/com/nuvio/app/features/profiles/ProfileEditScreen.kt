@@ -47,6 +47,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.NuvioInputField
@@ -102,8 +103,9 @@ fun ProfileEditScreen(
     var usesPrimaryAddons by rememberSaveable { mutableStateOf(currentProfile?.usesPrimaryAddons ?: false) }
     var isSaving by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
-    var showPinSetup by remember { mutableStateOf(false) }
-    var showPinClear by remember { mutableStateOf(false) }
+    val lock = LocalProfileLock.current
+    val fingerprint = ProfileRepository.fingerprint
+    val fingerprintChanges by fingerprint.changes.collectAsStateWithLifecycle()
     val backgroundCatalog by ProfileBackgroundRepository.catalog.collectAsStateWithLifecycle()
 
     val avatars by AvatarRepository.avatars.collectAsStateWithLifecycle()
@@ -355,14 +357,33 @@ fun ProfileEditScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         if (currentProfile?.pinEnabled == true) {
+                            val support = rememberFingerprintSupport()
+                            if (support != FingerprintSupport.Unavailable) {
+                                val fingerprintOn = remember(currentProfile, support, fingerprintChanges) {
+                                    fingerprint.canUnlock(currentProfile)
+                                }
+                                ProfileOptionRow(
+                                    title = stringResource(Res.string.profile_fingerprint),
+                                    description = stringResource(
+                                        if (support == FingerprintSupport.Ready) Res.string.profile_fingerprint_description
+                                        else Res.string.profile_fingerprint_none_saved,
+                                    ),
+                                    checked = fingerprintOn,
+                                    enabled = support == FingerprintSupport.Ready,
+                                    onCheckedChange = { turnOn ->
+                                        if (turnOn) lock.open(ProfileLockRequest.TurnOnFingerprint(currentProfile))
+                                        else fingerprint.turnOff(currentProfile.profileIndex)
+                                    },
+                                )
+                            }
                             NuvioPrimaryButton(
                                 text = stringResource(Res.string.profile_remove_pin_lock),
-                                onClick = { showPinClear = true },
+                                onClick = { lock.open(ProfileLockRequest.RemovePin(currentProfile)) },
                             )
                         } else {
                             NuvioPrimaryButton(
                                 text = stringResource(Res.string.profile_set_pin_lock),
-                                onClick = { showPinSetup = true },
+                                onClick = { currentProfile?.let { lock.open(ProfileLockRequest.SetPin(it)) } },
                             )
                         }
                     }
@@ -474,30 +495,6 @@ fun ProfileEditScreen(
         },
         onDismiss = { showDeleteConfirm = false },
     )
-
-    if (showPinSetup && currentProfile != null) {
-        PinSetupDialog(
-            profileIndex = currentProfile.profileIndex,
-            hasExistingPin = currentProfile.pinEnabled,
-            onDone = {
-                showPinSetup = false
-            },
-            onDismiss = { showPinSetup = false },
-        )
-    }
-
-    if (showPinClear && currentProfile != null) {
-        PinEntryDialog(
-            profileName = stringResource(Res.string.profile_remove_pin_for, currentProfile.name),
-            onVerify = { pin -> ProfileRepository.clearPin(currentProfile.profileIndex, pin) },
-            onVerified = {
-                showPinClear = false
-            },
-            onDismiss = {
-                showPinClear = false
-            },
-        )
-    }
 }
 
 @Composable
@@ -691,6 +688,7 @@ private fun ProfileOptionRow(
     title: String,
     description: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     Row(
@@ -717,6 +715,7 @@ private fun ProfileOptionRow(
         Spacer(modifier = Modifier.width(12.dp))
         Switch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
@@ -728,41 +727,9 @@ private fun ProfileOptionRow(
     }
 }
 
+/** Read again whenever the screen comes back, because fingerprints are saved in the phone's settings. */
 @Composable
-fun PinSetupDialog(
-    profileIndex: Int,
-    hasExistingPin: Boolean,
-    onDone: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var step by remember { mutableStateOf(if (hasExistingPin) "current" else "new") }
-    var currentPin by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-
-    when (step) {
-        "current" -> PinEntryDialog(
-            profileName = stringResource(Res.string.profile_enter_current_pin),
-            onVerify = { pin -> ProfileRepository.verifyPin(profileIndex, pin) },
-            onVerified = { pin ->
-                currentPin = pin
-                step = "new"
-            },
-            onDismiss = onDismiss,
-        )
-
-        "new" -> PinEntryDialog(
-            profileName = stringResource(Res.string.profile_enter_new_pin),
-            onVerify = { pin ->
-                ProfileRepository.setPin(
-                    profileIndex = profileIndex,
-                    pin = pin,
-                    currentPin = currentPin.ifEmpty { null },
-                )
-            },
-            onVerified = {
-                onDone()
-            },
-            onDismiss = onDismiss,
-        )
-    }
+private fun rememberFingerprintSupport(): FingerprintSupport {
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsStateWithLifecycle()
+    return remember(lifecycle) { ProfileRepository.fingerprint.support() }
 }

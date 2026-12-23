@@ -1,16 +1,11 @@
 package com.nuvio.app.features.profiles
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -32,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
@@ -77,7 +70,6 @@ import com.nuvio.app.isIos
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
-import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.max
 import kotlin.math.min
@@ -108,7 +100,7 @@ fun ProfileSwitcherTab(
     var showPopup by remember { mutableStateOf(false) }
     // Keep popup composed while exit animation plays
     var popupVisible by remember { mutableStateOf(false) }
-    var pinProfile by remember { mutableStateOf<NuvioProfile?>(null) }
+    val lock = LocalProfileLock.current
     var dragTargetProfileIndex by remember { mutableStateOf<Int?>(null) }
     var triggerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val profileBubbleBounds = remember(profiles.map { it.profileIndex }) {
@@ -140,10 +132,10 @@ fun ProfileSwitcherTab(
     }
 
     fun chooseProfile(profile: NuvioProfile) {
+        showPopup = false
         if (profile.pinEnabled) {
-            pinProfile = profile
+            lock.open(ProfileLockRequest.Unlock(profile) { onProfileSelected(profile) })
         } else {
-            showPopup = false
             onProfileSelected(profile)
         }
     }
@@ -192,7 +184,6 @@ fun ProfileSwitcherTab(
                 popupTranslateY.animateTo(30f, tween(200, easing = FastOutSlowInEasing))
                 // Remove from composition after animation completes
                 popupVisible = false
-                pinProfile = null
                 dragTargetProfileIndex = null
             }
         }
@@ -277,8 +268,6 @@ fun ProfileSwitcherTab(
                             profiles.forEachIndexed { index, profile ->
                                 val isActive =
                                     profile.profileIndex == activeProfile?.profileIndex
-                                val isPinTarget =
-                                    pinProfile?.profileIndex == profile.profileIndex
                                 val isDragTarget =
                                     dragTargetProfileIndex == profile.profileIndex
 
@@ -286,7 +275,7 @@ fun ProfileSwitcherTab(
                                     profile = profile,
                                     avatars = avatars,
                                     isActive = isActive,
-                                    isSelected = isPinTarget || isDragTarget,
+                                    isSelected = isDragTarget,
                                     delayMs = index * 50,
                                     onBoundsChanged = { bounds ->
                                         profileBubbleBounds[profile.profileIndex] = bounds
@@ -303,32 +292,6 @@ fun ProfileSwitcherTab(
                                     onClick = {
                                         showPopup = false
                                         onAddProfileRequested()
-                                    },
-                                )
-                            }
-                        }
-
-                        // Inline PIN entry for locked profiles
-                        AnimatedVisibility(
-                            visible = pinProfile != null,
-                            enter = expandVertically(
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioLowBouncy,
-                                    stiffness = Spring.StiffnessMediumLow,
-                                ),
-                            ) + fadeIn(tween(200)),
-                            exit = shrinkVertically(tween(150)) + fadeOut(tween(100)),
-                        ) {
-                            pinProfile?.let { profile ->
-                                InlinePinEntry(
-                                    profileName = profile.name,
-                                    onVerified = {
-                                        onProfileSelected(profile)
-                                        showPopup = false
-                                    },
-                                    onCancel = { pinProfile = null },
-                                    verifyPin = { pin ->
-                                        ProfileRepository.verifyPin(profile.profileIndex, pin)
                                     },
                                 )
                             }
@@ -359,7 +322,6 @@ fun NativeProfileSwitcherPopup(
 
     var showPopup by remember { mutableStateOf(false) }
     var popupVisible by remember { mutableStateOf(false) }
-    var pinProfile by remember { mutableStateOf<NuvioProfile?>(null) }
 
     LaunchedEffect(Unit) {
         AvatarRepository.refreshAvatars()
@@ -379,12 +341,14 @@ fun NativeProfileSwitcherPopup(
         }
     }
 
+    val lock = LocalProfileLock.current
+
     fun chooseProfile(profile: NuvioProfile) {
+        showPopup = false
+        onDismissRequest()
         if (profile.pinEnabled) {
-            pinProfile = profile
+            lock.open(ProfileLockRequest.Unlock(profile) { onProfileSelected(profile) })
         } else {
-            showPopup = false
-            onDismissRequest()
             onProfileSelected(profile)
         }
     }
@@ -421,7 +385,6 @@ fun NativeProfileSwitcherPopup(
             launch {
                 popupTranslateY.animateTo(30f, tween(200, easing = FastOutSlowInEasing))
                 popupVisible = false
-                pinProfile = null
             }
         }
     }
@@ -468,7 +431,7 @@ fun NativeProfileSwitcherPopup(
                                         profile = profile,
                                         avatars = avatars,
                                         isActive = profile.profileIndex == activeProfile?.profileIndex,
-                                        isSelected = pinProfile?.profileIndex == profile.profileIndex,
+                                        isSelected = false,
                                         delayMs = index * 50,
                                         onBoundsChanged = {},
                                         onClick = { chooseProfile(profile) },
@@ -482,32 +445,6 @@ fun NativeProfileSwitcherPopup(
                                             showPopup = false
                                             onDismissRequest()
                                             onAddProfileRequested()
-                                        },
-                                    )
-                                }
-                            }
-
-                            AnimatedVisibility(
-                                visible = pinProfile != null,
-                                enter = expandVertically(
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioLowBouncy,
-                                        stiffness = Spring.StiffnessMediumLow,
-                                    ),
-                                ) + fadeIn(tween(200)),
-                                exit = shrinkVertically(tween(150)) + fadeOut(tween(100)),
-                            ) {
-                                pinProfile?.let { profile ->
-                                    InlinePinEntry(
-                                        profileName = profile.name,
-                                        onVerified = {
-                                            showPopup = false
-                                            onDismissRequest()
-                                            onProfileSelected(profile)
-                                        },
-                                        onCancel = { pinProfile = null },
-                                        verifyPin = { pin ->
-                                            ProfileRepository.verifyPin(profile.profileIndex, pin)
                                         },
                                     )
                                 }
@@ -654,9 +591,11 @@ private fun PopupProfileBubble(
             .padding(NuvioTokens.Space.s4),
     ) {
         Box(
-            modifier = Modifier.size(52.dp).supporterAvatarRing(compact = true),
+            modifier = Modifier.size(54.dp),
             contentAlignment = Alignment.Center,
         ) {
+            ProfileListRing(locked = profile.pinEnabled, modifier = Modifier.matchParentSize(), compact = true)
+
             Box(
                 modifier = Modifier
                     .size(48.dp)
@@ -713,42 +652,36 @@ private fun PopupProfileBubble(
                     )
                 }
             }
-
-            // Lock badge for PIN-protected profiles
-            if (profile.pinEnabled) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(18.dp)
-                        .clip(tokens.shapes.avatar)
-                        .background(tokens.colors.surfacePopover)
-                        .border(tokens.borders.thin + NuvioTokens.Space.hairline, tokens.colors.surfaceSheet, tokens.shapes.avatar),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = tokens.colors.textMuted,
-                        modifier = Modifier.size(10.dp),
-                    )
-                }
-            }
         }
 
         Spacer(modifier = Modifier.height(NuvioTokens.Space.s4))
 
-        Text(
-            text = profile.name.ifBlank {
-                stringResource(Res.string.profile_label_number, profile.profileIndex)
-            },
-            style = MaterialTheme.typography.labelSmall.copy(fontSize = NuvioTokens.Type.labelXs),
-            color = if (isSelected) tokens.colors.accent else tokens.colors.textMuted,
-            fontWeight = if (isActive || isSelected) FontWeight.Bold else FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Row(
             modifier = Modifier.width(56.dp),
-        )
+            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val labelColor = if (isSelected) tokens.colors.accent else tokens.colors.textMuted
+            if (profile.pinEnabled) {
+                Icon(
+                    imageVector = Icons.Rounded.Lock,
+                    contentDescription = stringResource(Res.string.profile_locked),
+                    tint = labelColor,
+                    modifier = Modifier.size(9.dp),
+                )
+            }
+            Text(
+                text = profile.name.ifBlank {
+                    stringResource(Res.string.profile_label_number, profile.profileIndex)
+                },
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = NuvioTokens.Type.labelXs),
+                color = labelColor,
+                fontWeight = if (isActive || isSelected) FontWeight.Bold else FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -761,204 +694,6 @@ private fun LayoutCoordinates.boundsOnScreen(): Rect {
         right = max(topLeft.x, bottomRight.x),
         bottom = max(topLeft.y, bottomRight.y),
     )
-}
-
-/**
- * Compact inline PIN entry shown inside the popup when a PIN-protected
- * profile is tapped.
- */
-@Composable
-private fun InlinePinEntry(
-    profileName: String,
-    onVerified: () -> Unit,
-    onCancel: () -> Unit,
-    verifyPin: suspend (String) -> PinVerifyResult,
-) {
-    val tokens = MaterialTheme.nuvio
-    var pin by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-    var isVerifying by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val haptic = LocalHapticFeedback.current
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(top = tokens.spacing.cardPadding),
-    ) {
-        Text(
-            text = stringResource(Res.string.pin_enter_for, profileName),
-            style = MaterialTheme.typography.labelMedium,
-            color = tokens.colors.textMuted,
-        )
-
-        Spacer(modifier = Modifier.height(NuvioTokens.Space.s14))
-
-        // PIN dots with bounce animation
-        Row(horizontalArrangement = Arrangement.spacedBy(tokens.spacing.listGap)) {
-            repeat(4) { index ->
-                val filled = index < pin.length
-                val dotScale = remember { Animatable(1f) }
-                LaunchedEffect(filled) {
-                    if (filled) {
-                        dotScale.snapTo(1.4f)
-                        dotScale.animateTo(
-                            1f,
-                            spring(
-                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessHigh,
-                            ),
-                        )
-                    }
-                }
-
-                val dotColor = when {
-                    error != null -> tokens.colors.danger
-                    filled -> tokens.colors.accent
-                    else -> tokens.colors.borderDefault
-                }
-                Box(
-                    modifier = Modifier
-                        .graphicsLayer {
-                            scaleX = dotScale.value
-                            scaleY = dotScale.value
-                        }
-                        .size(NuvioTokens.Space.s14)
-                        .clip(tokens.shapes.avatar)
-                        .then(
-                            if (filled) Modifier.background(dotColor)
-                            else Modifier.border(tokens.borders.medium, dotColor, tokens.shapes.avatar),
-                        ),
-                )
-            }
-        }
-
-        // Error text
-        AnimatedVisibility(
-            visible = error != null,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            Text(
-                text = error.orEmpty(),
-                style = MaterialTheme.typography.bodySmall,
-                color = tokens.colors.danger,
-                modifier = Modifier.padding(top = tokens.spacing.controlGap),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(NuvioTokens.Space.s14))
-
-        // Compact number pad
-        CompactPinKeypad(
-            onDigit = { digit ->
-                if (pin.length < 4 && !isVerifying) {
-                    error = null
-                    pin += digit
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    if (pin.length == 4) {
-                        isVerifying = true
-                        scope.launch {
-                            val result = verifyPin(pin)
-                            if (result.unlocked) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onVerified()
-                            } else {
-                                error = if (result.retryAfterSeconds > 0) {
-                                    getString(Res.string.pin_locked_try_again, result.retryAfterSeconds)
-                                } else {
-                                    getString(Res.string.pin_incorrect)
-                                }
-                                pin = ""
-                            }
-                            isVerifying = false
-                        }
-                    }
-                }
-            },
-            onBackspace = {
-                if (pin.isNotEmpty() && !isVerifying) {
-                    pin = pin.dropLast(1)
-                    error = null
-                }
-            },
-        )
-
-        Spacer(modifier = Modifier.height(tokens.spacing.controlGap))
-
-        Text(
-            text = stringResource(Res.string.pin_cancel),
-            style = MaterialTheme.typography.labelMedium,
-            color = tokens.colors.accent,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier
-                .clip(tokens.shapes.compactCard)
-                .clickable(onClick = onCancel)
-                .padding(horizontal = tokens.spacing.cardPadding, vertical = NuvioTokens.Space.s6),
-        )
-    }
-}
-
-@Composable
-private fun CompactPinKeypad(
-    onDigit: (String) -> Unit,
-    onBackspace: () -> Unit,
-) {
-    val tokens = MaterialTheme.nuvio
-    val rows = listOf(
-        listOf("1", "2", "3"),
-        listOf("4", "5", "6"),
-        listOf("7", "8", "9"),
-        listOf("", "0", "⌫"),
-    )
-
-    Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap)) {
-        rows.forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap, Alignment.CenterHorizontally),
-            ) {
-                row.forEach { key ->
-                    when (key) {
-                        "" -> Spacer(modifier = Modifier.size(tokens.components.avatarSize))
-                        "⌫" -> {
-                            Box(
-                                modifier = Modifier
-                                    .size(tokens.components.avatarSize)
-                                    .clip(tokens.shapes.avatar)
-                                    .background(tokens.colors.surfaceCard)
-                                    .clickable(onClick = onBackspace),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Backspace,
-                                    contentDescription = stringResource(Res.string.pin_backspace),
-                                    tint = tokens.colors.textPrimary,
-                                    modifier = Modifier.size(tokens.icons.md),
-                                )
-                            }
-                        }
-                        else -> {
-                            Box(
-                                modifier = Modifier
-                                    .size(tokens.components.avatarSize)
-                                    .clip(tokens.shapes.avatar)
-                                    .background(tokens.colors.surfaceCard)
-                                    .clickable { onDigit(key) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = key,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = tokens.colors.textPrimary,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable

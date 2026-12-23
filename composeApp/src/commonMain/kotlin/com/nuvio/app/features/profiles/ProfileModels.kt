@@ -45,6 +45,8 @@ data class PinVerifyResult(
     val unlocked: Boolean = false,
     @SerialName("retry_after_seconds") val retryAfterSeconds: Int = 0,
     val message: String? = null,
+    /** The PIN was checked and it is not this one, unlike a check that couldn't run or was locked out. */
+    @Transient val wrongPin: Boolean = false,
 )
 
 data class ProfileState(
