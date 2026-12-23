@@ -39,8 +39,8 @@ internal class AnivioDownloadWorker(
 
         while (!isStopped) {
             val status = when (kind) {
-                DownloadWorkKind.ANIME -> DownloadsRepository.statusForWorker(downloadId)
-                DownloadWorkKind.MANGA -> MangaDownloadsRepository.statusForWorker(downloadId)
+                DownloadWorkKind.ANIME -> DownloadsRepository.keepRunningForWorker(downloadId)
+                DownloadWorkKind.MANGA -> MangaDownloadsRepository.keepRunningForWorker(downloadId)
             } ?: return Result.success()
             when (status) {
                 DownloadStatus.Completed -> {

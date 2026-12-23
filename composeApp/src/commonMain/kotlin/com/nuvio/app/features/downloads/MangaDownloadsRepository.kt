@@ -38,16 +38,21 @@ object MangaDownloadsRepository {
     }
 
     fun onProfileChanged() {
-        activeJobs.values.forEach(Job::cancel)
-        activeJobs.clear()
+        cancelActiveJobs()
         loadFromDisk()
     }
 
     fun clearLocalState() {
-        activeJobs.values.forEach(Job::cancel)
-        activeJobs.clear()
+        cancelActiveJobs()
         hasLoaded = false
         _uiState.value = MangaDownloadsUiState()
+    }
+
+    /** Forgets the jobs before cancelling them, so that they leave the list to whoever loads it next. */
+    private fun cancelActiveJobs() {
+        val jobs = activeJobs.values.toList()
+        activeJobs.clear()
+        jobs.forEach(Job::cancel)
     }
 
     fun findDownload(
@@ -148,7 +153,13 @@ object MangaDownloadsRepository {
         return true
     }
 
-    internal fun statusForWorker(downloadId: String): DownloadStatus? {
+    /** See [DownloadsRepository.keepRunningForWorker]. */
+    internal fun keepRunningForWorker(downloadId: String): DownloadStatus? {
+        if (statusForWorker(downloadId) == DownloadStatus.Queued) runDownloadForWorker(downloadId)
+        return statusForWorker(downloadId)
+    }
+
+    private fun statusForWorker(downloadId: String): DownloadStatus? {
         ensureLoaded()
         return _uiState.value.items.firstOrNull { it.id == downloadId }?.status
     }
@@ -198,6 +209,8 @@ object MangaDownloadsRepository {
 
     private fun startDownload(item: MangaDownloadItem, provider: PluginScraper) {
         val job = scope.launch(start = CoroutineStart.LAZY) {
+            // False once the download was stopped, also when a newer job has taken it over since.
+            fun isCurrentJob() = activeJobs[item.id] === coroutineContext[Job]
             try {
                 val remotePages = PluginRepository.getMangaChapterPages(provider, item.chapterId)
                     .getOrElse { error(it.message ?: "Unable to load manga pages.") }
@@ -251,15 +264,19 @@ object MangaDownloadsRepository {
                     )
                 }
             } catch (cancelled: CancellationException) {
-                mutateItem(item.id) { current ->
-                    if (current.status == DownloadStatus.Downloading) {
-                        current.copy(status = DownloadStatus.Paused, updatedAtEpochMs = DownloadsClock.nowEpochMs())
-                    } else {
-                        current
+                if (isCurrentJob()) {
+                    mutateItem(item.id) { current ->
+                        if (current.status == DownloadStatus.Downloading) {
+                            current.copy(status = DownloadStatus.Paused, updatedAtEpochMs = DownloadsClock.nowEpochMs())
+                        } else {
+                            current
+                        }
                     }
                 }
                 throw cancelled
             } catch (error: Throwable) {
+                // Stopping a provider or a request can surface here as an error.
+                ensureActive()
                 mutateItem(item.id) { current ->
                     current.copy(
                         status = DownloadStatus.Failed,
@@ -268,7 +285,7 @@ object MangaDownloadsRepository {
                     )
                 }
             } finally {
-                activeJobs.remove(item.id)
+                if (isCurrentJob()) activeJobs.remove(item.id)
                 pumpQueue()
             }
         }
