@@ -27,6 +27,14 @@ class UserAgentFallbackTest {
     }
 
     @Test
+    fun aDownloadedFileHasNoHostToLookUp() {
+        assertEquals(
+            emptyMap(),
+            PlayerPlaybackNetworking.resolvePlaybackHeadersForUrl("file:/storage/emulated/0/Download/episode.mkv", emptyMap()),
+        )
+    }
+
+    @Test
     fun retriesWithFallbackUserAgentOn428AndRemembersHost() {
         val seenUserAgents = mutableListOf<String?>()
         val client = OkHttpClient.Builder()

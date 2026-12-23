@@ -9,6 +9,8 @@ internal actual object DownloadSettingsStorage {
     private const val keyDefaultServer = "default_download_server"
     private const val keyRemoveWatched = "remove_watched_downloaded_episodes"
 
+    private const val keyPublicFolder = "save_downloads_to_public_folder"
+
     private var preferences: SharedPreferences? = null
 
     fun initialize(context: Context) {
@@ -32,5 +34,14 @@ internal actual object DownloadSettingsStorage {
 
     actual fun saveRemoveWatchedEpisodes(enabled: Boolean) {
         preferences?.edit()?.putBoolean(ProfileScopedKey.of(keyRemoveWatched), enabled)?.apply()
+    }
+
+    actual fun loadSaveToPublicFolder(): Boolean? {
+        val key = ProfileScopedKey.of(keyPublicFolder)
+        return preferences?.takeIf { it.contains(key) }?.getBoolean(key, false)
+    }
+
+    actual fun saveSaveToPublicFolder(enabled: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(keyPublicFolder), enabled)?.apply()
     }
 }

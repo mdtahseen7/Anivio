@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.i18n.localizedByteUnit
 import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
@@ -75,6 +76,44 @@ fun DownloadsScreen(
         MangaDownloadsRepository.uiState
     }.collectAsStateWithLifecycle()
 
+    val publicMoves by DownloadsRepository.publicMoves.collectAsStateWithLifecycle()
+    val downloadStartedText = stringResource(Res.string.downloads_enqueue_started)
+    val permissionRefusedText = stringResource(Res.string.downloads_public_folder_permission_refused)
+
+    // Files and the permission can change in other apps while this screen is in the background.
+    LifecycleResumeEffect(Unit) {
+        DownloadSettingsRepository.refreshPublicFolderAccess()
+        DownloadsRepository.refreshMissingFiles()
+        onPauseOrDispose { }
+    }
+    val requestPublicFolderPermission = rememberPublicFolderPermissionRequest { granted ->
+        if (granted) {
+            DownloadSettingsRepository.setSaveToPublicFolder(true)
+            DownloadsRepository.refreshMissingFiles()
+            DownloadsRepository.moveFinishedDownloads()
+        } else {
+            NuvioToastController.show(permissionRefusedText)
+        }
+    }
+    val onSaveToPublicFolderChange: (Boolean) -> Unit = { enabled ->
+        if (enabled && PublicDownloadsFolder.access() == PublicFolderAccess.NeedsPermission) {
+            requestPublicFolderPermission()
+        } else {
+            DownloadSettingsRepository.setSaveToPublicFolder(enabled)
+            DownloadsRepository.moveFinishedDownloads()
+        }
+    }
+    val onDownloadAgain: (DownloadItem) -> Unit = { item ->
+        // Without the permission the file may well be there, only out of reach.
+        if (PublicDownloadsFolder.contains(item.localFileUri) &&
+            PublicDownloadsFolder.access() == PublicFolderAccess.NeedsPermission
+        ) {
+            requestPublicFolderPermission()
+        } else {
+            DownloadsRepository.downloadMissingAgain(item.id) { NuvioToastController.show(downloadStartedText) }
+        }
+    }
+
     val completedEpisodes = remember(uiState.items) {
         uiState.completedItems
             .filter { it.isEpisode }
@@ -123,7 +162,11 @@ fun DownloadsScreen(
                     mangaUiState = mangaUiState,
                     defaultServerName = downloadSettings.defaultServerAddonName,
                     removeWatchedEpisodes = downloadSettings.removeWatchedEpisodes,
+                    saveToPublicFolder = downloadSettings.saveToPublicFolder,
+                    publicMoves = publicMoves,
+                    onSaveToPublicFolderChange = onSaveToPublicFolderChange,
                     onPickDefaultServer = { showServerPicker = true },
+                    onDownloadAgain = onDownloadAgain,
                     onOpenDownload = onOpenDownload,
                     onOpenShow = { showId, title ->
                         onNavigateToShow?.invoke(showId, title) ?: run { selectedShowId = showId }
@@ -142,7 +185,9 @@ fun DownloadsScreen(
             downloadsShowContent(
                 showId = selectedShowId.orEmpty(),
                 episodes = completedEpisodes,
+                missingIds = uiState.missingIds,
                 onOpenDownload = onOpenDownload,
+                onDownloadAgain = onDownloadAgain,
                 onDeleteDownload = { downloadPendingDeletionId = it },
             )
         }
@@ -255,7 +300,11 @@ private fun LazyListScope.downloadsRootContent(
     mangaUiState: MangaDownloadsUiState,
     defaultServerName: String?,
     removeWatchedEpisodes: Boolean,
+    saveToPublicFolder: Boolean,
+    publicMoves: PublicMovesUiState,
+    onSaveToPublicFolderChange: (Boolean) -> Unit,
     onPickDefaultServer: () -> Unit,
+    onDownloadAgain: (DownloadItem) -> Unit,
     onOpenDownload: (DownloadItem) -> Unit,
     onOpenShow: (showId: String, title: String) -> Unit,
     onDeleteDownload: (String) -> Unit,
@@ -292,6 +341,29 @@ private fun LazyListScope.downloadsRootContent(
                 isTablet = false,
                 onCheckedChange = DownloadSettingsRepository::setRemoveWatchedEpisodes,
             )
+        }
+    }
+    if (PublicDownloadsFolder.access() != PublicFolderAccess.Unsupported) {
+        item {
+            Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.nuvio.colors.surface) {
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.downloads_public_folder),
+                    description = stringResource(Res.string.downloads_public_folder_description),
+                    checked = saveToPublicFolder,
+                    isTablet = false,
+                    onCheckedChange = onSaveToPublicFolderChange,
+                )
+            }
+        }
+        val outsidePublicFolder = uiState.availableItems.count { !PublicDownloadsFolder.contains(it.localFileUri) }
+        if (saveToPublicFolder && outsidePublicFolder > 0) {
+            item {
+                MoveToPublicFolderRow(
+                    waitingCount = outsidePublicFolder,
+                    moves = publicMoves,
+                    onMove = DownloadsRepository::moveAllToPublicFolder,
+                )
+            }
         }
     }
 
@@ -336,10 +408,11 @@ private fun LazyListScope.downloadsRootContent(
         ) { item ->
             DownloadRow(
                 item = item,
+                missing = uiState.isMissing(item),
                 onOpen = { onOpenDownload(item) },
                 onPause = { DownloadsRepository.pauseDownload(item.id) },
                 onResume = { DownloadsRepository.resumeDownload(item.id) },
-                onRetry = { DownloadsRepository.retryDownload(item.id) },
+                onRetry = { onDownloadAgain(item) },
                 onDelete = { onDeleteDownload(item.id) },
             )
         }
@@ -353,11 +426,15 @@ private fun LazyListScope.downloadsRootContent(
             items = completedShows,
             key = { (item, _) -> item.parentMetaId },
         ) { (item, episodes) ->
+            val missingCount = episodes.count(uiState::isMissing)
             DownloadedSeriesCard(
                 title = item.title,
                 poster = item.poster ?: item.background,
-                subtitle = stringResource(Res.string.downloads_episode_count, episodes.size),
-                size = formatBytes(episodes.sumOf { it.totalBytes ?: it.downloadedBytes }),
+                subtitle = listOfNotNull(
+                    stringResource(Res.string.downloads_episode_count, episodes.size - missingCount),
+                    if (missingCount > 0) stringResource(Res.string.downloads_missing_count, missingCount) else null,
+                ).joinToString(" • "),
+                size = formatBytes(episodes.filterNot(uiState::isMissing).sumOf { it.totalBytes ?: it.downloadedBytes }),
                 onClick = { onOpenShow(item.parentMetaId, item.title) },
             )
 
@@ -497,7 +574,9 @@ private fun mangaDownloadStatusText(item: MangaDownloadItem): String = when (ite
 private fun LazyListScope.downloadsShowContent(
     showId: String,
     episodes: List<DownloadItem>,
+    missingIds: Set<String>,
     onOpenDownload: (DownloadItem) -> Unit,
+    onDownloadAgain: (DownloadItem) -> Unit,
     onDeleteDownload: (String) -> Unit,
 ) {
     val showEpisodes = episodes
@@ -543,10 +622,11 @@ private fun LazyListScope.downloadsShowContent(
         ) { item ->
             DownloadRow(
                 item = item,
+                missing = item.id in missingIds,
                 onOpen = { onOpenDownload(item) },
                 onPause = { DownloadsRepository.pauseDownload(item.id) },
                 onResume = { DownloadsRepository.resumeDownload(item.id) },
-                onRetry = { DownloadsRepository.retryDownload(item.id) },
+                onRetry = { onDownloadAgain(item) },
                 onDelete = { onDeleteDownload(item.id) },
             )
         }
@@ -556,6 +636,7 @@ private fun LazyListScope.downloadsShowContent(
 @Composable
 private fun DownloadRow(
     item: DownloadItem,
+    missing: Boolean = false,
     onOpen: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
@@ -568,11 +649,12 @@ private fun DownloadRow(
         subtitle = downloadDisplaySubtitle(item, title),
         artwork = item.episodeThumbnail ?: item.background ?: item.poster,
         portrait = false,
-        status = item.status,
-        statusText = statusText(item),
+        // Shown like a failed download: the retry button gets the file back.
+        status = if (missing) DownloadStatus.Failed else item.status,
+        statusText = if (missing) stringResource(Res.string.downloads_status_missing) else statusText(item),
         progress = item.progressFraction,
         knownProgress = (item.totalBytes ?: 0L) > 0L,
-        playable = item.isPlayable,
+        playable = item.isPlayable && !missing,
         onOpen = onOpen,
         onPause = onPause,
         onResume = onResume,

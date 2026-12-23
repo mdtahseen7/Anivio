@@ -12,4 +12,7 @@
     <files-path
         name="nuvio_downloads"
         path="downloads/" />
+    <external-path
+        name="anivio_public_downloads"
+        path="Download/Anivio/" />
 </paths>

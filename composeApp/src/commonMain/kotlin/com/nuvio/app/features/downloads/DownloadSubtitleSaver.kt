@@ -20,6 +20,8 @@ internal suspend fun saveStreamSubtitles(
     hlsPlaylistUrl: String? = null,
     hlsHeaders: Map<String, String> = emptyMap(),
 ): List<DownloadedSubtitle> {
+    // Every download gets its own files, so deleting one never takes the subtitles of another.
+    val uniqueBaseName = "${baseFileName}_${DownloadsClock.nowEpochMs().toString(36)}"
     val saved = mutableListOf<DownloadedSubtitle>()
     var index = 0
 
@@ -31,8 +33,8 @@ internal suspend fun saveStreamSubtitles(
     subtitles.forEach { sub ->
         val url = sub.url.trim().takeIf { it.isNotBlank() } ?: return@forEach
         val subHeaders = sub.headers.orEmpty().ifEmpty { hlsHeaders }.withDefaultDownloadHeaders()
-        saveOneSubtitle(url, subHeaders, sub.language, sub.name, baseFileName, index)
-            ?.let { saved += it; index++ }
+        saveOneSubtitle(url, subHeaders, sub.language, sub.name, uniqueBaseName, index)
+            ?.let { saved += it.copy(sourceUrl = url, sourceHeaders = sub.headers.orEmpty()); index++ }
     }
 
     // Subtitle tracks embedded in the HLS manifest (#EXT-X-MEDIA:TYPE=SUBTITLES). These are what
@@ -53,7 +55,7 @@ internal suspend fun saveStreamSubtitles(
                 language = track.language,
                 name = track.name,
                 extension = "vtt",
-                baseFileName = baseFileName,
+                baseFileName = uniqueBaseName,
                 index = index,
             )?.let { saved += it; index++ }
         }
@@ -71,7 +73,7 @@ internal suspend fun saveStreamSubtitles(
         addonSubs.forEach { sub ->
             val url = sub.url.trim().takeIf { it.isNotBlank() } ?: return@forEach
             if (!existingUrls.add(url)) return@forEach
-            saveOneSubtitle(url, emptyMap(), sub.language, sub.addonName, baseFileName, index)
+            saveOneSubtitle(url, emptyMap(), sub.language, sub.addonName, uniqueBaseName, index)
                 ?.let { saved += it; index++ }
         }
     }

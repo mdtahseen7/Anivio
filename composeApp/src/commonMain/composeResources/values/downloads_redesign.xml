@@ -14,4 +14,15 @@
     <string name="downloads_manga_empty_title">Your next chapter, offline</string>
     <string name="downloads_manga_empty_hint">Download manga chapters and take your reading with you.</string>
     <string name="downloads_manga_saved">Saved chapters</string>
+    <string name="downloads_public_folder">Save to the Download folder</string>
+    <string name="downloads_public_folder_description">Finished episodes and movies go to Download/Anivio, where other apps can open them. Manga stays inside Anivio.</string>
+    <string name="downloads_public_folder_move">Move %1$d download(s) to Download/Anivio</string>
+    <string name="downloads_public_folder_move_description">Still inside Anivio, where other apps can&apos;t see them. They keep playing here after the move.</string>
+    <string name="downloads_public_folder_moving">Moving to Download/Anivio • %1$d left</string>
+    <string name="downloads_public_folder_moving_description">You can keep using Anivio.</string>
+    <string name="downloads_public_folder_storage_full">Not enough storage to move them. They still play here. Free up some space, then tap to try again.</string>
+    <string name="downloads_public_folder_failed">They couldn&apos;t be moved, but they still play here. Tap to try again.</string>
+    <string name="downloads_public_folder_permission_refused">Anivio needs storage access for that. You can allow it in your phone&apos;s settings.</string>
+    <string name="downloads_status_missing">File moved or deleted outside Anivio. Download it again?</string>
+    <string name="downloads_missing_count">%1$d missing</string>
 </resources>

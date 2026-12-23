@@ -194,7 +194,8 @@ internal object PlayerPlaybackNetworking {
     internal fun resolvePlaybackHeadersForUrl(url: String, headers: Map<String, String>): Map<String, String> =
         if (isFallbackUserAgentHost(url) && canReplaceUserAgent(headers)) withFallbackUserAgent(headers) else headers
 
-    internal fun isFallbackUserAgentHost(url: String): Boolean = url.httpHost() in fallbackUaHosts
+    // A downloaded file has no host, and the set throws when it is asked for null.
+    internal fun isFallbackUserAgentHost(url: String): Boolean = url.httpHost()?.let(fallbackUaHosts::contains) ?: false
 
     internal fun rememberFallbackUserAgentHost(url: String) {
         url.httpHost()?.let(::rememberFallbackHostName)

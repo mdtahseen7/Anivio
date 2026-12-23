@@ -199,7 +199,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         val finishedOfflinePlayback = remember(playbackProfileId, offlineSource) { mutableStateOf(false) }
         if (offlineSource != null) {
             DisposableEffect(playbackProfileId, offlineSource) {
+                DownloadsRepository.onPlaybackStarted(offlineSource)
                 onDispose {
+                    DownloadsRepository.onPlaybackEnded(offlineSource)
                     if (finishedOfflinePlayback.value) {
                         DownloadsRepository.removeWatchedEpisodeAfterPlayback(playbackProfileId, offlineSource)
                     }

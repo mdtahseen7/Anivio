@@ -1779,7 +1779,7 @@ private class NuvioLibmpvView(
         }
         currentExternalSubtitles.forEachIndexed { index, subtitle ->
             val flag = if (index == 0) "auto" else "cached"
-            mpv.command("sub-add", subtitle.url, flag)
+            mpv.command("sub-add", subtitle.url.toMpvSource(), flag)
         }
         setPausedNow(!playWhenReady)
     }
@@ -2031,7 +2031,7 @@ private class NuvioLibmpvView(
             }
 
             override fun setSubtitleUri(url: String) {
-                executeMpv { mpv.command("sub-add", url, "select") }
+                executeMpv { mpv.command("sub-add", url.toMpvSource(), "select") }
             }
 
             override fun clearExternalSubtitle() {

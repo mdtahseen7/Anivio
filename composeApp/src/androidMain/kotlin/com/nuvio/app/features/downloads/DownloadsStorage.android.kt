@@ -25,6 +25,13 @@ internal actual object DownloadsStorage {
             ?.apply()
     }
 
+    actual fun savePayloadNow(payload: String): Boolean =
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(payloadKey), payload)
+            ?.commit()
+            ?: false
+
     actual fun loadMangaPayload(): String? =
         preferences?.getString(ProfileScopedKey.of(mangaPayloadKey), null)
 

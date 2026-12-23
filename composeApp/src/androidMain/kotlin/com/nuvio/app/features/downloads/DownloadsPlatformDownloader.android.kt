@@ -2,6 +2,8 @@ package com.nuvio.app.features.downloads
 
 import android.content.Context
 import android.content.Intent
+import android.os.Environment
+import android.provider.DocumentsContract
 import androidx.core.content.FileProvider
 import com.nuvio.app.core.network.NetworkErrorInterceptor
 import kotlinx.coroutines.CancellationException
@@ -23,7 +25,6 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import java.io.File
 import java.io.FileOutputStream
-import java.net.URI
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
@@ -44,6 +45,7 @@ internal actual object DownloadsPlatformDownloader {
 
     fun initialize(context: Context) {
         appContext = context.applicationContext
+        PublicDownloadsFolder.initialize(context)
     }
 
     actual fun start(
@@ -197,12 +199,13 @@ internal actual object DownloadsPlatformDownloader {
     actual fun removeFile(localFileUri: String?): Boolean {
         if (localFileUri.isNullOrBlank()) return false
         val file = localFileUri.toLocalFileOrNull() ?: return false
-        return runCatching { file.delete() }.getOrDefault(false)
+        return runCatching { PublicDownloadsFolder.files?.delete(file) }.getOrNull() ?: false
     }
 
     actual fun removePartialFile(destinationFileName: String): Boolean {
         val context = appContext ?: return false
         val files = AndroidHlsDownloadFiles(File(context.filesDir, "downloads"), destinationFileName)
+        PublicDownloadsFolder.files?.deleteEverything(destinationFileName)
         // A run that was just cancelled can still finish a write, so clean up again when it has ended.
         runs.onCurrentRunEnd(destinationFileName) {
             files.discard()
@@ -224,7 +227,8 @@ internal actual object DownloadsPlatformDownloader {
     actual fun resolveLocalFileUri(localFileUri: String?, destinationFileName: String): String? {
         localFileUri
             ?.toLocalFileOrNull()
-            ?.takeIf { it.exists() }
+            // A file in the public folder can be there and still belong to another app.
+            ?.takeIf { it.exists() && it.canRead() }
             ?.let { return it.toURI().toString() }
 
         val context = appContext ?: return null
@@ -241,6 +245,7 @@ internal actual object DownloadsPlatformDownloader {
 
     actual fun openDownloadsDirectory(): Boolean {
         val context = appContext ?: return false
+        if (context.openPublicDownloadsFolder()) return true
         val downloadsDir = File(context.filesDir, "downloads").apply { mkdirs() }
         val uri = runCatching {
             FileProvider.getUriForFile(
@@ -286,14 +291,19 @@ private class AndroidDownloadsTaskHandle(
     }
 }
 
-private fun String.toLocalFileOrNull(): File? {
-    return runCatching {
-        if (startsWith("file:")) {
-            File(URI(this))
-        } else {
-            File(this)
-        }
-    }.getOrNull()
+/** Opens Download/Anivio in the phone's file app, when something is saved there. */
+private fun Context.openPublicDownloadsFolder(): Boolean {
+    val folder = PublicDownloadsFolder.files?.publicDirectory?.takeIf(File::isDirectory) ?: return false
+    @Suppress("DEPRECATION")
+    val storage = Environment.getExternalStorageDirectory()
+    val uri = DocumentsContract.buildDocumentUri(
+        "com.android.externalstorage.documents",
+        "primary:${folder.relativeTo(storage).path}",
+    )
+    val intent = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, DocumentsContract.Document.MIME_TYPE_DIR)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    return runCatching { startActivity(intent) }.isSuccess
 }
 
 private fun resolveTotalBytes(

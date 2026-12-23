@@ -5,4 +5,8 @@ internal expect object DownloadSettingsStorage {
     fun saveDefaultServerAddonName(name: String?)
     fun loadRemoveWatchedEpisodes(): Boolean
     fun saveRemoveWatchedEpisodes(enabled: Boolean)
+
+    /** Null until the user has chosen. */
+    fun loadSaveToPublicFolder(): Boolean?
+    fun saveSaveToPublicFolder(enabled: Boolean)
 }
