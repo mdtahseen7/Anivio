@@ -627,6 +627,10 @@ private fun MobileSettingsScreen(
 ) {
     val saveableStateHolder = rememberSaveableStateHolder()
     saveableStateHolder.SaveableStateProvider(page.name) {
+        if (page == SettingsPage.SupportersContributors) {
+            SupportersContributorsPage(onBack = onNavigateBack)
+            return@SaveableStateProvider
+        }
         var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
         var rootSearchVisible by rememberSaveable { mutableStateOf(true) }
         var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
@@ -777,7 +781,7 @@ private fun MobileSettingsScreen(
                         aboutContent(isTablet = false)
                     }
                 }
-                SettingsPage.SupportersContributors -> communityContent(isTablet = false)
+                SettingsPage.SupportersContributors -> Unit
                 SettingsPage.PrivacyPolicy -> privacyPolicyContent(
                     isTablet = false,
                 )
@@ -1092,6 +1096,10 @@ private fun TabletSettingsScreen(
         }
 
         saveableStateHolder.SaveableStateProvider(page.name) {
+            if (page == SettingsPage.SupportersContributors) {
+                SupportersContributorsPage(onBack = onNavigateBack, isTablet = true, topPadding = topOffset)
+                return@SaveableStateProvider
+            }
             var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
             var rootSearchVisible by rememberSaveable { mutableStateOf(true) }
             var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
@@ -1241,7 +1249,7 @@ private fun TabletSettingsScreen(
                             aboutContent(isTablet = true)
                         }
                     }
-                    SettingsPage.SupportersContributors -> communityContent(isTablet = true)
+                    SettingsPage.SupportersContributors -> Unit
                     SettingsPage.PrivacyPolicy -> privacyPolicyContent(
                         isTablet = true,
                     )
