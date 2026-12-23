@@ -5,6 +5,7 @@ import com.nuvio.app.core.anilist.AniListClient
 import com.nuvio.app.features.tracking.TrackingListStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.put
 
 /**
@@ -14,6 +15,10 @@ import kotlinx.serialization.json.put
  * `mediaId` — so there is no separate "add to list" call, and setting a status on a title the user
  * has never touched creates the entry. Removal is the one exception: it needs the entry id, which
  * only exists once the title is actually on a list.
+ *
+ * AniList answers a write with the entry as it now stands. That answer goes into the saved lists here,
+ * so callers have nothing to reload. After a write that failed or gave an unclear answer the lists are
+ * marked outdated instead, and the caller's `refresh()` reads them again.
  */
 internal object AniListMutations {
     private val log = Logger.withTag("AniListMutations")
@@ -45,7 +50,7 @@ internal object AniListMutations {
         AniListClient.mutate(
             mutation = """
                 mutation (${'$'}mediaId: Int, ${'$'}status: MediaListStatus) {
-                    SaveMediaListEntry(mediaId: ${'$'}mediaId, status: ${'$'}status) { id status progress }
+                    SaveMediaListEntry(mediaId: ${'$'}mediaId, status: ${'$'}status) { $ANILIST_LIST_ENTRY_FIELDS }
                 }
             """.trimIndent(),
             variables = buildJsonObject {
@@ -64,7 +69,7 @@ internal object AniListMutations {
         AniListClient.mutate(
             mutation = """
                 mutation (${'$'}mediaId: Int, ${'$'}progress: Int) {
-                    SaveMediaListEntry(mediaId: ${'$'}mediaId, progress: ${'$'}progress) { id status progress }
+                    SaveMediaListEntry(mediaId: ${'$'}mediaId, progress: ${'$'}progress) { $ANILIST_LIST_ENTRY_FIELDS }
                 }
             """.trimIndent(),
             variables = buildJsonObject {
@@ -88,7 +93,7 @@ internal object AniListMutations {
                         mediaId: ${'$'}mediaId,
                         status: ${'$'}status,
                         progress: ${'$'}progress
-                    ) { id status progress }
+                    ) { $ANILIST_LIST_ENTRY_FIELDS }
                 }
             """.trimIndent(),
             variables = buildJsonObject {
@@ -104,7 +109,10 @@ internal object AniListMutations {
      * Deletes a list entry outright. Needs the *entry* id rather than the media id, so callers
      * resolve it from the cached lists snapshot first.
      */
-    suspend fun deleteEntry(entryId: Int): Boolean = runMutation("deleteEntry") { token ->
+    suspend fun deleteEntry(entryId: Int): Boolean = runMutation(
+        operation = "deleteEntry",
+        read = { data -> if (isListEntryDeleted(data)) AniListListWrite.Removed(entryId) else null },
+    ) { token ->
         AniListClient.mutate(
             mutation = """
                 mutation (${'$'}id: Int) {
@@ -118,16 +126,33 @@ internal object AniListMutations {
 
     private suspend inline fun runMutation(
         operation: String,
-        crossinline block: suspend (token: String) -> Unit,
+        crossinline block: suspend (token: String) -> JsonObject,
+    ): Boolean = runMutation(operation, ::savedWrite, block)
+
+    private fun savedWrite(data: JsonObject): AniListListWrite? =
+        decodeSavedListEntry(data)?.let(AniListListWrite::Saved)
+
+    /** [read] turns AniList's answer into the change to make to the lists, or null when it cannot. */
+    private suspend inline fun runMutation(
+        operation: String,
+        read: (JsonObject) -> AniListListWrite?,
+        crossinline block: suspend (token: String) -> JsonObject,
     ): Boolean {
         val token = AniListAuthRepository.accessTokenOrNull() ?: return false
         return try {
-            block(token)
+            val write = read(block(token))
+            if (write != null) AniListListRepository.applyWrite(token, write)
+            if (write == null || (write as? AniListListWrite.Saved)?.entry?.mayStillChange() == true) {
+                AniListListRepository.markOutdated()
+            }
             true
         } catch (error: CancellationException) {
+            // It may have reached AniList before it was cancelled.
+            AniListListRepository.markOutdated()
             throw error
         } catch (error: Throwable) {
             log.w(error) { "AniList $operation failed" }
+            AniListListRepository.markOutdated()
             false
         }
     }

@@ -7,6 +7,8 @@ import com.nuvio.app.core.anilist.AniListMediaDetailDiskCache
 import com.nuvio.app.core.anilist.AniListRateLimitedException
 import com.nuvio.app.core.anilist.AniListUnavailableException
 import com.nuvio.app.core.anilist.AniListMediaDetail
+import com.nuvio.app.core.anilist.AniListMediaSummaryDiskCache
+import com.nuvio.app.core.anilist.AniListBackgroundWork
 import com.nuvio.app.core.anilist.AniListStaffEdge
 import com.nuvio.app.core.anilist.AniZipClient
 import com.nuvio.app.core.anilist.CachedMediaDetail
@@ -120,6 +122,8 @@ data class AniListMetaResult(
     val meta: MetaDetails,
     /** ani.zip's IMDb id, for the MdbList and Trakt lookups that key on one. */
     val externalFallbackId: String?,
+    /** True when [meta] lacks what only the title's own page shows, such as the cast and reviews. */
+    val isSummary: Boolean = false,
 )
 
 /**
@@ -184,11 +188,14 @@ object AniListMetaSource {
      * @param onPartialMeta invoked with a renderable-but-unenriched [MetaDetails] when the full
      * result is taking long enough that showing something beats showing a spinner. Never called when
      * the enrichment resolves from cache.
+     * @param allowSummary accept a record without cast, reviews and related titles. Those are read many
+     * at a time, so everything but the title's own page should allow it.
      */
     suspend fun fetchMeta(
         id: String,
         type: String,
         forceRefresh: Boolean = false,
+        allowSummary: Boolean = false,
         onPartialMeta: ((MetaDetails) -> Unit)? = null,
     ): AniListMetaResult? = withContext(Dispatchers.Default) {
         val mediaId = parseAniListMediaId(id) ?: return@withContext null
@@ -196,7 +203,7 @@ object AniListMetaSource {
         val isManga = type.equals("manga", ignoreCase = true)
         if (isManga) {
             val (media, mangaBaka) = coroutineScope {
-                val mediaDeferred = async { fetchMediaDetail(mediaId, isManga = true, forceRefresh = forceRefresh) }
+                val mediaDeferred = async { fetchMediaDetail(mediaId, isManga = true, forceRefresh = forceRefresh, allowSummary = allowSummary) }
                 val mangaBakaDeferred = async { MangaBakaClient.findByAniListId(mediaId) }
                 mediaDeferred.await() to mangaBakaDeferred.await()
             }
@@ -206,12 +213,13 @@ object AniListMetaSource {
                     .toMangaMetaDetails(itemId = id, itemType = type)
                     .enrichWithMangaBaka(mangaBaka),
                 externalFallbackId = null,
+                isSummary = media.isSummary,
             )
         }
         TrackingSettingsRepository.ensureLoaded()
         val anivioSettings = TrackingSettingsRepository.uiState.value
         val (media, directAniZip, anivioMedia) = coroutineScope {
-            val mediaDeferred = async { fetchMediaDetail(mediaId, isManga = false, forceRefresh = forceRefresh) }
+            val mediaDeferred = async { fetchMediaDetail(mediaId, isManga = false, forceRefresh = forceRefresh, allowSummary = allowSummary) }
             // Best-effort: a null here just means fewer episode stills and no TMDB hop. Manga never
             // reaches this request because its details are wholly keyed by its AniList media id.
             // Only when ani.zip has no AniList mapping does this wait on the record for its MAL id.
@@ -295,7 +303,7 @@ object AniListMetaSource {
             // short head start, and only fall back to a partial paint if it does not make it.
             val settled = withTimeoutOrNull(PARTIAL_PAINT_BUDGET_MS) { enrichedDeferred.await() }
             if (settled != null) {
-                return@coroutineScope AniListMetaResult(settled, externalFallbackId)
+                return@coroutineScope AniListMetaResult(settled, externalFallbackId, media.isSummary)
             }
 
             shownLogo = earlyLogo.takeIf { onPartialMeta != null }
@@ -321,6 +329,7 @@ object AniListMetaSource {
             AniListMetaResult(
                 meta = enriched.copy(logo = shownLogo ?: enriched.logo),
                 externalFallbackId = externalFallbackId,
+                isSummary = media.isSummary,
             )
         }
     }
@@ -332,8 +341,93 @@ object AniListMetaSource {
             aniZip?.tmdbId() != null && !aniZip.isLaterSeason()
     }
 
+    /** What to do with a saved record before asking AniList. */
+    private enum class SavedCopy { CURRENT, SHOW_THEN_REFRESH, REFRESH_FIRST }
+
+    private fun CachedMediaDetail.standing(now: Long): SavedCopy {
+        // Which episodes are out rests on this record, so it is not served once an air date it was
+        // waiting for has passed, or when it is a day old and still says "not released". Showing
+        // the old answer first would hide an episode that has just come out.
+        val isManga = detail.format?.uppercase() in MANGA_FORMATS
+        val facts = detail.releaseFacts(checkedAtEpochMs = storedAtEpochMs)
+        val hidesAnEpisode = !isManga && (
+            facts.isOvertaken(now) || (!isFresh && facts.phase == ShowReleasePhase.NOT_YET_RELEASED)
+            )
+        return when {
+            hidesAnEpisode -> SavedCopy.REFRESH_FIRST
+            isFresh -> SavedCopy.CURRENT
+            // Past its window but still usable. Render it now and revalidate behind the screen:
+            // for an airing show the only fields that moved are the score and the next air date,
+            // so blocking the whole details page on that trade is the wrong one — especially
+            // when the request may be the one that trips the rate limit.
+            else -> SavedCopy.SHOW_THEN_REFRESH
+        }
+    }
+
+    /** The most recently read copy that will do: with [allowSummary], the full record or the short one. */
+    private fun savedCopy(mediaId: Int, now: Long, allowSummary: Boolean): CachedMediaDetail? {
+        val full = AniListMediaDetailDiskCache.peek(mediaId, now)
+        if (!allowSummary) return full
+        val summary = AniListMediaSummaryDiskCache.peek(mediaId, now) ?: return full
+        return full?.takeIf { it.storedAtEpochMs >= summary.storedAtEpochMs } ?: summary
+    }
+
     /**
-     * The one call here that spends AniList's 30-requests-per-minute budget, so it is read from disk
+     * Reads what is missing or out of date among [mediaIds] in as few requests as possible, ahead of a
+     * walk that then asks for them one at a time. Waits only when some of them have to be read before
+     * they can be shown.
+     */
+    suspend fun prefetchSummaries(mediaIds: Collection<Int>) = withContext(Dispatchers.Default) {
+        if (summariesRefused) return@withContext
+        val now = EpisodeReleaseDatePlatform.nowEpochMs()
+        val due = mediaIds.distinct()
+            .associateWith { savedCopy(it, now, allowSummary = true)?.standing(now) }
+            .filterValues { it != SavedCopy.CURRENT }
+        if (due.isEmpty()) return@withContext
+        if (due.values.all { it == SavedCopy.SHOW_THEN_REFRESH }) {
+            revalidate("${due.size} titles") { AniListMediaSummaries.load(due.keys) }
+            return@withContext
+        }
+        try {
+            AniListMediaSummaries.load(due.keys)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Throwable) {
+            // Each title is asked for on its own next, which is where a failure is handled.
+            log.w(error) { "Reading ${due.size} titles together failed" }
+            noteRefusal(error)
+        }
+    }
+
+    private fun revalidate(what: String, read: suspend () -> Unit) {
+        revalidationScope.launch(AniListBackgroundWork) {
+            try {
+                read()
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Throwable) {
+                // Nothing to report: the screen already rendered from cache.
+                log.d(error) { "Background revalidation of $what failed" }
+                noteRefusal(error)
+            }
+        }
+    }
+
+    /**
+     * Set when AniList answers but will not take the shared request. Titles are then read one at a time
+     * for as long as the app runs, which costs more requests but always worked.
+     */
+    @kotlin.concurrent.Volatile
+    private var summariesRefused = false
+
+    private fun noteRefusal(error: Throwable) {
+        val isRefusal = error is IllegalStateException && error !is CancellationException &&
+            error !is AniListRateLimitedException && error !is AniListUnavailableException
+        if (isRefusal) summariesRefused = true
+    }
+
+    /**
+     * The one call here that spends AniList's small per-minute budget, so it is read from disk
      * whenever a fresh-enough copy exists.
      *
      * When the network attempt fails for a reason that is about capacity rather than the record —
@@ -344,47 +438,36 @@ object AniListMetaSource {
      * The copy comes back with the time it was read, because "not released yet" is only as good as the
      * record is recent.
      */
-    private suspend fun fetchMediaDetail(mediaId: Int, isManga: Boolean, forceRefresh: Boolean): CachedMediaDetail? {
+    private suspend fun fetchMediaDetail(
+        mediaId: Int,
+        isManga: Boolean,
+        forceRefresh: Boolean,
+        allowSummary: Boolean,
+    ): CachedMediaDetail? {
         val now = EpisodeReleaseDatePlatform.nowEpochMs()
         var forceNetwork = forceRefresh
         if (!forceRefresh) {
-            val cached = AniListMediaDetailDiskCache.peek(mediaId, now)
-            // Which episodes are out rests on this record, so it is not served once an air date it was
-            // waiting for has passed, or when it is a day old and still says "not released". Showing
-            // the old answer first would hide an episode that has just come out.
-            val facts = cached?.detail?.releaseFacts(checkedAtEpochMs = cached.storedAtEpochMs)
-            forceNetwork = !isManga && facts != null && (
-                facts.isOvertaken(now) ||
-                    (!cached.isFresh && facts.phase == ShowReleasePhase.NOT_YET_RELEASED)
-                )
-            if (cached != null && !forceNetwork) {
-                if (cached.isFresh) return cached
-                // Past its window but still usable. Render it now and revalidate behind the screen:
-                // for an airing show the only fields that moved are the score and the next air date,
-                // so blocking the whole details page on that trade is the wrong one — especially
-                // when the request may be the one that trips the rate limit.
-                revalidationScope.launch {
-                    try {
-                        requestMediaDetail(mediaId, isManga, forceRefresh = true)
-                    } catch (cancellation: CancellationException) {
-                        throw cancellation
-                    } catch (error: Throwable) {
-                        // Nothing to report: the screen already rendered from cache.
-                        log.d(error) { "Background revalidation of Media $mediaId failed" }
+            val cached = savedCopy(mediaId, now, allowSummary)
+            when (cached?.standing(now)) {
+                SavedCopy.CURRENT -> return cached
+                SavedCopy.SHOW_THEN_REFRESH -> {
+                    revalidate("Media $mediaId") {
+                        requestMedia(mediaId, isManga, forceRefresh = true, allowSummary = allowSummary)
                     }
+                    return cached
                 }
-                return cached
+                SavedCopy.REFRESH_FIRST -> forceNetwork = true
+                null -> Unit
             }
         }
 
+        fun stale() = AniListMediaDetailDiskCache.getStale(mediaId) ?: AniListMediaSummaryDiskCache.getStale(mediaId)
         return try {
-            requestMediaDetail(mediaId, isManga, forceNetwork)
+            requestMedia(mediaId, isManga, forceNetwork, allowSummary)
         } catch (error: AniListRateLimitedException) {
-            AniListMediaDetailDiskCache.getStale(mediaId)?.also {
-                log.i { "AniList throttled Media $mediaId; serving stale cached detail" }
-            }
+            stale()?.also { log.i { "AniList throttled Media $mediaId; serving stale cached detail" } }
         } catch (error: AniListUnavailableException) {
-            AniListMediaDetailDiskCache.getStale(mediaId)
+            stale()
                 ?.also { log.i { "AniList unavailable; serving stale cached detail for $mediaId" } }
                 ?: throw error
         } catch (cancellation: CancellationException) {
@@ -392,11 +475,30 @@ object AniListMetaSource {
             throw cancellation
         } catch (error: Throwable) {
             log.w(error) { "AniList Media $mediaId lookup failed" }
-            AniListMediaDetailDiskCache.getStale(mediaId)
+            stale()
         }
     }
 
-    /** The network half of [fetchMediaDetail]: fetch, decode, persist. Throws on failure. */
+    /** The network half of [fetchMediaDetail]. Throws on failure. */
+    private suspend fun requestMedia(
+        mediaId: Int,
+        isManga: Boolean,
+        forceRefresh: Boolean,
+        allowSummary: Boolean,
+    ): CachedMediaDetail? {
+        if (allowSummary && !summariesRefused) {
+            try {
+                AniListMediaSummaries.load(listOf(mediaId))
+                return AniListMediaSummaryDiskCache.peek(mediaId, EpisodeReleaseDatePlatform.nowEpochMs())
+            } catch (error: IllegalStateException) {
+                noteRefusal(error)
+                if (error is CancellationException || !summariesRefused) throw error
+            }
+        }
+        return requestMediaDetail(mediaId, isManga, forceRefresh)
+    }
+
+    /** Fetches, decodes and saves the full record. */
     private suspend fun requestMediaDetail(mediaId: Int, isManga: Boolean, forceRefresh: Boolean): CachedMediaDetail? {
         val data = AniListClient.query(
             query = "query { Media(id: $mediaId, type: ${if (isManga) "MANGA" else "ANIME"}) { $ANILIST_MEDIA_DETAIL_FIELDS } }",

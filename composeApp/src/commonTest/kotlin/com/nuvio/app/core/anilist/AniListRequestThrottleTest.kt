@@ -1,6 +1,7 @@
 package com.nuvio.app.core.anilist
 
 import com.nuvio.app.features.addons.RawHttpResponse
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -36,15 +37,13 @@ class AniListRequestThrottleTest {
     fun requestWaitingForSpacingRechecksNewCooldown() = runTest {
         var time = 1_700_000_000_000L
         lateinit var throttle: AniListRequestThrottle
-        throttle = AniListRequestThrottle(
-            nowMs = { time },
-            pause = { wait ->
-                time += wait
-                throttle.record(response(429))
-            },
-        )
-        throttle.awaitSendSlot()
-        assertFailsWith<AniListRateLimitedException> { throttle.awaitSendSlot() }
+        throttle = AniListRequestThrottle(nowMs = { time })
+        val pause: suspend (Long) -> Unit = { wait ->
+            time += wait
+            throttle.record(response(429))
+        }
+        throttle.awaitSendSlot(pause)
+        assertFailsWith<AniListRateLimitedException> { throttle.awaitSendSlot(pause) }
         assertEquals(time + 60_000L, throttle.rateLimitUntilMs.value)
     }
 
@@ -65,12 +64,12 @@ class AniListRequestThrottleTest {
     fun advertisedLowerBudgetAppliesToTheRollingWindow() = runTest {
         var time = 1_700_000_000_000L
         val start = time
-        val throttle = AniListRequestThrottle(nowMs = { time }, pause = { time += it })
-        throttle.awaitSendSlot()
+        val throttle = AniListRequestThrottle(nowMs = { time })
+        throttle.awaitSendSlot { time += it }
         throttle.record(response(200, "X-RateLimit-Limit" to "2"))
-        throttle.awaitSendSlot()
+        throttle.awaitSendSlot { time += it }
         assertEquals(start + 1_250L, time)
-        throttle.awaitSendSlot()
+        throttle.awaitSendSlot { time += it }
         assertEquals(start + 60_000L, time)
     }
 
@@ -78,13 +77,13 @@ class AniListRequestThrottleTest {
     fun lowRemainingBudgetSlowsTheNextRequest() = runTest {
         val start = 1_700_000_000_000L
         var time = start
-        val throttle = AniListRequestThrottle(nowMs = { time }, pause = { time += it })
-        throttle.awaitSendSlot()
+        val throttle = AniListRequestThrottle(nowMs = { time })
+        throttle.awaitSendSlot { time += it }
         throttle.record(response(200, "X-RateLimit-Remaining" to "2"))
-        throttle.awaitSendSlot()
+        throttle.awaitSendSlot { time += it }
         assertEquals(start + 5_000L, time)
         throttle.record(response(200, "X-RateLimit-Remaining" to "20"))
-        throttle.awaitSendSlot()
+        throttle.awaitSendSlot { time += it }
         assertEquals(start + 6_250L, time)
     }
 
@@ -92,13 +91,14 @@ class AniListRequestThrottleTest {
     fun normalBurstStaysBelowAdvertisedMinuteBudget() = runTest {
         val start = 1_700_000_000_000L
         var time = start
-        val throttle = AniListRequestThrottle(nowMs = { time }, pause = { time += it })
-        repeat(18) {
-            throttle.awaitSendSlot()
+        val throttle = AniListRequestThrottle(nowMs = { time })
+        repeat(MAX_REQUESTS_PER_WINDOW) {
+            throttle.awaitSendSlot { time += it }
             throttle.record(response(200, "X-RateLimit-Limit" to "30"))
             assertEquals(start + it * 1_250L, time)
         }
-        throttle.awaitSendSlot()
+        assertTrue(MAX_REQUESTS_PER_WINDOW < 15, "AniList stops answering at 15 a minute")
+        throttle.awaitSendSlot { time += it }
         assertEquals(start + 60_000L, time)
         assertEquals(0L, throttle.rateLimitUntilMs.value)
     }
@@ -109,6 +109,31 @@ class AniListRequestThrottleTest {
         assertTrue("""{"errors":[{"message":"Too Many Requests."}]}""".hasAniListRateLimitError())
         assertFalse("""{"errors":[{"status":403}]}""".hasAniListRateLimitError())
         assertFalse("""{"data":{"status":429}}""".hasAniListRateLimitError())
+    }
+
+    @Test
+    fun backgroundWorkLeavesSlotsForTheUser() = runTest {
+        val start = 1_700_000_000_000L
+        var time = start
+        val throttle = AniListRequestThrottle(nowMs = { time })
+        repeat(MAX_REQUESTS_PER_WINDOW - SLOTS_KEPT_FOR_USER) {
+            assertEquals(0L, throttle.reserve(background = true))
+            time += 1_250L
+        }
+        assertEquals(start + 60_000L - time, throttle.reserve(background = true))
+        repeat(SLOTS_KEPT_FOR_USER) {
+            assertEquals(0L, throttle.reserve())
+            time += 1_250L
+        }
+        assertEquals(start + 60_000L - time, throttle.reserve())
+    }
+
+    private suspend fun AniListRequestThrottle.awaitSendSlot(pause: suspend (Long) -> Unit = { delay(it) }) {
+        while (true) {
+            val wait = reserve()
+            if (wait <= 0L) return
+            pause(wait)
+        }
     }
 
     private fun response(status: Int, vararg headers: Pair<String, String>) =

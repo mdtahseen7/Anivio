@@ -11,6 +11,7 @@ import com.nuvio.app.features.details.MetaExternalRating
 import com.nuvio.app.features.mdblist.MdbListMetadataService
 import com.nuvio.app.features.mdblist.MdbListSettings
 import com.nuvio.app.features.mdblist.MdbListSettingsRepository
+import com.nuvio.app.core.anilist.AniListBackgroundWork
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +48,10 @@ internal object HomeHeroMetaRepository {
         val keys = items.mapTo(mutableSetOf(), MetaPreview::stableKey)
         _metas.update { metas -> metas.filterKeys(keys::contains) }
         val permits = Semaphore(DETAILS_FETCH_CONCURRENCY)
-        withContext(dispatcher) {
+        withContext(dispatcher + AniListBackgroundWork) {
+            items.groupBy(MetaPreview::type).forEach { (type, titles) ->
+                MetaDetailsRepository.prefetch(type, titles.map(MetaPreview::id))
+            }
             items.forEach { item ->
                 launch { loadItem(item, ratingSettings, permits) }
             }

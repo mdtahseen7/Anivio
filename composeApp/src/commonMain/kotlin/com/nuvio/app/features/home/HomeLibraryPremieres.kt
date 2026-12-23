@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.anilist.AniListBackgroundWork
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.anilist.AniListListRepository
 import com.nuvio.app.features.anilist.AniListListStatus
@@ -20,6 +21,7 @@ import com.nuvio.app.features.streams.runCatchingUnlessCancelled
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 
 @Composable
@@ -50,7 +52,9 @@ internal fun rememberHomeLibraryPremieres(profileId: Int): List<MetaPreview> {
     LaunchedEffect(week, profileId, savedIds.isNotEmpty()) {
         if (savedIds.isEmpty()) return@LaunchedEffect
         delay(5_000L)
-        releases = runCatchingUnlessCancelled { ReleaseCalendarRepository.week(week, zone).releases }.getOrNull().orEmpty()
+        releases = withContext(AniListBackgroundWork) {
+            runCatchingUnlessCancelled { ReleaseCalendarRepository.week(week, zone).releases }.getOrNull().orEmpty()
+        }
     }
 
     return remember(releases, savedIds) {

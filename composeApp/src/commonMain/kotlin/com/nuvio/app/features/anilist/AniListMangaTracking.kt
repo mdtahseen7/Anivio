@@ -18,7 +18,7 @@ suspend fun recordAniListMangaChapterRead(
         ?.progress
         ?: 0
     if (completedChapter <= existing) return true
-    if (!AniListMutations.setProgress(mediaId, completedChapter)) return false
-    AniListListRepository.refresh(forceRefresh = true)
-    return true
+    val saved = AniListMutations.setProgress(mediaId, completedChapter)
+    AniListListRepository.refresh()
+    return saved
 }

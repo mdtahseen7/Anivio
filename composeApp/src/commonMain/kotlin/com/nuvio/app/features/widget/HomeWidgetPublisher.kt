@@ -3,6 +3,7 @@ package com.nuvio.app.features.widget
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.sync.AppForegroundMonitor
 import com.nuvio.app.core.sync.AppVisibility
+import com.nuvio.app.core.anilist.AniListBackgroundWork
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.anilist.AniListListRepository
 import com.nuvio.app.features.library.LibraryRepository
@@ -36,6 +37,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
@@ -226,7 +228,7 @@ internal object HomeWidgetPublisher {
     }
 
     private suspend fun readWeek(week: LocalDate, zone: TimeZone) =
-        runCatchingUnlessCancelled { ReleaseCalendarRepository.week(week, zone) }
+        runCatchingUnlessCancelled { withContext(AniListBackgroundWork) { ReleaseCalendarRepository.week(week, zone) } }
             .onFailure { error -> log.w { "Release calendar unavailable for the widget: ${error.message}" } }
             .getOrNull()
 

@@ -260,3 +260,38 @@ const val ANILIST_MEDIA_DETAIL_FIELDS: String = """
     }
     tags { name rank isMediaSpoiler }
 """
+
+/**
+ * The part of [ANILIST_MEDIA_DETAIL_FIELDS] that cards, badges, reminders and the player need: which
+ * episodes are out, plus the basics. Small enough to ask for many titles in one request. The cast, staff,
+ * links, reviews and related titles are left out because only the title's own page shows them.
+ */
+const val ANILIST_MEDIA_SUMMARY_FIELDS: String = """
+    id
+    idMal
+    format
+    status
+    episodes
+    chapters
+    volumes
+    duration
+    averageScore
+    popularity
+    isAdult
+    genres
+    countryOfOrigin
+    season
+    seasonYear
+    title { romaji english native }
+    coverImage { extraLarge large color }
+    bannerImage
+    startDate { year month day }
+    endDate { year month day }
+    description(asHtml: false)
+    studios { nodes { id name isAnimationStudio } }
+    nextAiringEpisode { airingAt episode }
+    airingSchedule(notYetAired: true, perPage: 50) {
+        nodes { episode airingAt }
+    }
+    tags { name rank isMediaSpoiler }
+"""

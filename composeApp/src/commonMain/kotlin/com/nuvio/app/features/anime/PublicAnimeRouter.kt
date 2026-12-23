@@ -44,6 +44,8 @@ interface PublicAnimeFallbackProvider {
 data class PublicAnimeMetaResult(
     val meta: MetaDetails,
     val externalFallbackId: String?,
+    /** True when [meta] lacks what only the title's own page shows, such as the cast and reviews. */
+    val isSummary: Boolean = false,
 )
 
 enum class PublicAnimeProvider { ANILIST, ANIVIO, MAL }

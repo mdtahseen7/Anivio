@@ -25,6 +25,7 @@ internal const val ANILIST_DISCOVER_PAGES_CACHE_KEY = "anilist_discover_pages_ca
 internal const val ANILIST_ANIZIP_CACHE_KEY = "anilist_anizip_mappings_cache_payload"
 internal const val ANILIST_TVDB_ARTWORK_CACHE_KEY = "anilist_tvdb_artwork_cache_payload"
 internal const val ANILIST_MEDIA_DETAIL_CACHE_KEY = "anilist_media_detail_cache_payload"
+internal const val ANILIST_MEDIA_SUMMARY_CACHE_KEY = "anilist_media_summary_cache_payload"
 internal const val ANILIST_TVDB_EPISODES_CACHE_KEY = "anilist_tvdb_episodes_cache_payload"
 internal const val ANILIST_KITSU_EPISODES_CACHE_KEY = "anilist_kitsu_episodes_cache_payload"
 internal const val ANILIST_TVDB_TOKEN_CACHE_KEY = "anilist_tvdb_token_cache_payload"
