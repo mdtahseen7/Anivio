@@ -55,14 +55,17 @@ import com.nuvio.app.core.ui.PlatformBackHandler
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.anilist.AniListListRepository
 import com.nuvio.app.features.anilist.AniListListStatus
+import com.nuvio.app.features.anilist.AniListListsSnapshot
 import com.nuvio.app.features.anilist.parseAniListMediaId
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.library.LibrarySourceMode
+import com.nuvio.app.features.library.LibraryUiState
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
 import com.nuvio.app.features.streams.runCatchingUnlessCancelled
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watching.application.WatchingState
+import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.navigation.LocalUseNativeNavigation
 import kotlinx.coroutines.delay
@@ -83,6 +86,37 @@ internal fun calendarTrackedTitle(id: String, title: String): CalendarTrackedTit
     val malId = id.takeIf { it.startsWith("mal:") }?.removePrefix("mal:")?.substringBefore(':')?.toIntOrNull()
     return if (aniListId != null || malId != null) CalendarTrackedTitle(title, aniListId, malId) else null
 }
+
+/** The shows "My shows" stands for: being watched or planned, saved, or started and not finished. */
+internal fun calendarTrackedTitles(
+    aniList: AniListListsSnapshot,
+    library: LibraryUiState,
+    progress: List<WatchProgressEntry>,
+    watchedKeys: Set<String>,
+    fullyWatched: Set<String>,
+): List<CalendarTrackedTitle> = buildList {
+    val activeStatuses = setOf(AniListListStatus.CURRENT, AniListListStatus.PLANNING, AniListListStatus.REPEATING)
+    for (entry in aniList.anime) {
+        val media = entry.media ?: continue
+        if (entry.status in activeStatuses) add(CalendarTrackedTitle(media.displayTitle().orEmpty(), media.id, media.idMal))
+    }
+    val activeAniListIds = mapNotNull { it.aniListId }.toSet()
+    val listedAniListIds = aniList.anime.mapNotNull { it.media?.id }.toSet()
+    for (item in library.items) {
+        if (item.type !in setOf("series", "movie")) continue
+        val trackedTitle = calendarTrackedTitle(item.id, item.name) ?: continue
+        if (trackedTitle.aniListId in listedAniListIds && trackedTitle.aniListId !in activeAniListIds) continue
+        if (library.sourceMode == LibrarySourceMode.ANILIST) continue
+        if (WatchingState.isPosterWatched(watchedKeys, MetaPreview(item.id, item.type, item.name), fullyWatched)) continue
+        add(trackedTitle)
+    }
+    for (entry in progress) {
+        if (entry.isCompleted || entry.parentMetaType !in setOf("series", "movie")) continue
+        val title = calendarTrackedTitle(entry.parentMetaId, entry.title) ?: continue
+        if (title.aniListId in listedAniListIds && title.aniListId !in activeAniListIds) continue
+        add(title)
+    }
+}.distinct()
 
 internal fun CalendarRelease.matchesTrackedTitle(title: CalendarTrackedTitle, match: CalendarMatch? = null): Boolean =
     (title.aniListId != null && title.aniListId == (aniListId ?: match?.aniListId)) ||
@@ -133,29 +167,7 @@ internal fun ReleaseCalendarScreen(
     val notificationState by EpisodeReleaseNotificationsRepository.uiState.collectAsStateWithLifecycle()
     val fullyWatched by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val tracked = remember(library, aniList.snapshot, watchProgress.entries, watched.watchedKeys, fullyWatched) {
-        buildList {
-            val activeStatuses = setOf(AniListListStatus.CURRENT, AniListListStatus.PLANNING, AniListListStatus.REPEATING)
-            for (entry in aniList.snapshot.anime) {
-                val media = entry.media ?: continue
-                if (entry.status in activeStatuses) add(CalendarTrackedTitle(media.displayTitle().orEmpty(), media.id, media.idMal))
-            }
-            val activeAniListIds = mapNotNull { it.aniListId }.toSet()
-            val listedAniListIds = aniList.snapshot.anime.mapNotNull { it.media?.id }.toSet()
-            for (item in library.items) {
-                if (item.type !in setOf("series", "movie")) continue
-                val trackedTitle = calendarTrackedTitle(item.id, item.name) ?: continue
-                if (trackedTitle.aniListId in listedAniListIds && trackedTitle.aniListId !in activeAniListIds) continue
-                if (library.sourceMode == LibrarySourceMode.ANILIST) continue
-                if (WatchingState.isPosterWatched(watched.watchedKeys, MetaPreview(item.id, item.type, item.name), fullyWatched)) continue
-                add(trackedTitle)
-            }
-            for (entry in watchProgress.entries) {
-                if (entry.isCompleted || entry.parentMetaType !in setOf("series", "movie")) continue
-                val title = calendarTrackedTitle(entry.parentMetaId, entry.title) ?: continue
-                if (title.aniListId in listedAniListIds && title.aniListId !in activeAniListIds) continue
-                add(title)
-            }
-        }.distinct()
+        calendarTrackedTitles(aniList.snapshot, library, watchProgress.entries, watched.watchedKeys, fullyWatched)
     }
     val releases = schedule?.releases.orEmpty()
     var matches by remember(weekStart) { mutableStateOf<Map<String, CalendarMatch>>(emptyMap()) }

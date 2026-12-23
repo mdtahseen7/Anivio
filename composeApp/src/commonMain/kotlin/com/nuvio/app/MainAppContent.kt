@@ -29,6 +29,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -39,7 +40,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -65,6 +69,7 @@ import com.nuvio.app.core.sync.AppVisibility
 import com.nuvio.app.core.sync.AppVisibilityState
 import com.nuvio.app.core.sync.ProfileSettingsSync
 import com.nuvio.app.core.sync.SyncManager
+import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.core.ui.DisintegrationRequestController
 import com.nuvio.app.core.ui.NativeTabBridge
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
@@ -175,6 +180,9 @@ import com.nuvio.app.features.party.PartyScreen
 import com.nuvio.app.features.party.PartySync
 import com.nuvio.app.features.watchprogress.nextUpDismissKey
 import com.nuvio.app.features.watchprogress.toContinueWatchingItem
+import com.nuvio.app.features.widget.HomeWidgetPublisher
+import com.nuvio.app.features.widget.HomeWidgetTap
+import com.nuvio.app.features.widget.toContinueWatchingItem
 import com.nuvio.app.navigation.*
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -807,7 +815,10 @@ internal fun MainAppContent(
                         AppDeepLinkRepository.markConsumed(deepLink)
                     }
 
-                    null -> Unit
+                    // Opened below, where playback is set up.
+                    is AppDeepLink.Widget,
+                    null,
+                    -> Unit
                 }
             }
         }
@@ -1286,6 +1297,47 @@ internal fun MainAppContent(
                     continueWatchingPreferencesUiState.clickAction == ContinueWatchingClickAction.SOURCE_PICKER
                 openContinueWatching(item, chooseSource, false)
             }
+        }
+
+        val openWidgetTap by rememberUpdatedState<(HomeWidgetTap) -> Unit> { tap ->
+            // The widget opened something, so neither the offline downloads page nor the launch
+            // screen may come up over it.
+            offlineLaunchRouteHandled = true
+            initialHomeReady = true
+            val playing = (navController.currentRoute as? PlayerRoute)?.let { PlayerLaunchStore.get(it.launchId) }
+            if (playing == null || playing.profileId != tap.profileId || playing.videoId != tap.videoId) {
+                navController.popToTabs()
+                activateTab(AppScreenTab.Home)
+                if (tap.profileId == activePlaybackProfileId && tap.canPlay(EpisodeReleaseDatePlatform.nowEpochMs())) {
+                    onContinueWatchingClick(tap.toContinueWatchingItem())
+                } else {
+                    navController.navigate(
+                        DetailRoute(
+                            type = tap.contentType,
+                            id = tap.contentId,
+                            title = tap.title,
+                            focusEpisode = tap.episode,
+                            focusSeason = tap.season,
+                        ),
+                    )
+                }
+            }
+        }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(navController, lifecycle) {
+            if (!ownsAppRuntime) return@LaunchedEffect
+            // Android can put a second copy of the app over one that was opened from a link. Only the
+            // copy on screen may take the tap; the one below would play it where nobody sees it.
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                AppDeepLinkRepository.pendingDeepLink.collect { deepLink ->
+                    if (deepLink !is AppDeepLink.Widget) return@collect
+                    AppDeepLinkRepository.markConsumed(deepLink)
+                    openWidgetTap(deepLink.tap)
+                }
+            }
+        }
+        LaunchedEffect(Unit) {
+            if (ownsAppRuntime) HomeWidgetPublisher.run()
         }
 
         val onContinueWatchingStartFromBeginning: (ContinueWatchingItem) -> Unit = { item ->

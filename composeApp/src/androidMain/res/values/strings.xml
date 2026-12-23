@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">Anivio</string>
+    <string name="home_widget_label">Today and Continue Watching</string>
+    <string name="home_widget_description">Today’s episodes of your shows and what you’re watching. One tap plays.</string>
 </resources>

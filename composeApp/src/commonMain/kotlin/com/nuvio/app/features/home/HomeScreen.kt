@@ -123,6 +123,7 @@ import com.nuvio.app.features.watchprogress.buildContinueWatchingEpisodeSubtitle
 import com.nuvio.app.features.watchprogress.continueWatchingEntries
 import com.nuvio.app.features.watchprogress.toContinueWatchingItem
 import com.nuvio.app.features.watchprogress.toUpNextContinueWatchingItem
+import com.nuvio.app.features.widget.HomeWidgetPublisher
 import com.nuvio.app.core.ui.DisintegrationRequest
 import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.features.watching.domain.WatchingContentRef
@@ -587,6 +588,14 @@ fun HomeScreen(
         AniListEpisodeThumbnails.ensureLoaded()
         if (!dataSaverSettings.dataSaverEnabled && AniListEpisodeThumbnails.hasUnresolved(allContinueWatchingItems)) {
             AniListEpisodeThumbnails.resolve(allContinueWatchingItems)
+        }
+    }
+    LaunchedEffect(activeProfileId, allContinueWatchingItems, shouldValidateMissingNextUpSeeds) {
+        // The row fills in over a second or two; the widget is redrawn once it has settled, and an
+        // empty row counts only when the history behind it has loaded.
+        delay(HOME_WIDGET_SETTLE_MS)
+        if (allContinueWatchingItems.isNotEmpty() || shouldValidateMissingNextUpSeeds) {
+            HomeWidgetPublisher.publishContinueWatching(activeProfileId, allContinueWatchingItems)
         }
     }
     val (continueWatchingItems, upcomingItems) = remember(
@@ -1313,6 +1322,7 @@ internal const val HomeContinueWatchingMaxRecentProgressItems = 300
 internal const val HomeNextUpResolutionPageSize = 6
 private const val NEXT_UP_RESOLUTION_CONCURRENCY = 2
 private const val MAX_NEXT_UP_RESOLUTION_RETRIES = 3
+private const val HOME_WIDGET_SETTLE_MS = 1_500L
 private const val NEXT_UP_RESOLUTION_RETRY_BASE_DELAY_MS = 1_500L
 
 private fun String.isHomeSeriesLikeType(): Boolean =

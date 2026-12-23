@@ -52,6 +52,15 @@ internal class NuvioNavigator(
         }
     }
 
+    /** Back to the main tabs, closing whatever is open over them. */
+    fun popToTabs() {
+        val tabs = backStack.indexOfFirst { it is TabsRoute }
+        if (tabs in 0 until backStack.lastIndex) {
+            onLocalPop?.invoke()
+            backStack.subList(tabs + 1, backStack.size).clear()
+        }
+    }
+
     fun popBackStack(expectedRoute: AppRoute? = null): Boolean {
         if (expectedRoute != null && currentRoute != expectedRoute) return false
         if (backStack.size > 1) {
