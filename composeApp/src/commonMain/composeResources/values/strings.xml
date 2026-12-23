@@ -399,6 +399,7 @@
     <string name="compose_auth_link_cancel">Cancel</string>
     <string name="compose_auth_link_code_expired">This code expired.</string>
     <string name="compose_auth_link_creating_code">Creating code…</string>
+    <string name="compose_auth_link_enter_code">Open the link and use this code.</string>
     <string name="compose_auth_link_failed">Link sign-in failed.</string>
     <string name="compose_auth_link_open">Open nuvio.tv/link</string>
     <string name="compose_auth_link_open_failed">Couldn't open the link.</string>

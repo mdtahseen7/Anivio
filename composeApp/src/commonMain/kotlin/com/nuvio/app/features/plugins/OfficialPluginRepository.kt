@@ -13,10 +13,9 @@ internal enum class OfficialPluginRepository(
     val manifestUrl = if (manga) legacyManifestUrl else "https://anivio.eu.cc/plugins/v2/manifest.json"
 }
 
-private val matureProviderLabel = Regex("""adult|hentai|nsfw|18\+""", RegexOption.IGNORE_CASE)
-
-internal fun PluginManifestScraper.isSuitableForOfficialCatalog(): Boolean =
-    listOf(id, name, description.orEmpty()).none(matureProviderLabel::containsMatchIn)
+/** Adult anime providers are listed in a group of their own, behind an age check. Manga has no such group. */
+internal fun PluginManifestScraper.isListedIn(repository: OfficialPluginRepository): Boolean =
+    !repository.manga || !isAdultProvider(id, name, description)
 
 internal fun officialPluginRepositoryFor(url: String): OfficialPluginRepository? {
     val trimmed = url.trim().substringBefore('#').substringBefore('?').trimEnd('/')

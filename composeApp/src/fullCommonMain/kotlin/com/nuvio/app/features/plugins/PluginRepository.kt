@@ -524,7 +524,11 @@ actual object PluginRepository {
             }
             val scrapers = state.scrapers
                 .filter { it.repositoryUrl in backupRepos }
-                .map { scraper -> scraper.copy(enabled = enabledById[scraper.id] ?: scraper.enabled) }
+                .map { scraper ->
+                    // Hentai providers are only ever turned on by hand, past the age check.
+                    val restored = enabledById[scraper.id]?.takeIf { !it || scraper.group != ProviderGroup.Hentai }
+                    scraper.copy(enabled = restored ?: scraper.enabled)
+                }
                 .sortedWith(compareBy { orderById[it.id] ?: Int.MAX_VALUE })
             state.copy(
                 pluginsEnabled = backup.pluginsEnabled,
@@ -641,7 +645,7 @@ actual object PluginRepository {
 
             val scrapers = manifest.scrapers
                 .filter { scraper -> scraper.isSupportedOnCurrentPlatform() }
-                .filter { scraper -> officialRepository == null || scraper.isSuitableForOfficialCatalog() }
+                .filter { scraper -> officialRepository == null || scraper.isListedIn(officialRepository) }
                 .mapNotNull { info ->
                     val scraperId = "${manifestUrl.lowercase()}:${info.id}"
                     val previous = previousScrapers[scraperId]

@@ -151,13 +151,22 @@ internal const val AnivioMarkAspectRatio = MarkWidth / MarkHeight
 @Composable
 internal fun rememberAnivioMarkShapes(): AnivioMarkShapes = remember { AnivioMarkShapes() }
 
-/** Draws the finished mark over the full height of the canvas, with nothing around it. */
-internal fun DrawScope.drawAnivioMark(shapes: AnivioMarkShapes, strokeColor: Color) {
+/** The mark in the three pieces the setup steps fill in: ア, the bar beside it, the play wedge. */
+internal const val AnivioMarkParts = 3
+
+/** Draws the mark, or only some of its [parts], over the full height of the canvas, with nothing around it. */
+internal fun DrawScope.drawAnivioMark(
+    shapes: AnivioMarkShapes,
+    strokeColor: Color,
+    parts: IntRange = 0 until AnivioMarkParts,
+    wedgeColor: Color = AnivioRed,
+) {
     val k = size.height / MarkHeight
     scale(k, k, pivot = Offset.Zero) {
         translate(-MarkLeft, -MarkTop) {
-            shapes.strokes.forEach { softFill(it, strokeColor) }
-            softFill(shapes.wedge, AnivioRed)
+            if (0 in parts) shapes.strokes.dropLast(1).forEach { softFill(it, strokeColor) }
+            if (1 in parts) softFill(shapes.strokes.last(), strokeColor)
+            if (2 in parts) softFill(shapes.wedge, wedgeColor)
         }
     }
 }
