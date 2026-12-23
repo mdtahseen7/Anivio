@@ -60,11 +60,20 @@ internal object HomeWidgetUpdater {
         }
     }
 
+    /**
+     * Cleans up after the last widget. Android can report its removal late, when a new widget is
+     * already in place, and that one keeps its pictures.
+     */
     fun stop(context: Context) {
         val appContext = context.applicationContext
-        (appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager)?.cancel(redrawIntent(appContext))
-        HomeWidgetArtworkWorker.cancel(appContext)
-        scope.launch { mutex.withLock { HomeWidgetArtworkStore(appContext).clear() } }
+        scope.launch {
+            mutex.withLock {
+                if (placedWidgetIds(appContext).isNotEmpty()) return@withLock
+                (appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager)?.cancel(redrawIntent(appContext))
+                HomeWidgetArtworkWorker.cancel(appContext)
+                HomeWidgetArtworkStore(appContext).clear()
+            }
+        }
     }
 
     /** The tap an intent carries, or null for one that did not come from the widget. */
