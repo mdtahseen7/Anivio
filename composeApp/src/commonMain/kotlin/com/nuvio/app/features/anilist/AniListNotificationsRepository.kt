@@ -40,6 +40,8 @@ data class AniListNotification(
     val mediaTitle: String? = null,
     val mediaCover: String? = null,
     val mediaBanner: String? = null,
+    /** The cover in a size for a whole screen; only new episodes carry it. */
+    val mediaArtwork: String? = null,
     val episode: Int? = null,
     val userId: Int? = null,
     val userName: String? = null,
@@ -353,6 +355,7 @@ object AniListNotificationsRepository {
             mediaTitle = (mediaTitleObj?.get("userPreferred") ?: mediaTitleObj?.get("romaji"))
                 ?.jsonPrimitive?.contentOrNull,
             mediaCover = media?.get("coverImage")?.jsonObject?.get("medium")?.jsonPrimitive?.contentOrNull,
+            mediaArtwork = media?.get("coverImage")?.jsonObject?.get("extraLarge")?.jsonPrimitive?.contentOrNull,
             mediaBanner = media?.get("bannerImage")?.jsonPrimitive?.contentOrNull,
             episode = obj["episode"]?.jsonPrimitive?.intOrNull,
             userId = user?.get("id")?.jsonPrimitive?.intOrNull,
@@ -369,7 +372,7 @@ object AniListNotificationsRepository {
             Page(page: ${'$'}page, perPage: ${'$'}perPage) {
                 pageInfo { hasNextPage }
                 notifications {
-                    ... on AiringNotification { id type createdAt episode media { id bannerImage coverImage { medium } title { userPreferred romaji } } }
+                    ... on AiringNotification { id type createdAt episode media { id bannerImage coverImage { medium extraLarge } title { userPreferred romaji } } }
                     ... on FollowingNotification { id type createdAt user { id name avatar { medium } } }
                     ... on ActivityReplyNotification { id type createdAt activityId user { id name avatar { medium } } }
                     ... on ActivityMentionNotification { id type createdAt activityId user { id name avatar { medium } } }

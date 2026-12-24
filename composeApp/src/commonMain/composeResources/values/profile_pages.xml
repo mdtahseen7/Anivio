@@ -1,0 +1,74 @@
+<resources>
+    <string name="notifications_title">Notifications</string>
+    <string name="notifications_mark_all_read">Mark all as read</string>
+    <string name="notifications_new_episodes">New episodes</string>
+    <string name="notifications_everything_else">Everything else</string>
+    <string name="notifications_all">All</string>
+    <string name="notifications_comments">Comments</string>
+    <string name="notifications_activity">Activity</string>
+    <string name="notifications_forum">Forum</string>
+    <string name="notifications_updates">Updates</string>
+    <string name="notifications_episode_short">Ep %1$d</string>
+    <string name="notifications_episode_out">Episode %1$d is out</string>
+    <string name="notifications_new_episode_out">A new episode is out</string>
+    <string name="notifications_unseen">New</string>
+    <string name="notifications_with_time">%1$s, %2$s</string>
+    <string name="notifications_open_show">Open the show</string>
+    <string name="notifications_next_story">Tap the right side for %1$s</string>
+    <string name="notifications_story_next">Next</string>
+    <string name="notifications_story_previous">Previous</string>
+    <string name="notifications_load_more">Load more</string>
+    <string name="notifications_connect">Connect AniList in Settings → Tracking to see your notifications here.</string>
+    <string name="notifications_none">You’re all caught up. No notifications yet.</string>
+    <string name="notifications_none_here">Nothing here yet.</string>
+    <string name="notifications_just_now">just now</string>
+    <plurals name="notifications_minutes_ago">
+        <item quantity="one">%1$d minute ago</item>
+        <item quantity="other">%1$d minutes ago</item>
+    </plurals>
+    <plurals name="notifications_hours_ago">
+        <item quantity="one">%1$d hour ago</item>
+        <item quantity="other">%1$d hours ago</item>
+    </plurals>
+    <plurals name="notifications_days_ago">
+        <item quantity="one">%1$d day ago</item>
+        <item quantity="other">%1$d days ago</item>
+    </plurals>
+    <string name="profile_title">Profile</string>
+    <string name="profile_share">Share</string>
+    <string name="profile_you">You</string>
+    <string name="profile_level_line">Level %1$d %2$s, %3$s XP to go</string>
+    <string name="profile_clock_description">You watch most between %1$s and %2$s. Level progress %3$d%%.</string>
+    <string name="profile_clock_description_empty">Your watch clock fills in as you watch. Level progress %1$d%%.</string>
+    <string name="profile_episodes">episodes</string>
+    <string name="profile_days">days</string>
+    <string name="profile_completed">completed</string>
+    <string name="profile_series">series</string>
+    <string name="profile_active_days">active days</string>
+    <string name="profile_completion">completion</string>
+    <string name="profile_connect_anilist">Connect AniList for accurate watch time and completed-series counts.</string>
+    <string name="profile_activity">Activity</string>
+    <string name="profile_last_weeks">last %1$d weeks</string>
+    <string name="profile_week">Your week</string>
+    <string name="profile_week_peak">%1$s is your day</string>
+    <string name="profile_monday">Monday</string>
+    <string name="profile_tuesday">Tuesday</string>
+    <string name="profile_wednesday">Wednesday</string>
+    <string name="profile_thursday">Thursday</string>
+    <string name="profile_friday">Friday</string>
+    <string name="profile_saturday">Saturday</string>
+    <string name="profile_sunday">Sunday</string>
+    <string name="profile_taste">Your taste</string>
+    <string name="profile_top_studio">Top studio: %1$s</string>
+    <string name="profile_mean_score">Mean score %1$s</string>
+    <string name="profile_detailed_stats">Detailed stats</string>
+    <string name="stats_your_mean_score">your mean score</string>
+    <string name="stats_titles">titles</string>
+    <string name="stats_episodes">episodes</string>
+    <string name="stats_days">days</string>
+    <plurals name="stats_titles_count">
+        <item quantity="one">%1$d title</item>
+        <item quantity="other">%1$d titles</item>
+    </plurals>
+    <string name="stats_scores_description">Titles by score: %1$s</string>
+</resources>

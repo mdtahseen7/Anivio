@@ -41,6 +41,7 @@ import com.nuvio.app.features.profiles.ProfileBackgroundBackdrop
 import com.nuvio.app.features.search.DiscoverScreen
 import com.nuvio.app.features.search.SearchScreen
 import com.nuvio.app.features.settings.SettingsScreen
+import com.nuvio.app.features.stats.StatsScreen
 import com.nuvio.app.features.watchprogress.ContinueWatchingItem
 import com.nuvio.app.navigation.AppRoute
 import com.nuvio.app.navigation.NuvioNavigator
@@ -195,6 +196,7 @@ internal fun AppTabHost(
                     // from a button inside it. Deep-links that target a specific settings page
                     // (e.g. Debrid) still jump straight into Settings via requestedSettingsPageName.
                     var showSettings by rememberSaveable { mutableStateOf(false) }
+                    var showStats by rememberSaveable { mutableStateOf(false) }
                     LaunchedEffect(state.requestedSettingsPageName) {
                         if (state.requestedSettingsPageName != null) showSettings = true
                     }
@@ -223,10 +225,13 @@ internal fun AppTabHost(
                             onCollectionsClick = actions.onCollectionsSettingsClick,
                             onWatchPartyClick = actions.onWatchPartySettingsClick,
                         )
+                    } else if (showStats) {
+                        StatsScreen(onBack = { showStats = false }, modifier = Modifier.fillMaxSize())
                     } else {
                         ProfileScreen(
                             modifier = Modifier.fillMaxSize(),
                             onBack = null,
+                            onOpenStats = { showStats = true },
                             onOpenSettings = { showSettings = true },
                         )
                     }
