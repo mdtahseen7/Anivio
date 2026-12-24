@@ -82,6 +82,7 @@ internal fun MangaDownloadSheet(
         onDismissRequest = { if (!queueing) onDismiss() },
         sheetState = sheetState,
         fullHeight = true,
+        artwork = meta.background ?: meta.poster,
     ) {
         Column(
             modifier = Modifier

@@ -119,7 +119,7 @@ private fun AccountSettingsBody(
     val canDeleteAccount = AppFeaturePolicy.accountDeletionEnabled && authState is AuthState.Authenticated
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        SettingsBlock(isTablet, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SettingsBlock(isTablet, verticalArrangement = Arrangement.spacedBy(18.dp)) {
             when (val state = authState) {
                 is AuthState.Authenticated -> {
                     AccountInfoRow(
@@ -168,7 +168,7 @@ private fun AccountSettingsBody(
         }
 
         SettingsSection(title = stringResource(Res.string.settings_account_sync), isTablet = isTablet) {
-            SettingsBlock(isTablet, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsBlock(isTablet, verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 AccountSyncInfo(
                     userId = (authState as? AuthState.Authenticated)?.takeUnless { it.isAnonymous }?.userId,
                     profile = profileState.activeProfile,

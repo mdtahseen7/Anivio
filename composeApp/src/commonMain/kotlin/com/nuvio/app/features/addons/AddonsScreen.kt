@@ -53,6 +53,8 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioTypeScale
 import com.nuvio.app.core.ui.openPageDetailColor
 import com.nuvio.app.core.ui.openPageFrosted
+import com.nuvio.app.features.settings.SettingsGroupSpace
+import com.nuvio.app.features.settings.SettingsRowSpace
 import com.nuvio.app.features.settings.SettingsBlock
 import com.nuvio.app.features.settings.SettingsChoice
 import com.nuvio.app.features.settings.SettingsChoices
@@ -118,7 +120,7 @@ internal fun AddonsSettingsPageContent(
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(SettingsGroupSpace),
     ) {
         AddonsSection(stringResource(Res.string.addons_section_overview)) {
             AddonsOverview(overview = overview)
@@ -444,12 +446,12 @@ private fun ProviderPriorityRow(
     onMoveDown: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = settingsRowPadding(isTablet = false), end = 4.dp, top = 9.dp, bottom = 9.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = settingsRowPadding(isTablet = false), end = 4.dp, top = SettingsRowSpace, bottom = SettingsRowSpace),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AddonLogo(addon.manifest?.logoUrl)
         Spacer(modifier = Modifier.width(16.dp))
-        Column(modifier = Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = addon.displayTitle,
                 style = MaterialTheme.typography.bodyLarge,
@@ -539,12 +541,12 @@ private fun InstalledAddon(
                 .fillMaxWidth()
                 .clip(MaterialTheme.nuvio.shapes.compactCard)
                 .clickable { detailsExpanded = !detailsExpanded }
-                .padding(horizontal = sidePadding, vertical = 9.dp),
+                .padding(horizontal = sidePadding, vertical = SettingsRowSpace),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             AddonLogo(manifest?.logoUrl)
             Spacer(modifier = Modifier.width(16.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = addon.displayTitle,
                     style = MaterialTheme.typography.bodyLarge,

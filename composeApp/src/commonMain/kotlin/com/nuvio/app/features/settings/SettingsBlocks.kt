@@ -34,7 +34,7 @@ import com.nuvio.app.core.ui.openPageDetailColor
 /** What a [SettingsBlock] is about, in the type of a row. [title] is null when the section already says it. */
 @Composable
 internal fun SettingsBlockText(title: String?, vararg details: String?) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         if (title != null) {
             Text(
                 title,
@@ -80,7 +80,7 @@ internal fun SettingsAccountIdentity(
 internal fun SettingsNote(text: String, isTablet: Boolean, color: Color = openPageDetailColor) {
     Text(
         text,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = settingsRowPadding(isTablet), vertical = 9.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = settingsRowPadding(isTablet), vertical = 14.dp),
         style = MaterialTheme.typography.bodyMedium,
         color = color,
     )

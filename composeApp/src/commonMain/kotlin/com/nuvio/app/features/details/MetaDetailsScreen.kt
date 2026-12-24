@@ -1400,6 +1400,7 @@ fun MetaDetailsScreen(
                                 )
                             }
                             EpisodeWatchedActionSheet(
+                                artwork = meta.background ?: meta.poster,
                                 episode = selectedEpisode,
                                 seasonLabel = selectedEpisode.seasonForDisplay?.let {
                                     stringResource(Res.string.episodes_season, it)
@@ -1478,6 +1479,7 @@ fun MetaDetailsScreen(
                                 }
                             }
                             SeasonWatchedActionSheet(
+                                artwork = meta.background ?: meta.poster,
                                 seasonLabel = seasonLabel,
                                 isSeasonWatched = isSeasonWatched,
                                 canMarkPreviousSeasons = canMarkPreviousSeasons,
@@ -1501,6 +1503,7 @@ fun MetaDetailsScreen(
 
                         if (inAppTrailerPlaybackEnabled) {
                             TrailerPlayerPopup(
+                                artwork = meta.background ?: meta.poster,
                                 visible = selectedTrailer != null,
                                 trailerTitle = selectedTrailer?.displayName ?: selectedTrailer?.name.orEmpty(),
                                 trailerType = selectedTrailer?.type.orEmpty(),

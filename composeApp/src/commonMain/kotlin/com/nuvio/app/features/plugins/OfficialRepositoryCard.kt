@@ -26,6 +26,7 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioTypeScale
 import com.nuvio.app.core.ui.openPageDetailColor
 import com.nuvio.app.features.settings.SettingsIcons
+import com.nuvio.app.features.settings.SettingsRowSpace
 import com.nuvio.app.features.settings.settingsRowPadding
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.plugins_badge_providers
@@ -59,7 +60,7 @@ internal fun RowText(
     titleMaxLines: Int = 2,
     detailMaxLines: Int = Int.MAX_VALUE,
 ) {
-    Column(modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
             text = title,
             style = MaterialTheme.typography.bodyLarge,
@@ -87,7 +88,7 @@ internal fun RepositoryRow(
     actions: @Composable RowScope.() -> Unit,
 ) {
     val sidePadding = settingsRowPadding(isTablet = false)
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = SettingsRowSpace)) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(start = sidePadding, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

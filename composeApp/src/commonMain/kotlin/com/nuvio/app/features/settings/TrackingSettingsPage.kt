@@ -343,7 +343,7 @@ private fun TrackingInlineErrorRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = settingsRowPadding(isTablet), vertical = 9.dp),
+            .padding(horizontal = settingsRowPadding(isTablet), vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

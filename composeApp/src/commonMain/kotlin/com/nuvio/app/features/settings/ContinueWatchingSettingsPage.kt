@@ -1,36 +1,21 @@
 package com.nuvio.app.features.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.BasicAlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.DialogOption
+import com.nuvio.app.core.ui.DialogOptions
+import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.features.home.components.ContinueWatchingStylePreview
 import com.nuvio.app.features.watchprogress.ContinueWatchingClickAction
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
@@ -249,7 +234,7 @@ private fun ContinueWatchingStyleSelector(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = settingsRowPadding(isTablet), vertical = 8.dp)
+            .padding(horizontal = settingsRowPadding(isTablet), vertical = 14.dp)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(if (isTablet) 12.dp else 8.dp),
     ) {
@@ -298,43 +283,29 @@ private val ContinueWatchingClickAction.descriptionRes: StringResource
         ContinueWatchingClickAction.SOURCE_PICKER -> Res.string.settings_continue_watching_click_action_sources_desc
     }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ContinueWatchingClickActionDialog(
     currentAction: ContinueWatchingClickAction,
     onActionSelected: (ContinueWatchingClickAction) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    BasicAlertDialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = stringResource(Res.string.settings_continue_watching_click_action_title),
-                    style = MaterialTheme.typography.titleLarge,
+    DialogSurface(
+        onDismissRequest = onDismiss,
+        title = stringResource(Res.string.settings_continue_watching_click_action_title),
+    ) {
+        DialogOptions {
+            ContinueWatchingClickAction.entries.forEach { action ->
+                DialogOption(
+                    text = stringResource(action.labelRes),
+                    selected = action == currentAction,
+                    onClick = { onActionSelected(action) },
+                    description = stringResource(action.descriptionRes),
                 )
-                ContinueWatchingClickAction.entries.forEach { action ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth().clickable { onActionSelected(action) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (action == currentAction) MaterialTheme.colorScheme.surfaceVariant
-                            else MaterialTheme.colorScheme.surface,
-                    ) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(stringResource(action.labelRes), style = MaterialTheme.typography.bodyLarge)
-                            Text(
-                                stringResource(action.descriptionRes),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ContinueWatchingSortModeDialog(
     currentMode: ContinueWatchingSortMode,
@@ -359,79 +330,18 @@ private fun ContinueWatchingSortModeDialog(
         ),
     )
 
-    BasicAlertDialog(
+    DialogSurface(
         onDismissRequest = onDismiss,
+        title = stringResource(Res.string.settings_continue_watching_sort_mode_title),
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_continue_watching_sort_mode_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
+        DialogOptions {
+            options.forEach { (mode, titleRes, descriptionRes) ->
+                DialogOption(
+                    text = stringResource(titleRes),
+                    selected = mode == currentMode,
+                    onClick = { onModeSelected(mode) },
+                    description = stringResource(descriptionRes),
                 )
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    options.forEach { (mode, titleRes, descriptionRes) ->
-                        val isSelected = mode == currentMode
-                        val containerColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onModeSelected(mode) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = containerColor,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(titleRes),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = stringResource(descriptionRes),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier.size(24.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
             }
         }
     }

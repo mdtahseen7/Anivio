@@ -1,8 +1,7 @@
 package com.nuvio.app.core.ui
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,7 +13,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.BasicAlertDialog
@@ -22,19 +23,19 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.window.DialogProperties
 
@@ -56,37 +57,39 @@ fun DialogSurface(
 ) {
     val tokens = MaterialTheme.nuvio
     BasicAlertDialog(onDismissRequest = onDismissRequest, properties = properties) {
-        Surface(
-            modifier = modifier
-                .fillMaxWidth()
-                .widthIn(max = tokens.components.dialogMaxWidth),
-            shape = tokens.shapes.dialog,
-            color = tokens.colors.surfaceDialog,
-            contentColor = tokens.colors.textPrimary,
-            border = BorderStroke(tokens.borders.thin, tokens.colors.textPrimary.copy(alpha = tokens.opacity.subtle)),
-        ) {
-            Column(
-                modifier = Modifier.padding(tokens.spacing.dialogPadding),
-                verticalArrangement = Arrangement.spacedBy(tokens.spacing.listGap),
-            ) {
-                if (title != null) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = tokens.colors.textPrimary,
-                    )
+        Box(modifier.fillMaxWidth().widthIn(max = tokens.components.dialogMaxWidth).clip(tokens.shapes.dialog)) {
+            PopupBackdrop(Modifier.matchParentSize())
+            CompositionLocalProvider(LocalOnBackdrop provides true, LocalContentColor provides tokens.colors.textPrimary) {
+                Column(
+                    modifier = Modifier.padding(NuvioTokens.Space.s24),
+                    verticalArrangement = Arrangement.spacedBy(tokens.spacing.listGap),
+                ) {
+                    if (title != null) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = tokens.colors.textPrimary,
+                        )
+                    }
+                    if (message != null) {
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = openPageDetailColor,
+                        )
+                    }
+                    content()
                 }
-                if (message != null) {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = tokens.colors.textSecondary,
-                    )
-                }
-                content()
             }
         }
     }
+}
+
+/** The choices of a dialog. They scroll when the screen is too short for them, and the title and buttons stay. */
+@Composable
+fun ColumnScope.DialogOptions(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()), content = content)
 }
 
 @Composable
@@ -135,11 +138,11 @@ fun DialogButton(
 ) {
     val tokens = MaterialTheme.nuvio
     val containerColor = when (style) {
-        DialogButtonStyle.Primary -> tokens.colors.accent
-        DialogButtonStyle.Secondary -> tokens.colors.textPrimary.copy(alpha = tokens.opacity.hover)
+        DialogButtonStyle.Primary -> tokens.colors.textPrimary
+        DialogButtonStyle.Secondary -> openPageFrosted
         DialogButtonStyle.Destructive -> tokens.colors.danger
     }
-    val contentColor = if (style == DialogButtonStyle.Secondary) tokens.colors.textPrimary else tokens.colors.onAccent
+    val contentColor = if (style == DialogButtonStyle.Secondary) tokens.colors.textPrimary else tokens.colors.background
     Button(
         onClick = onClick,
         modifier = modifier.heightIn(min = NuvioTokens.Space.s48),
@@ -185,16 +188,11 @@ fun DialogOption(
         modifier = modifier
             .fillMaxWidth()
             .clip(tokens.shapes.compactCard)
-            .background(
-                if (selected) {
-                    tokens.colors.accent.copy(alpha = tokens.opacity.selected)
-                } else {
-                    tokens.colors.textPrimary.copy(alpha = tokens.opacity.subtle)
-                },
-            )
+            .alpha(if (enabled) 1f else tokens.opacity.medium)
             .selectable(selected = selected, enabled = enabled, role = role, onClick = onClick)
-            .padding(horizontal = NuvioTokens.Space.s14, vertical = NuvioTokens.Space.s12),
-        horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12),
+            .heightIn(min = NuvioTokens.Space.s56)
+            .padding(vertical = NuvioTokens.Space.s12),
+        horizontalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s16),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading?.invoke()
@@ -205,14 +203,14 @@ fun DialogOption(
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodyLarge,
-                fontWeight = if (selected) FontWeight.SemiBold else null,
-                color = if (enabled) tokens.colors.textPrimary else tokens.colors.textDisabled,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = tokens.colors.textPrimary,
             )
             if (description != null) {
                 Text(
                     text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = tokens.colors.textMuted,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = openPageDetailColor,
                 )
             }
         }
@@ -220,7 +218,7 @@ fun DialogOption(
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = null,
-                tint = tokens.colors.accent,
+                tint = tokens.colors.textPrimary,
                 modifier = Modifier.size(tokens.icons.md),
             )
         }

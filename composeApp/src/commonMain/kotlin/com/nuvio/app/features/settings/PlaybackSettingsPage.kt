@@ -1,16 +1,13 @@
 package com.nuvio.app.features.settings
 
 import com.nuvio.app.core.build.AppFeaturePolicy
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,18 +15,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
-import com.nuvio.app.core.ui.NuvioLoadingIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,17 +35,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.DialogButton
+import com.nuvio.app.core.ui.DialogButtons
+import com.nuvio.app.core.ui.DialogButtonStyle
+import com.nuvio.app.core.ui.DialogOption
+import com.nuvio.app.core.ui.DialogOptions
+import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.openPageDetailColor
 import com.nuvio.app.features.addons.AddonRepository
@@ -214,7 +210,7 @@ internal fun SettingsSliderBlock(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
@@ -1248,7 +1244,7 @@ private fun PlaybackSettingsSection(
     }
 
     if (showP2pProfileDialog) {
-        IosEnumSelectionDialog(
+        PlaybackChoiceDialog(
             title = stringResource(Res.string.settings_p2p_profile_title),
             options = P2pTorrentProfile.entries,
             selected = p2pSettings.torrentProfile,
@@ -1272,7 +1268,7 @@ private fun PlaybackSettingsSection(
     }
 
     if (showP2pCacheSizeDialog) {
-        IosEnumSelectionDialog(
+        PlaybackChoiceDialog(
             title = stringResource(Res.string.settings_p2p_cache_size_title),
             options = P2pCacheSize.entries,
             selected = p2pSettings.cacheSize,
@@ -1459,7 +1455,7 @@ private fun PlaybackSettingsSection(
     }
 
     if (showLibmpvVideoOutputDialog) {
-        IosEnumSelectionDialog(
+        PlaybackChoiceDialog(
             title = stringResource(Res.string.settings_playback_libmpv_video_output_dialog),
             options = AndroidLibmpvVideoOutput.entries,
             selected = androidLibmpvVideoOutput,
@@ -1485,7 +1481,7 @@ private fun PlaybackSettingsSection(
     }
 
     if (showIosHardwareDecoderDialog) {
-        IosEnumSelectionDialog(
+        PlaybackChoiceDialog(
             title = stringResource(Res.string.settings_playback_ios_hw_decoder_dialog),
             options = IosHardwareDecoderMode.entries,
             selected = autoPlayPlayerSettings.iosHardwareDecoderMode,
@@ -1499,7 +1495,7 @@ private fun PlaybackSettingsSection(
     }
 
     if (showIosAudioOutputDialog) {
-        IosEnumSelectionDialog(
+        PlaybackChoiceDialog(
             title = stringResource(Res.string.settings_playback_ios_audio_output_dialog),
             options = IosAudioOutputMode.selectableEntries,
             selected = autoPlayPlayerSettings.iosAudioOutputMode,
@@ -1520,7 +1516,7 @@ private fun PlaybackSettingsSection(
     }
 
     if (showIosTargetPrimariesDialog) {
-        IosEnumSelectionDialog(
+        PlaybackChoiceDialog(
             title = stringResource(Res.string.settings_playback_ios_target_primaries_dialog),
             options = IosTargetPrimaries.entries,
             selected = autoPlayPlayerSettings.iosTargetPrimaries,
@@ -1534,7 +1530,7 @@ private fun PlaybackSettingsSection(
     }
 
     if (showIosTargetTransferDialog) {
-        IosEnumSelectionDialog(
+        PlaybackChoiceDialog(
             title = stringResource(Res.string.settings_playback_ios_target_transfer_dialog),
             options = IosTargetTransfer.entries,
             selected = autoPlayPlayerSettings.iosTargetTransfer,
@@ -1706,228 +1702,58 @@ private data class LanguageSelectionOption(
 )
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun PlayerPreferenceDialog(
     isExternal: Boolean,
     onPreferenceSelected: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    BasicAlertDialog(
+    DialogSurface(
         onDismissRequest = onDismiss,
+        title = stringResource(Res.string.settings_playback_player_preference),
+        message = stringResource(Res.string.settings_playback_player_preference_description),
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_playback_player_preference),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                Text(
-                    text = stringResource(Res.string.settings_playback_player_preference_description),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    // Internal option
-                    val internalSelected = !isExternal
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onPreferenceSelected(false) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (internalSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        },
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(Res.string.settings_playback_player_preference_internal),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Box(
-                                modifier = Modifier.size(24.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (internalSelected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // External option
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onPreferenceSelected(true) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = if (isExternal) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        },
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(Res.string.settings_playback_player_preference_external),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Box(
-                                modifier = Modifier.size(24.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (isExternal) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(Res.string.settings_playback_dialog_close),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        DialogOptions {
+            DialogOption(
+                text = stringResource(Res.string.settings_playback_player_preference_internal),
+                selected = !isExternal,
+                onClick = { onPreferenceSelected(false) },
+            )
+            DialogOption(
+                text = stringResource(Res.string.settings_playback_player_preference_external),
+                selected = isExternal,
+                onClick = { onPreferenceSelected(true) },
+            )
         }
     }
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun ExternalPlayerSelectionDialog(
     players: List<ExternalPlayerApp>,
     selectedPlayerId: String?,
     onPlayerSelected: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    BasicAlertDialog(
+    DialogSurface(
         onDismissRequest = onDismiss,
+        title = stringResource(Res.string.settings_playback_external_player_app),
+        message = if (players.isEmpty()) stringResource(Res.string.settings_playback_external_player_none_available) else null,
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_playback_external_player_app),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                if (players.isEmpty()) {
-                    Text(
-                        text = stringResource(Res.string.settings_playback_external_player_none_available),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (players.isNotEmpty()) {
+            DialogOptions {
+                players.forEach { player ->
+                    DialogOption(
+                        text = player.name,
+                        selected = player.id == selectedPlayerId,
+                        onClick = { onPlayerSelected(player.id) },
                     )
-                } else {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        players.forEach { player ->
-                            val isSelected = player.id == selectedPlayerId
-                            val containerColor = if (isSelected) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                            }
-
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onPlayerSelected(player.id) },
-                                shape = RoundedCornerShape(12.dp),
-                                color = containerColor,
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = player.name,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Box(
-                                        modifier = Modifier.size(24.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (isSelected) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Check,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(Res.string.settings_playback_dialog_close),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
         }
     }
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun LanguageSelectionDialog(
     title: String,
     options: List<LanguageSelectionOption>,
@@ -1935,89 +1761,14 @@ private fun LanguageSelectionDialog(
     onSelect: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    BasicAlertDialog(
-        onDismissRequest = onDismiss,
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(options) { option ->
-                        val isSelected = option.value == selectedValue
-                        val containerColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelect(option.value) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = containerColor,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = option.label,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    if (!option.description.isNullOrBlank()) {
-                                        Text(
-                                            text = option.description,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                                Box(
-                                    modifier = Modifier.size(24.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(Res.string.settings_playback_dialog_close),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    DialogSurface(onDismissRequest = onDismiss, title = title) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+            items(options) { option ->
+                DialogOption(
+                    text = option.label,
+                    description = option.description?.takeIf { it.isNotBlank() },
+                    selected = option.value == selectedValue,
+                    onClick = { onSelect(option.value) },
                 )
             }
         }
@@ -2025,279 +1776,64 @@ private fun LanguageSelectionDialog(
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun ReuseCacheDurationDialog(
     selectedHours: Int,
     onDurationSelected: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val options = listOf(1, 2, 3, 6, 12, 24, 48, 72, 168)
-
-    BasicAlertDialog(
-        onDismissRequest = onDismiss,
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_playback_last_link_cache_duration),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    options.forEach { hours ->
-                        val isSelected = hours == selectedHours
-                        val containerColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onDurationSelected(hours) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = containerColor,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = formatReuseCacheDuration(hours),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Box(
-                                    modifier = Modifier.size(24.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(Res.string.settings_playback_dialog_close),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+    PlaybackChoiceDialog(
+        title = stringResource(Res.string.settings_playback_last_link_cache_duration),
+        options = listOf(1, 2, 3, 6, 12, 24, 48, 72, 168),
+        selected = selectedHours,
+        label = { formatReuseCacheDuration(it) },
+        onSelect = onDurationSelected,
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun DecoderPriorityDialog(
     selectedPriority: Int,
     onPrioritySelected: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val options = listOf(
-        0 to Res.string.settings_playback_decoder_device_only,
-        1 to Res.string.settings_playback_decoder_prefer_device,
-        2 to Res.string.settings_playback_decoder_prefer_app,
+    PlaybackChoiceDialog(
+        title = stringResource(Res.string.settings_playback_decoder_priority),
+        options = listOf(0, 1, 2),
+        selected = selectedPriority,
+        label = { decoderPriorityLabel(it) },
+        onSelect = onPrioritySelected,
+        onDismiss = onDismiss,
     )
-
-    BasicAlertDialog(
-        onDismissRequest = onDismiss,
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_playback_decoder_priority),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    options.forEach { (priority, labelRes) ->
-                        val isSelected = priority == selectedPriority
-                        val containerColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onPrioritySelected(priority) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = containerColor,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = stringResource(labelRes),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Box(
-                                    modifier = Modifier.size(24.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(Res.string.settings_playback_dialog_close),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun PlaybackEngineDialog(
     selectedEngine: AndroidPlaybackEngine,
     onEngineSelected: (AndroidPlaybackEngine) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val descriptions = mapOf(
-        AndroidPlaybackEngine.Auto to Res.string.settings_playback_engine_auto_description,
-        AndroidPlaybackEngine.ExoPlayer to Res.string.settings_playback_engine_exoplayer_description,
-        AndroidPlaybackEngine.Libmpv to Res.string.settings_playback_engine_libmpv_description,
+    PlaybackChoiceDialog(
+        title = stringResource(Res.string.settings_playback_engine),
+        options = AndroidPlaybackEngine.entries,
+        selected = selectedEngine,
+        label = { it.label },
+        description = {
+            stringResource(
+                when (it) {
+                    AndroidPlaybackEngine.Auto -> Res.string.settings_playback_engine_auto_description
+                    AndroidPlaybackEngine.ExoPlayer -> Res.string.settings_playback_engine_exoplayer_description
+                    AndroidPlaybackEngine.Libmpv -> Res.string.settings_playback_engine_libmpv_description
+                },
+            )
+        },
+        onSelect = onEngineSelected,
+        onDismiss = onDismiss,
     )
-
-    BasicAlertDialog(
-        onDismissRequest = onDismiss,
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_playback_engine),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    AndroidPlaybackEngine.entries.forEach { engine ->
-                        val isSelected = engine == selectedEngine
-                        val containerColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onEngineSelected(engine) },
-                            shape = RoundedCornerShape(14.dp),
-                            color = containerColor,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = engine.label,
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = stringResource(descriptions.getValue(engine)),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier.size(24.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
-private fun <T> IosEnumSelectionDialog(
+private fun <T> PlaybackChoiceDialog(
     title: String,
     options: List<T>,
     selected: T,
@@ -2306,90 +1842,14 @@ private fun <T> IosEnumSelectionDialog(
     onSelect: (T) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    BasicAlertDialog(
-        onDismissRequest = onDismiss,
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    options.forEach { option ->
-                        val isSelected = option == selected
-                        val optionDescription = description(option)
-                        val containerColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelect(option) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = containerColor,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    Text(
-                                        text = label(option),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    if (optionDescription != null) {
-                                        Text(
-                                            text = optionDescription,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                                Box(
-                                    modifier = Modifier.size(24.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(Res.string.settings_playback_dialog_close),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    DialogSurface(onDismissRequest = onDismiss, title = title) {
+        DialogOptions {
+            options.forEach { option ->
+                DialogOption(
+                    text = label(option),
+                    description = description(option),
+                    selected = option == selected,
+                    onClick = { onSelect(option) },
                 )
             }
         }
@@ -2397,268 +1857,54 @@ private fun <T> IosEnumSelectionDialog(
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun HoldToSpeedValueDialog(
     selectedSpeed: Float,
     onSpeedSelected: (Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val options = listOf(1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f)
-
-    BasicAlertDialog(
-        onDismissRequest = onDismiss,
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_playback_hold_speed),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    options.forEach { speed ->
-                        val isSelected = speed == selectedSpeed
-                        val containerColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSpeedSelected(speed) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = containerColor,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = formatPlaybackSpeedLabel(speed),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Box(
-                                    modifier = Modifier.size(24.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(Res.string.settings_playback_dialog_close),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+    PlaybackChoiceDialog(
+        title = stringResource(Res.string.settings_playback_hold_speed),
+        options = listOf(1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f),
+        selected = selectedSpeed,
+        label = { formatPlaybackSpeedLabel(it) },
+        onSelect = onSpeedSelected,
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun SeekForwardSecondsDialog(
     selectedSeconds: Int,
     onSecondsSelected: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val options = listOf(5, 10, 15, 30, 60, 85)
-
-    BasicAlertDialog(
-        onDismissRequest = onDismiss,
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_playback_seek_forward_seconds),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    options.forEach { seconds ->
-                        val isSelected = seconds == selectedSeconds
-                        val containerColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSecondsSelected(seconds) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = containerColor,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "+$seconds s",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Box(
-                                    modifier = Modifier.size(24.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(Res.string.settings_playback_dialog_close),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+    PlaybackChoiceDialog(
+        title = stringResource(Res.string.settings_playback_seek_forward_seconds),
+        options = listOf(5, 10, 15, 30, 60, 85),
+        selected = selectedSeconds,
+        label = { "+$it s" },
+        onSelect = onSecondsSelected,
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun LibassRenderScaleDialog(
     selectedScale: String,
     onScaleSelected: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    BasicAlertDialog(
-        onDismissRequest = onDismiss,
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_playback_render_scale),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    libassRenderScaleLabels.forEach { (value, label) ->
-                        val isSelected = value == selectedScale
-                        val containerColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onScaleSelected(value) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = containerColor,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Box(
-                                    modifier = Modifier.size(24.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(Res.string.settings_playback_dialog_close),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+    PlaybackChoiceDialog(
+        title = stringResource(Res.string.settings_playback_render_scale),
+        options = libassRenderScaleLabels.map { it.first },
+        selected = selectedScale,
+        label = { libassRenderScaleLabel(it) },
+        onSelect = onScaleSelected,
+        onDismiss = onDismiss,
+    )
 }
 
-
-
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun SubtitleColorDialog(
     title: String,
     colors: List<Color>,
@@ -2666,337 +1912,88 @@ private fun SubtitleColorDialog(
     onColorSelected: (Color) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    BasicAlertDialog(
-        onDismissRequest = onDismiss,
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    colors.forEach { color ->
-                        val isSelected = selectedColor.toStorageHexString() == color.toStorageHexString()
-                        val containerColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        }
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onColorSelected(color) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = containerColor,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Surface(
-                                    modifier = Modifier.size(28.dp),
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = if (color.alpha == 0f) {
-                                        MaterialTheme.colorScheme.surface
-                                    } else {
-                                        color
-                                    },
-                                    border = BorderStroke(
-                                        1.dp,
-                                        MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                                    ),
-                                ) {}
-                                Spacer(modifier = Modifier.size(12.dp))
-                                Text(
-                                    text = subtitleColorLabel(color),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Box(
-                                    modifier = Modifier.size(24.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(Res.string.settings_playback_dialog_close),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    val swatchShape = RoundedCornerShape(8.dp)
+    DialogSurface(onDismissRequest = onDismiss, title = title) {
+        DialogOptions {
+            colors.forEach { color ->
+                DialogOption(
+                    text = subtitleColorLabel(color),
+                    selected = selectedColor.toStorageHexString() == color.toStorageHexString(),
+                    onClick = { onColorSelected(color) },
+                    leading = {
+                        Box(
+                            Modifier
+                                .size(28.dp)
+                                .background(color, swatchShape)
+                                .border(1.dp, openPageDetailColor.copy(alpha = 0.45f), swatchShape),
+                        )
+                    },
                 )
             }
         }
     }
 }
 
-
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun StreamAutoPlayModeDialog(
     selectedMode: StreamAutoPlayMode,
     onModeSelected: (StreamAutoPlayMode) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val options = listOf(
-        Triple(
-            StreamAutoPlayMode.MANUAL,
-            Res.string.settings_playback_stream_selection_mode_manual,
-            Res.string.settings_playback_stream_selection_mode_manual_description,
-        ),
-        Triple(
-            StreamAutoPlayMode.FIRST_STREAM,
-            Res.string.settings_playback_stream_selection_mode_first_stream,
-            Res.string.settings_playback_stream_selection_mode_first_stream_description,
-        ),
-        Triple(
-            StreamAutoPlayMode.REGEX_MATCH,
-            Res.string.settings_playback_stream_selection_mode_regex,
-            Res.string.settings_playback_stream_selection_mode_regex_description,
-        ),
+    PlaybackChoiceDialog(
+        title = stringResource(Res.string.settings_playback_stream_selection_mode),
+        options = listOf(StreamAutoPlayMode.MANUAL, StreamAutoPlayMode.FIRST_STREAM, StreamAutoPlayMode.REGEX_MATCH),
+        selected = selectedMode,
+        label = { stringResource(it.labelRes) },
+        description = {
+            stringResource(
+                when (it) {
+                    StreamAutoPlayMode.MANUAL -> Res.string.settings_playback_stream_selection_mode_manual_description
+                    StreamAutoPlayMode.FIRST_STREAM -> Res.string.settings_playback_stream_selection_mode_first_stream_description
+                    StreamAutoPlayMode.REGEX_MATCH -> Res.string.settings_playback_stream_selection_mode_regex_description
+                },
+            )
+        },
+        onSelect = onModeSelected,
+        onDismiss = onDismiss,
     )
-
-    BasicAlertDialog(
-        onDismissRequest = onDismiss,
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_playback_stream_selection_mode),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    options.forEach { (mode, titleRes, descriptionRes) ->
-                        val isSelected = mode == selectedMode
-                        val containerColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onModeSelected(mode) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = containerColor,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(titleRes),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = stringResource(descriptionRes),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier.size(24.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(Res.string.settings_playback_dialog_close),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun StreamAutoPlaySourceDialog(
     pluginsEnabled: Boolean,
     selectedSource: StreamAutoPlaySource,
     onSourceSelected: (StreamAutoPlaySource) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val options = buildList {
-        add(
-            Triple(
-                StreamAutoPlaySource.ALL_SOURCES,
-                if (pluginsEnabled) {
-                    Res.string.settings_playback_source_scope_all_sources
-                } else {
-                    Res.string.settings_playback_source_scope_all_addons
+    PlaybackChoiceDialog(
+        title = stringResource(Res.string.settings_playback_source_scope),
+        options = listOfNotNull(
+            StreamAutoPlaySource.ALL_SOURCES,
+            StreamAutoPlaySource.INSTALLED_ADDONS_ONLY,
+            StreamAutoPlaySource.ENABLED_PLUGINS_ONLY.takeIf { pluginsEnabled },
+        ),
+        selected = selectedSource,
+        label = { stringResource(it.labelRes(pluginsEnabled)) },
+        description = {
+            stringResource(
+                when (it) {
+                    StreamAutoPlaySource.ALL_SOURCES ->
+                        if (pluginsEnabled) Res.string.settings_playback_source_scope_all_sources_description
+                        else Res.string.settings_playback_source_scope_all_addons_description
+                    StreamAutoPlaySource.INSTALLED_ADDONS_ONLY ->
+                        Res.string.settings_playback_source_scope_installed_addons_only_description
+                    StreamAutoPlaySource.ENABLED_PLUGINS_ONLY ->
+                        Res.string.settings_playback_source_scope_enabled_plugins_only_description
                 },
-                if (pluginsEnabled) {
-                    Res.string.settings_playback_source_scope_all_sources_description
-                } else {
-                    Res.string.settings_playback_source_scope_all_addons_description
-                },
-            ),
-        )
-        add(
-            Triple(
-                StreamAutoPlaySource.INSTALLED_ADDONS_ONLY,
-                Res.string.settings_playback_source_scope_installed_addons_only,
-                Res.string.settings_playback_source_scope_installed_addons_only_description,
-            ),
-        )
-        if (pluginsEnabled) {
-            add(
-                Triple(
-                    StreamAutoPlaySource.ENABLED_PLUGINS_ONLY,
-                    Res.string.settings_playback_source_scope_enabled_plugins_only,
-                    Res.string.settings_playback_source_scope_enabled_plugins_only_description,
-                ),
             )
-        }
-    }
-
-    BasicAlertDialog(
-        onDismissRequest = onDismiss,
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_playback_source_scope),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    options.forEach { (source, titleRes, descriptionRes) ->
-                        val isSelected = source == selectedSource
-                        val containerColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                        }
-
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSourceSelected(source) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = containerColor,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(titleRes),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = stringResource(descriptionRes),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier.size(24.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(Res.string.settings_playback_dialog_close),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+        },
+        onSelect = onSourceSelected,
+        onDismiss = onDismiss,
+    )
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun StreamAutoPlayProviderSelectionDialog(
     title: String,
     allLabel: String,
@@ -3008,135 +2005,49 @@ private fun StreamAutoPlayProviderSelectionDialog(
     var selected by remember(selectedItems, items) {
         mutableStateOf(selectedItems.intersect(items.toSet()))
     }
+    val saveAndClose = {
+        onSelectionSaved(selected)
+        onDismiss()
+    }
 
-    BasicAlertDialog(
-        onDismissRequest = {
-            onSelectionSaved(selected)
-            onDismiss()
-        },
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                val allContainerColor = if (selected.isEmpty()) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                }
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { selected = emptySet() },
-                    shape = RoundedCornerShape(12.dp),
-                    color = allContainerColor,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = allLabel,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (selected.isEmpty()) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
-
-                if (items.isEmpty()) {
-                    Text(
-                        text = stringResource(Res.string.settings_playback_no_items_available),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    DialogSurface(onDismissRequest = saveAndClose, title = title) {
+        DialogOption(
+            text = allLabel,
+            selected = selected.isEmpty(),
+            onClick = { selected = emptySet() },
+            role = Role.Checkbox,
+        )
+        if (items.isEmpty()) {
+            Text(
+                text = stringResource(Res.string.settings_playback_no_items_available),
+                style = MaterialTheme.typography.bodyMedium,
+                color = openPageDetailColor,
+            )
+        } else {
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                items(count = items.size, key = { items[it] }) { index ->
+                    val item = items[index]
+                    val isSelected = item in selected
+                    DialogOption(
+                        text = item,
+                        selected = isSelected,
+                        onClick = { selected = if (isSelected) selected - item else selected + item },
+                        role = Role.Checkbox,
                     )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 340.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        items(
-                            count = items.size,
-                            key = { items[it] },
-                        ) { index ->
-                            val item = items[index]
-                            val isSelected = item in selected
-                            val containerColor = if (isSelected) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                            }
-
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        selected = if (isSelected) selected - item else selected + item
-                                    },
-                                shape = RoundedCornerShape(12.dp),
-                                color = containerColor,
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = item,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(Res.string.settings_playback_dialog_save_close),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
             }
+        }
+        DialogButtons {
+            DialogButton(
+                text = stringResource(Res.string.action_done),
+                onClick = saveAndClose,
+                style = DialogButtonStyle.Primary,
+            )
         }
     }
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun StreamAutoPlayRegexDialog(
     initialRegex: String,
     onSave: (String) -> Unit,
@@ -3162,146 +2073,75 @@ private fun StreamAutoPlayRegexDialog(
         stringResource(Res.string.settings_playback_regex_preset_no_remux_hdr) to "(?is)^(?!.*\\b(hdr|hdr10|dv|dolby|vision|hevc|remux|2160p)\\b).+$",
     )
 
-    BasicAlertDialog(
+    DialogSurface(
         onDismissRequest = onDismiss,
+        title = stringResource(Res.string.settings_playback_regex_pattern),
+        message = stringResource(Res.string.settings_playback_regex_matches_against),
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
+        // Scrolls so that the buttons stay in reach above the keyboard.
+        Column(
+            modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .padding(20.dp)
-                    .heightIn(max = 520.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_playback_regex_pattern),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                Text(
-                    text = stringResource(Res.string.settings_playback_regex_matches_against),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                Text(
-                    text = stringResource(Res.string.settings_playback_presets),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(
-                        count = presets.size,
-                        key = { presets[it].first },
-                    ) { index ->
-                        val (label, pattern) = presets[index]
-                        Surface(
-                            modifier = Modifier.clickable {
-                                regex = pattern
-                                regexError = null
-                            },
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        ) {
-                            Text(
-                                text = label,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                }
-
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                    border = BorderStroke(
-                        1.dp,
-                        if (regexError != null) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
-                    ),
-                ) {
-                    BasicTextField(
-                        value = regex,
-                        onValueChange = {
-                            regex = it
-                            regexError = null
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Text,
-                        ),
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        decorationBox = { innerTextField ->
-                            if (regex.isBlank()) {
-                                Text(
-                                    text = stringResource(Res.string.settings_playback_regex_placeholder),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                )
-                            }
-                            innerTextField()
-                        },
-                    )
-                }
-
-                if (regexError != null) {
-                    Text(
-                        text = regexError ?: "",
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(Res.string.action_cancel))
-                    }
-                    TextButton(onClick = {
-                        regex = ""
+            Text(
+                text = stringResource(Res.string.settings_playback_presets),
+                style = MaterialTheme.typography.titleSmall,
+                color = openPageDetailColor,
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(presets, key = { it.first }) { (label, pattern) ->
+                    SettingsChoice(label = label, selected = regex == pattern) {
+                        regex = pattern
                         regexError = null
-                    }) {
-                        Text(stringResource(Res.string.action_clear))
-                    }
-                    TextButton(onClick = {
-                        val value = regex.trim()
-                        if (value.isNotEmpty()) {
-                            val valid = runCatching { Regex(value, RegexOption.IGNORE_CASE) }.isSuccess
-                            if (!valid) {
-                                regexError = invalidRegexPattern
-                                return@TextButton
-                            }
-                        }
-                        onSave(value)
-                    }) {
-                        Text(stringResource(Res.string.action_save))
                     }
                 }
             }
+            OutlinedTextField(
+                value = regex,
+                onValueChange = {
+                    regex = it
+                    regexError = null
+                },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(stringResource(Res.string.settings_playback_regex_placeholder)) },
+                isError = regexError != null,
+                singleLine = true,
+                shape = MaterialTheme.nuvio.shapes.compactCard,
+                colors = settingsTextFieldColors(),
+            )
+            regexError?.let { DialogErrorText(it) }
+        }
+        DialogButtons {
+            DialogButton(text = stringResource(Res.string.action_cancel), onClick = onDismiss)
+            DialogButton(
+                text = stringResource(Res.string.action_clear),
+                onClick = {
+                    regex = ""
+                    regexError = null
+                },
+            )
+            DialogButton(
+                text = stringResource(Res.string.action_save),
+                onClick = {
+                    val value = regex.trim()
+                    if (value.isNotEmpty() && runCatching { Regex(value, RegexOption.IGNORE_CASE) }.isFailure) {
+                        regexError = invalidRegexPattern
+                    } else {
+                        onSave(value)
+                    }
+                },
+                style = DialogButtonStyle.Primary,
+            )
         }
     }
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
+private fun DialogErrorText(message: String) {
+    Text(text = message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.nuvio.colors.danger)
+}
+
+@Composable
 private fun AnimeSkipClientIdDialog(
     initialValue: String,
     onSave: (String) -> Unit,
@@ -3309,59 +2149,31 @@ private fun AnimeSkipClientIdDialog(
 ) {
     var value by remember { mutableStateOf(initialValue) }
 
-    BasicAlertDialog(onDismissRequest = onDismiss) {
-        Surface(
+    DialogSurface(
+        onDismissRequest = onDismiss,
+        title = stringResource(Res.string.settings_playback_anime_skip_client_id),
+        message = stringResource(Res.string.settings_playback_anime_skip_client_id_description),
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = { value = it },
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_playback_anime_skip_client_id),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = stringResource(Res.string.settings_playback_anime_skip_client_id_description),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)),
-                ) {
-                    BasicTextField(
-                        value = value,
-                        onValueChange = { value = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        singleLine = true,
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    TextButton(onClick = onDismiss) { Text(stringResource(Res.string.action_cancel)) }
-                    TextButton(onClick = { onSave(value.trim()) }) { Text(stringResource(Res.string.action_save)) }
-                }
-            }
+            singleLine = true,
+            shape = MaterialTheme.nuvio.shapes.compactCard,
+            colors = settingsTextFieldColors(),
+        )
+        DialogButtons {
+            DialogButton(text = stringResource(Res.string.action_cancel), onClick = onDismiss)
+            DialogButton(
+                text = stringResource(Res.string.action_save),
+                onClick = { onSave(value.trim()) },
+                style = DialogButtonStyle.Primary,
+            )
         }
     }
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun IntroDbApiKeyDialog(
     initialValue: String,
     onSave: (String) -> Unit,
@@ -3373,65 +2185,32 @@ private fun IntroDbApiKeyDialog(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val invalidKeyMessage = stringResource(Res.string.settings_playback_introdb_invalid_key)
 
-    BasicAlertDialog(onDismissRequest = { if (!isVerifying) onDismiss() }) {
-        Surface(
+    DialogSurface(
+        onDismissRequest = { if (!isVerifying) onDismiss() },
+        title = stringResource(Res.string.settings_playback_introdb_api_key),
+        message = stringResource(Res.string.settings_playback_introdb_api_key_description),
+    ) {
+        SettingsSecretTextField(
+            value = value,
+            onValueChange = {
+                value = it
+                errorMessage = null
+            },
+            label = stringResource(Res.string.settings_playback_introdb_api_key),
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_playback_introdb_api_key),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = stringResource(Res.string.settings_playback_introdb_api_key_description),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SettingsSecretTextField(
-                    value = value,
-                    onValueChange = {
-                        value = it
-                        errorMessage = null
-                    },
-                    label = stringResource(Res.string.settings_playback_introdb_api_key),
-                    modifier = Modifier.fillMaxWidth(),
-                    isError = errorMessage != null,
-                )
-                if (errorMessage != null) {
-                    Text(
-                        text = errorMessage!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(start = 4.dp)
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    TextButton(onClick = onDismiss, enabled = !isVerifying) { 
-                        Text(stringResource(Res.string.action_cancel)) 
-                    }
-                    TextButton(
-                        onClick = { 
-                            val trimmed = value.trim()
-                            if (trimmed.isEmpty()) {
-                                onSave(trimmed)
-                                return@TextButton
-                            }
-                            
-                            if (trimmed == initialValue) {
-                                onDismiss()
-                                return@TextButton
-                            }
-
+            isError = errorMessage != null,
+        )
+        errorMessage?.let { DialogErrorText(it) }
+        DialogButtons {
+            DialogButton(text = stringResource(Res.string.action_cancel), onClick = onDismiss, enabled = !isVerifying)
+            DialogButton(
+                text = stringResource(Res.string.action_save),
+                onClick = {
+                    val trimmed = value.trim()
+                    when {
+                        trimmed.isEmpty() -> onSave(trimmed)
+                        trimmed == initialValue -> onDismiss()
+                        else -> {
                             isVerifying = true
                             errorMessage = null
                             scope.launch {
@@ -3443,26 +2222,17 @@ private fun IntroDbApiKeyDialog(
                                     errorMessage = invalidKeyMessage
                                 }
                             }
-                        },
-                        enabled = !isVerifying
-                    ) { 
-                        if (isVerifying) {
-                            NuvioLoadingIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        } else {
-                            Text(stringResource(Res.string.action_save)) 
                         }
                     }
-                }
-            }
+                },
+                style = DialogButtonStyle.Primary,
+                loading = isVerifying,
+            )
         }
     }
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun TheIntroDbApiKeyDialog(
     initialValue: String,
     onSave: (String) -> Unit,
@@ -3470,131 +2240,45 @@ private fun TheIntroDbApiKeyDialog(
 ) {
     var value by remember { mutableStateOf(initialValue) }
 
-    BasicAlertDialog(onDismissRequest = onDismiss) {
-        Surface(
+    DialogSurface(
+        onDismissRequest = onDismiss,
+        title = stringResource(Res.string.settings_playback_theintrodb_api_key),
+        message = stringResource(Res.string.settings_playback_theintrodb_api_key_description),
+    ) {
+        SettingsSecretTextField(
+            value = value,
+            onValueChange = { value = it },
+            label = stringResource(Res.string.settings_playback_theintrodb_api_key),
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_playback_theintrodb_api_key),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = stringResource(Res.string.settings_playback_theintrodb_api_key_description),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SettingsSecretTextField(
-                    value = value,
-                    onValueChange = { value = it },
-                    label = stringResource(Res.string.settings_playback_theintrodb_api_key),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(Res.string.action_cancel))
-                    }
-                    TextButton(
-                        onClick = {
-                            onSave(value.trim())
-                            onDismiss()
-                        },
-                    ) {
-                        Text(stringResource(Res.string.action_save))
-                    }
-                }
-            }
+        )
+        DialogButtons {
+            DialogButton(text = stringResource(Res.string.action_cancel), onClick = onDismiss)
+            DialogButton(
+                text = stringResource(Res.string.action_save),
+                onClick = {
+                    onSave(value.trim())
+                    onDismiss()
+                },
+                style = DialogButtonStyle.Primary,
+            )
         }
     }
 }
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
 private fun NextEpisodeThresholdModeDialog(
     selected: com.nuvio.app.features.player.skip.NextEpisodeThresholdMode,
     onSelect: (com.nuvio.app.features.player.skip.NextEpisodeThresholdMode) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val options = com.nuvio.app.features.player.skip.NextEpisodeThresholdMode.entries
-
-    BasicAlertDialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.surface,
-        ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_playback_threshold_mode),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
-
-                options.forEach { mode ->
-                    val isSelected = mode == selected
-                    val containerColor = if (isSelected) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
-                    }
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelect(mode) },
-                        shape = RoundedCornerShape(12.dp),
-                        color = containerColor,
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(mode.labelRes),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Box(
-                                modifier = Modifier.size(24.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = stringResource(Res.string.settings_playback_dialog_close),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+    PlaybackChoiceDialog(
+        title = stringResource(Res.string.settings_playback_threshold_mode),
+        options = com.nuvio.app.features.player.skip.NextEpisodeThresholdMode.entries,
+        selected = selected,
+        label = { stringResource(it.labelRes) },
+        onSelect = onSelect,
+        onDismiss = onDismiss,
+    )
 }
 
 private fun decoderPriorityRes(priority: Int): StringResource = when (priority) {

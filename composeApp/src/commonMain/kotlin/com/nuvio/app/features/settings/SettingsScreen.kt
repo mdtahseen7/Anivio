@@ -1042,7 +1042,7 @@ private fun TabletSettingsScreen(
                         end = 40.dp,
                         bottom = 40.dp + bottomOverlayPadding,
                     ),
-                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(SettingsGroupSpace),
                 ) {
                     item(key = "settings-header") {
                         if (search.active) {

@@ -1,6 +1,5 @@
 package com.nuvio.app.features.settings
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -10,24 +9,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -38,19 +28,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioStatusModal
+import com.nuvio.app.core.ui.SheetPadding
+import com.nuvio.app.core.ui.SheetTitle
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.openPageDetailColor
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
@@ -133,99 +129,54 @@ private fun AppIconPickerBottomSheet(
         onDismissRequest = ::dismiss,
         sheetState = sheetState,
     ) {
-        AppIconPickerContent(
-            state = state,
-            columns = 2,
-            onSelected = onSelected,
-            modifier = Modifier.navigationBarsPadding(),
-        )
+        SheetTitle(stringResource(Res.string.settings_appearance_app_icon_sheet_title))
+        AppIconChoices(state = state, columns = 2, onSelected = onSelected, modifier = Modifier.padding(horizontal = SheetPadding))
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppIconPickerDialog(
     state: AppIconSettingsState,
     onSelected: (AppIconOption) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val tokens = MaterialTheme.nuvio
-    BasicAlertDialog(onDismissRequest = onDismiss) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .widthIn(max = tokens.components.dialogMaxWidth),
-            shape = tokens.shapes.dialog,
-            color = tokens.colors.surfaceDialog,
-        ) {
-            AppIconPickerContent(
-                state = state,
-                columns = 3,
-                onSelected = onSelected,
-            )
-        }
+    DialogSurface(onDismissRequest = onDismiss, title = stringResource(Res.string.settings_appearance_app_icon_sheet_title)) {
+        AppIconChoices(state = state, columns = 3, onSelected = onSelected, modifier = Modifier.weight(1f, fill = false))
     }
 }
 
 @Composable
-private fun AppIconPickerContent(
+private fun AppIconChoices(
     state: AppIconSettingsState,
     columns: Int,
     onSelected: (AppIconOption) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tokens = MaterialTheme.nuvio
-    val horizontalPadding = if (columns == 4) tokens.spacing.dialogPadding else tokens.spacing.screenHorizontal
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(max = 720.dp)
-            .verticalScroll(rememberScrollState())
-            .padding(start = horizontalPadding, top = 10.dp, end = horizontalPadding, bottom = 20.dp),
+        modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
     ) {
-        Text(
-            text = stringResource(Res.string.settings_appearance_app_icon_sheet_title),
-            style = MaterialTheme.typography.headlineSmall,
-            color = tokens.colors.textPrimary,
-            fontWeight = FontWeight.SemiBold,
-        )
-
         if (state.changeFailed) {
-            Spacer(modifier = Modifier.height(14.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = tokens.shapes.compactCard,
-                color = tokens.colors.danger.copy(alpha = 0.12f),
-            ) {
-                Text(
-                    text = stringResource(Res.string.settings_appearance_app_icon_change_failed),
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.colors.danger,
-                )
-            }
+            Text(
+                text = stringResource(Res.string.settings_appearance_app_icon_change_failed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.nuvio.colors.danger,
+            )
         }
-
-        Spacer(modifier = Modifier.height(18.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            AppIconOption.entries.chunked(columns).forEach { rowIcons ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    rowIcons.forEach { icon ->
-                        AppIconChoice(
-                            icon = icon,
-                            selected = state.selected == icon,
-                            pending = state.pending == icon,
-                            enabled = state.pending == null,
-                            onClick = { onSelected(icon) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    repeat(columns - rowIcons.size) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
+        AppIconOption.entries.chunked(columns).forEach { rowIcons ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                rowIcons.forEach { icon ->
+                    AppIconChoice(
+                        icon = icon,
+                        selected = state.selected == icon,
+                        pending = state.pending == icon,
+                        enabled = state.pending == null,
+                        onClick = { onSelected(icon) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                repeat(columns - rowIcons.size) {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -241,68 +192,35 @@ private fun AppIconChoice(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val tokens = MaterialTheme.nuvio
-    val label = stringResource(icon.labelResource)
-    Surface(
-        onClick = onClick,
-        modifier = modifier.semantics { this.selected = selected },
-        enabled = enabled,
-        shape = tokens.shapes.compactCard,
-        color = if (selected) tokens.colors.overlaySelected else tokens.colors.surfaceCard,
-        border = BorderStroke(
-            width = if (selected) tokens.borders.medium else tokens.borders.hairline,
-            color = if (selected) tokens.colors.borderSelected else tokens.colors.borderSubtle,
-        ),
+    val colors = MaterialTheme.nuvio.colors
+    Column(
+        modifier
+            .clip(MaterialTheme.nuvio.shapes.compactCard)
+            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box {
-                AppIconThumbnail(
-                    icon = icon,
-                    modifier = Modifier.size(78.dp),
-                )
-                if (selected || pending) {
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(5.dp)
-                            .size(24.dp),
-                        shape = CircleShape,
-                        color = tokens.colors.accent,
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (pending) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(14.dp),
-                                    color = tokens.colors.onAccent,
-                                    strokeWidth = 2.dp,
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(15.dp),
-                                    tint = tokens.colors.onAccent,
-                                )
-                            }
-                        }
-                    }
-                }
+        Box(contentAlignment = Alignment.Center) {
+            // The ring stands clear of the icon, so it never reads as part of the icon's own drawing.
+            Box(
+                Modifier
+                    .border(2.dp, if (selected) colors.textPrimary else Color.Transparent, RoundedCornerShape(24.dp))
+                    .padding(6.dp),
+            ) {
+                AppIconThumbnail(icon = icon, modifier = Modifier.size(84.dp).alpha(if (pending) 0.4f else 1f))
             }
-            Spacer(modifier = Modifier.height(9.dp))
-            Text(
-                text = label,
-                minLines = 2,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (selected) tokens.colors.textPrimary else tokens.colors.textSecondary,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            )
+            if (pending) CircularProgressIndicator(Modifier.size(28.dp), color = colors.textPrimary, strokeWidth = 3.dp)
         }
+        Text(
+            text = stringResource(icon.labelResource),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (selected) colors.textPrimary else openPageDetailColor,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        )
     }
 }
 

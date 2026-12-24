@@ -20,8 +20,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
-import com.nuvio.app.core.ui.NuvioBottomSheetDivider
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
+import com.nuvio.app.core.ui.SheetPadding
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.usesNativeNuvioBottomSheet
@@ -48,6 +48,7 @@ fun EpisodeWatchedActionSheet(
     showPlayManually: Boolean = false,
     onPlayManually: (() -> Unit)? = null,
     onShare: (() -> Unit)? = null,
+    artwork: String? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
@@ -59,6 +60,7 @@ fun EpisodeWatchedActionSheet(
             }
         },
         sheetState = sheetState,
+        artwork = artwork,
     ) {
         Column(
             modifier = Modifier
@@ -69,7 +71,6 @@ fun EpisodeWatchedActionSheet(
                 episode = episode,
                 seasonLabel = seasonLabel,
             )
-            NuvioBottomSheetDivider()
             NuvioBottomSheetActionRow(
                 icon = Icons.Default.CheckCircle,
                 title = if (isEpisodeWatched) {
@@ -85,7 +86,6 @@ fun EpisodeWatchedActionSheet(
                 },
             )
             if (canMarkPreviousEpisodes) {
-                NuvioBottomSheetDivider()
                 NuvioBottomSheetActionRow(
                     icon = Icons.Default.DoneAll,
                     title = if (arePreviousEpisodesWatched) {
@@ -101,7 +101,6 @@ fun EpisodeWatchedActionSheet(
                     },
                 )
             }
-            NuvioBottomSheetDivider()
             NuvioBottomSheetActionRow(
                 icon = Icons.Default.PlaylistAddCheckCircle,
                 title = if (isSeasonWatched) {
@@ -117,7 +116,6 @@ fun EpisodeWatchedActionSheet(
                 },
             )
             if (showPlayManually && onPlayManually != null) {
-                NuvioBottomSheetDivider()
                 NuvioBottomSheetActionRow(
                     icon = Icons.Default.PlayArrow,
                     title = stringResource(Res.string.play_manually),
@@ -130,7 +128,6 @@ fun EpisodeWatchedActionSheet(
                 )
             }
             if (onShare != null) {
-                NuvioBottomSheetDivider()
                 NuvioBottomSheetActionRow(
                     icon = DetailShareIcon,
                     title = stringResource(Res.string.details_share_episode),
@@ -160,6 +157,7 @@ fun SeasonWatchedActionSheet(
     onDismiss: () -> Unit,
     onToggleSeasonWatched: () -> Unit,
     onMarkPreviousSeasonsWatched: () -> Unit,
+    artwork: String? = null,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val coroutineScope = rememberCoroutineScope()
@@ -171,6 +169,7 @@ fun SeasonWatchedActionSheet(
             }
         },
         sheetState = sheetState,
+        artwork = artwork,
     ) {
         Column(
             modifier = Modifier
@@ -184,9 +183,8 @@ fun SeasonWatchedActionSheet(
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier.padding(horizontal = SheetPadding, vertical = 14.dp),
             )
-            NuvioBottomSheetDivider()
             NuvioBottomSheetActionRow(
                 icon = Icons.Default.PlaylistAddCheckCircle,
                 title = if (isSeasonWatched) {
@@ -202,7 +200,6 @@ fun SeasonWatchedActionSheet(
                 },
             )
             if (canMarkPreviousSeasons) {
-                NuvioBottomSheetDivider()
                 NuvioBottomSheetActionRow(
                     icon = Icons.Default.DoneAll,
                     title = stringResource(Res.string.episode_mark_previous_seasons_watched),
@@ -226,7 +223,7 @@ private fun EpisodeActionSheetHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = SheetPadding, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(

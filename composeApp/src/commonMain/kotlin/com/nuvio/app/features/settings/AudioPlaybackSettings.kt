@@ -1,10 +1,11 @@
 package com.nuvio.app.features.settings
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Text
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import com.nuvio.app.core.ui.DialogButton
+import com.nuvio.app.core.ui.DialogButtons
+import com.nuvio.app.core.ui.DialogOption
+import com.nuvio.app.core.ui.DialogOptions
+import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.features.player.rememberAudioOutputKey
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsUiState
@@ -17,33 +18,42 @@ import org.jetbrains.compose.resources.stringResource
 internal fun AudioPlaybackSettings(isTablet: Boolean, settings: PlayerSettingsUiState) {
     var showChannels by remember { mutableStateOf(false) }
     var showNightMode by remember { mutableStateOf(false) }
-    if (showNightMode) AlertDialog(
+    if (showNightMode) DialogSurface(
         onDismissRequest = { showNightMode = false },
-        title = { Text(stringResource(Res.string.settings_playback_night_mode)) },
-        text = {
-            Column {
-                Text(stringResource(Res.string.settings_playback_night_mode_exoplayer))
-                NightMode.entries.forEach { mode ->
-                    TextButton(onClick = {
+        title = stringResource(Res.string.settings_playback_night_mode),
+        message = stringResource(Res.string.settings_playback_night_mode_exoplayer),
+    ) {
+        DialogOptions {
+            NightMode.entries.forEach { mode ->
+                DialogOption(
+                    text = nightModeLabel(mode),
+                    selected = mode == settings.nightMode,
+                    onClick = {
                         PlayerSettingsRepository.setNightMode(mode)
                         showNightMode = false
-                    }) {
-                        Text(nightModeLabel(mode))
-                    }
-                }
+                    },
+                )
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { showNightMode = false }) { Text(stringResource(Res.string.action_close)) }
-        },
-    )
+        }
+        DialogButtons {
+            DialogButton(text = stringResource(Res.string.action_close), onClick = { showNightMode = false })
+        }
+    }
     val outputKey = rememberAudioOutputKey(settings.rememberAudioDelay)
     LaunchedEffect(outputKey, settings.rememberAudioDelay) { PlayerSettingsRepository.setActiveAudioDevice(outputKey) }
-    if (showChannels) AlertDialog(onDismissRequest = { showChannels = false }, title = { Text("Output channels") }, text = {
-        Column { listOf("mono" to "Mono", "stereo" to "Stereo", "5.1" to "5.1 surround", "7.1" to "7.1 surround").forEach { (value, label) ->
-            TextButton(onClick = { PlayerSettingsRepository.setAudioChannels(value); showChannels = false }) { Text(label) }
-        } }
-    }, confirmButton = { TextButton(onClick = { showChannels = false }) { Text("Close") } })
+    if (showChannels) DialogSurface(onDismissRequest = { showChannels = false }, title = "Output channels") {
+        val selectedChannels = settings.audioChannels.let { if (it == "auto") "stereo" else it }
+        DialogOptions {
+            listOf("mono" to "Mono", "stereo" to "Stereo", "5.1" to "5.1 surround", "7.1" to "7.1 surround").forEach { (value, label) ->
+                DialogOption(
+                    text = label,
+                    selected = value == selectedChannels,
+                    onClick = { PlayerSettingsRepository.setAudioChannels(value); showChannels = false },
+                )
+            }
+        }
+        DialogButtons { DialogButton(text = "Close", onClick = { showChannels = false }) }
+    }
     SettingsSection(title = "Audio processing", isTablet = isTablet) {
         SettingsGroup {
             if (!isIos) {

@@ -120,11 +120,11 @@ private fun ReaderModeRow(
             .fillMaxWidth()
             .clip(MaterialTheme.nuvio.shapes.compactCard)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = settingsRowPadding(isTablet), vertical = if (isTablet) 11.dp else 9.dp),
+            .padding(horizontal = settingsRowPadding(isTablet), vertical = SettingsRowSpace),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(
                 text = stringResource(text.titleRes),
                 style = MaterialTheme.typography.bodyLarge,
