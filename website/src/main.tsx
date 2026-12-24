@@ -82,9 +82,12 @@ import { supporterGradient } from "./supporter-style";
 import { useProfileSelection, unlockProfile } from "./profile-selection";
 import { enrichMedia, presentMedia } from "./media-metadata.mjs";
 import HomeDetails from "./HomeDetails";
-import { DesktopDownload, DesktopFeaturePreviews, DesktopScreenshots } from "./DesktopShowcase";
+import { DesktopFeaturePreviews } from "./DesktopShowcase";
 import CommunityCollections, { CollectionReview } from "./CommunityCollections";
+import { AppIntro, AndroidShowcase } from "./AndroidShowcase";
 import "./style.css";
+import "./landing.css";
+import "./pages.css";
 
 const repo = "https://github.com/mdtahseen7/Anivio";
 const releaseApi =
@@ -141,7 +144,7 @@ function navigate(path: string) {
   dispatchEvent(new PopStateEvent("popstate"));
   requestAnimationFrame(() => {
     const id = path.split("#")[1];
-    if (id) document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+    if (id) document.getElementById(id)?.scrollIntoView({ behavior: "auto" });
     else window.scrollTo({ top: 0, behavior: "instant" });
   });
 }
@@ -174,10 +177,31 @@ function Link({
     </a>
   );
 }
+function Wordmark() {
+  return (
+    <svg className="wordmark" viewBox="0 0 802 160" role="img" aria-label="Anivio">
+      <g transform="translate(1 1) scale(.34) translate(-222 -300)">
+        <polygon points="244.0,318.0 566.0,318.0 566.0,396.0 244.0,396.0" fill="currentColor" stroke="currentColor" strokeLinejoin="round" strokeWidth="35.2"/>
+        <polygon points="494.0,394.0 566.0,394.0 468.0,516.0 402.0,482.0" fill="currentColor" stroke="currentColor" strokeLinejoin="round" strokeWidth="35.2"/>
+        <path d="M 356 392 L 436 392 C 432 566 384 662 298 744 L 240 690 C 318 616 354 536 356 392 Z" fill="currentColor" stroke="currentColor" strokeLinejoin="round" strokeWidth="35.2"/>
+        <polygon points="626.0,420.0 778.0,420.0 778.0,498.0 626.0,498.0" fill="currentColor" stroke="currentColor" strokeLinejoin="round" strokeWidth="35.2"/>
+        <polygon points="596.0,626.0 626.0,620.0 838.0,680.0 626.0,740.0 596.0,734.0" fill="#E8412C" stroke="#E8412C" strokeLinejoin="round" strokeWidth="35.2"/>
+      </g>
+      <g transform="translate(26 0)" fill="currentColor" fillRule="evenodd">
+        <path aria-label="A" transform="translate(227 25)" d="M0,108 L44,0 L58,0 L105,108 L80,108 L70,84 L31,84 L22,108 Z M40,62 L60,62 L50,35 Z"/>
+        <path aria-label="N" transform="translate(352 25)" d="M0,108 L0,0 L22,0 L74,68 L74,0 L96,0 L96,108 L74,108 L22,40 L22,108 Z"/>
+        <path aria-label="I" transform="translate(468 25)" d="M0,0 H22 V108 H0 Z"/>
+        <path aria-label="V" transform="translate(510 25)" d="M0,0 L25,0 L50,74 L75,0 L100,0 L50,113 Z"/>
+        <path aria-label="I" transform="translate(630 25)" d="M0,0 H22 V108 H0 Z"/>
+        <path aria-label="O" transform="translate(672 25)" d="M20,0 H84 L104,20 V88 L84,108 H20 L0,88 V20 Z M28,22 L22,28 V80 L28,86 H76 L82,80 V28 L76,22 Z"/>
+      </g>
+    </svg>
+  );
+}
 function Brand() {
   return (
     <Link href="/" className="brand" aria-label="Anivio home">
-      <img src="/wordmark.png" alt="Anivio" />
+      <Wordmark />
     </Link>
   );
 }
@@ -324,7 +348,7 @@ function App() {
   );
   useEffect(() => {
     document.documentElement.dataset.theme = light ? "light" : "dark";
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light ? "#f4f5ef" : "#101311");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light ? "#fcf8f4" : "#100f13");
     localStorage.setItem("anivio-web-theme", light ? "light" : "dark");
   }, [light]);
   useEffect(() => {
@@ -359,15 +383,15 @@ function App() {
         <Brand />
         <nav aria-label="Main navigation" className={menu ? "expanded" : ""}>
           <Link href="/#features" onClick={() => setMenu(false)}>
-            The experience
+            Features
           </Link>
-          <Link href="/covers">Artwork</Link>
-          <Link href="/community-collections">Collections</Link>
-          <Link href="/news">What’s new</Link>
-          <Link href="/docs">Get started</Link>
-          <a href={repo} target="_blank" rel="noreferrer">
-            Source <ArrowUpRight size={13} />
-          </a>
+          <Link href="/covers" aria-current={path === "/covers" ? "page" : undefined}>Artwork</Link>
+          <Link href="/community-collections" aria-current={path === "/community-collections" ? "page" : undefined}>Collections</Link>
+          <Link href="/news" aria-current={path === "/news" ? "page" : undefined}>What’s new</Link>
+          <Link href="/docs" aria-current={path === "/docs" ? "page" : undefined}>Get started</Link>
+          <Link href="/link" aria-current={path === "/link" ? "page" : undefined}>
+            <Monitor size={16} /> Link TV
+          </Link>
         </nav>
         <div className="nav-actions">
           <button
@@ -396,7 +420,7 @@ function App() {
           </button>
         </div>
       </header>
-      <main className="site-page" key={path}>
+      <main className={path === "/" ? "site-page" : "site-page inner-page"} key={path}>
         {path === "/" ? (
           <Home />
         ) : isAccount ? (
@@ -414,7 +438,7 @@ function App() {
         ) : path === "/community-collections" ? (
           <CommunityCollections session={session} />
         ) : path === "/link" ? (
-          <DeviceLink session={session} />
+          ready ? <DeviceLink key={JSON.stringify([route, owner])} session={session} /> : <Loading />
         ) : path === "/party" ? (
           <PartyInvite key={route} code={new URLSearchParams(location.search).get("code")} />
         ) : path === "/watch" ? (
@@ -430,7 +454,7 @@ function App() {
 function Loading() {
   return (
     <div className="loading" role="status">
-      <LoaderCircle className="spin" /> Loading your space…
+      <LoaderCircle className="spin" /> Loading your account…
     </div>
   );
 }
@@ -469,222 +493,53 @@ function Home() {
 
   return (
     <>
-      <section className="hero shell">
-        <div className="hero-copy">
-          <div className="eyebrow">
-            <i /> Your next episode starts here
-          </div>
-          <h1>
-            A little closer
-            <br />
-            to your next
-            <br />
-            <span>favourite.</span>
-          </h1>
-          <p>
-            Your anime. Your manga. Your way.
-            <br />
-            An open-source home for the stories you love, with everything you
-            need to pick up where you left off.
-          </p>
-          <div className="hero-actions">
-            <a className="button primary" href="#download">
-              <Download size={18} /> Get Anivio <ArrowDown size={16} />
-            </a>
-            <Link className="button ghost" href="/account">
-              Your account <ArrowUpRight size={16} />
-            </Link>
-          </div>
-          <div className="hero-meta">
-            <Github size={15} /> Free & open source <span /> Made for anime{" "}
-            <span /> Built on Nuvio
-          </div>
-        </div>
-        <div className="hero-stage">
-          <div className="orbit orbit-one" />
-          <div className="orbit orbit-two" />
-          <div className="stage-caption">One more episode?</div>
-          <div className="phone">
-            <div className="phone-notch" />
-            <img
-              className="app-shot"
-              src="/app-preview.jpg"
-              alt="Anivio Android app with anime discovery and Continue Watching"
-            />
-            <div className="phone-fallback">
-              <img src="/icon.jpg" alt="" />
-            </div>
-          </div>
-          <div className="floating-note note-one">
-            <span className="note-icon">
-              <Check size={19} />
-            </span>
-            <div>
-              <b>Right where you left off.</b>
-              <small>Progress travels with you.</small>
-            </div>
-          </div>
-          <div className="floating-note note-two">
-            <Sparkles size={18} />
-            <span>Made for your kind of stories.</span>
-          </div>
-          <span className="stage-coordinate">ANIVIO / MAKE IT YOURS</span>
-        </div>
-      </section>
-      <div className="principles shell">
-        <span>
-          <Play size={17} /> Watch your way
-        </span>
-        <span>
-          <BookOpen size={17} /> Read something new
-        </span>
-        <span>
-          <Users size={17} /> Make it personal
-        </span>
-        <span>
-          <Code2 size={17} /> Always open source
-        </span>
-      </div>
-      <section id="features" className="shell section" data-reveal>
-        <div className="section-heading">
-          <div>
-            <div className="eyebrow">A better place for your favourites</div>
-            <h2>
-              All the good stuff.
-              <br />
-              <span>None of the friction.</span>
-            </h2>
-          </div>
-          <p>
-            From discovering your next obsession to finishing that final
-            chapter. Thoughtful details, built around you.
-          </p>
-        </div>
-        <div className="feature-grid">
-          <DesktopFeaturePreviews />
-          <article className="feature-card playback-feature">
-            <div className="feature-art player-art">
-              <div className="play-puck">
-                <Play fill="currentColor" />
-              </div>
-              <span className="chip">
-                <Sparkles size={14} /> Anime4K enhancement
-              </span>
-            </div>
-            <div className="feature-text">
-              <h3>Little details. Better watching.</h3>
-              <p>
-                Subtitle styling, intro skipping, downloads, Watch Party, and
-                optional on-device video enhancement.
-              </p>
-            </div>
-          </article>
-          <article className="feature-card feature-large">
-            <DesktopScreenshots />
-            <div className="feature-text">
-              <h3>There’s a whole world between episodes.</h3>
-              <p>
-                Explore episode details, adjust video and subtitle settings,
-                or invite a friend to watch with you.
-              </p>
-            </div>
-          </article>
-        </div>
+      <AppIntro />
+      <AndroidShowcase />
+      <section className="shell section desktop-section" data-reveal>
+        <DesktopFeaturePreviews />
       </section>
       <HomeDetails />
-      <section className="account-banner shell" data-reveal>
-        <div>
-          <div className="eyebrow">Your corner of Anivio</div>
-          <h2>
-            Your settings.
-            <br />A little more breathing room.
-          </h2>
-          <p>
-            Manage profiles, sources, collections, progress, and synced app
-            preferences from your browser.
-          </p>
-          <Link className="button primary" href="/account">
-            Open your dashboard <ArrowUpRight size={17} />
-          </Link>
-        </div>
-        <div className="account-preview">
-          <div className="preview-top">
-            <img src="/wordmark.png" alt="Anivio" />
-            <span>
-              <i /> Account
-            </span>
-          </div>
-          <h3>Make yourself at home.</h3>
-          <p>Everything that makes Anivio yours.</p>
-          <div className="preview-rows">
-            <span>
-              <Users />
-              Profiles
-              <ChevronRight />
-            </span>
-            <span>
-              <Settings2 />
-              App settings
-              <ChevronRight />
-            </span>
-            <span>
-              <Monitor />
-              Devices
-              <ChevronRight />
-            </span>
-          </div>
-        </div>
-      </section>
-      <DesktopDownload />
-      <section className="open-source shell" data-reveal>
-        <div>
-          <Code2 size={30} />
-          <h3>
-            Made with curiosity.
-            <br />
-            Built in the open.
-          </h3>
-        </div>
-        <p>
-          Created by <a href="https://github.com/mdtahseen7">Tahseen</a>, with a
-          foundation from the Nuvio community. Contributions, ideas, and
-          thoughtful bug reports are always welcome.
-        </p>
-        <a className="button ghost" href={repo}>
-          Explore the source <Github size={18} />
-        </a>
-      </section>
     </>
   );
 }
 function Footer() {
   return (
-    <footer className="shell footer">
-      <div>
-        <Brand />
-        <p>A home for the stories you love.</p>
-        <small>© {new Date().getFullYear()} Anivio · GNU GPLv3</small>
-      </div>
-      <div>
-        <b>Explore</b>
-        <Link href="/docs">Getting started</Link>
-        <Link href="/news">Releases</Link>
-        <Link href="/faq">Questions & answers</Link>
-        <Link href="/account">Your account</Link>
-      </div>
-      <div>
-        <b>The project</b>
-        <a href={repo}>GitHub</a>
-        <Link href="/support">Contribute</Link>
-        <Link href="/contact">Contact</Link>
-        <a href="https://nuvio.tv">Built on Nuvio ↗</a>
-      </div>
-      <div>
-        <b>The details</b>
-        <Link href="/privacy-policy">Privacy</Link>
-        <Link href="/terms">Terms</Link>
-        <Link href="/account-deletion">Delete your account</Link>
-        <Link href="/link">Link a device</Link>
+    <footer className="credits">
+      <img className="credits-art" src="/showcase/frieren-footer.webp" alt="" loading="lazy" />
+      <div className="shell">
+        <nav className="credits-links" aria-label="Footer">
+          <div className="credits-project">
+            <a href={repo}><Github size={20} /> Anivio on GitHub <ArrowUpRight size={17} /></a>
+            <p>Created by <a href="https://github.com/mdtahseen7">Tahseen</a>.</p>
+          </div>
+          <div>
+            <b>Explore</b>
+            <Link href="/docs">Getting started</Link>
+            <Link href="/news">Releases</Link>
+            <Link href="/faq">Questions & answers</Link>
+            <Link href="/account">Your account</Link>
+          </div>
+          <div>
+            <b>The project</b>
+            <Link href="/support">Contribute</Link>
+            <Link href="/contact">Contact</Link>
+            <a href="https://nuvio.tv">Built on Nuvio ↗</a>
+          </div>
+          <div>
+            <b>Account &amp; privacy</b>
+            <Link href="/privacy-policy">Privacy</Link>
+            <Link href="/terms">Terms</Link>
+            <Link href="/account-deletion">Delete your account</Link>
+            <Link href="/link">Link a device</Link>
+          </div>
+        </nav>
+        <div className="credits-mark"><Brand /></div>
+        <div className="credits-base">
+          <small>© {new Date().getFullYear()} Anivio · GNU GPLv3</small>
+          <button type="button" onClick={() => window.scrollTo({
+            top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
+          })}>Back to top <ArrowUp size={17} /></button>
+        </div>
       </div>
     </footer>
   );
@@ -762,27 +617,17 @@ function Auth({ mode, session }: { mode: string; session?: Session | null }) {
   return (
     <section className="auth-layout shell">
       <div className="auth-story">
-        <div className="eyebrow">
-          <i /> Your corner of Anivio
-        </div>
-        <h1>
-          Your stories.
-          <br />
-          <span>Right here.</span>
-        </h1>
-        <p>
-          A single account for your profiles, library, and the little details
-          that make Anivio yours.
-        </p>
+        <h1>Manage your profiles</h1>
+        <p>Sign in to edit your library, change your settings or check what you watched last.</p>
         <div className="auth-benefits">
           <span>
             <Cloud /> Keep your progress in sync
           </span>
           <span>
-            <Users /> A space for every profile
+            <Users /> Separate libraries for each profile
           </span>
           <span>
-            <Shield /> Your account, under your control
+            <Shield /> Manage signed-in devices
           </span>
         </div>
       </div>
@@ -792,21 +637,21 @@ function Auth({ mode, session }: { mode: string; session?: Session | null }) {
         </Link>
         <h2>
           {signup
-            ? "Make yourself at home."
+            ? "Create an account"
             : reset
-              ? "Let’s get you back in."
+              ? "Reset your password"
               : recovery
-                ? "A fresh password."
-                : "Welcome back."}
+                ? "Set a new password"
+                : "Sign in"}
         </h2>
         <p>
           {signup
-            ? "Create your Anivio account."
+            ? "Enter your email and choose a password."
             : reset
               ? "We’ll send a password reset link to your inbox."
               : recovery
                 ? "Choose a new password for your account."
-                : "Pick up where you left off."}
+                : "Use the same email you use in the app."}
         </p>
         <form onSubmit={submit}>
           {!recovery && (
@@ -954,7 +799,7 @@ function Dashboard({ session, hasSupporter }: { session: Session; hasSupporter: 
   return (
     <div className="dashboard shell">
       <aside className="dashboard-sidebar">
-        <div className="account-label">Your space</div>
+        <div className="account-label">Account</div>
         <button type="button" className="profile-select profile-switch-button"
           aria-label="Switch profile" aria-haspopup="dialog" disabled={!profiles.length}
           onClick={() => { setProfileChoiceError(""); setChoosingProfile(true); }}>
@@ -1001,17 +846,15 @@ function Dashboard({ session, hasSupporter }: { session: Session; hasSupporter: 
       <div className="dashboard-main">
         <div className="dashboard-heading">
           <div>
-            <div className="eyebrow">
-              {active?.name || "Anivio"} / Your account
-            </div>
+            {tab !== "overview" && active && <div className="eyebrow">{active.name}</div>}
             <h1>
               {tab === "overview"
-                ? "Your personal space"
+                ? "Account overview"
                 : tabs.find(([key]) => key === tab)?.[1]}
             </h1>
             <p>
               {tab === "overview"
-                ? "Everything that makes Anivio yours, in one place."
+                ? "Check your profile, watch progress and connected services."
                 : "Changes sync with the selected profile in your Anivio app."}
             </p>
           </div>
@@ -1120,11 +963,7 @@ function Overview({
         )}
         <div>
           <span className="status-dot" /> Active profile
-          <h2>
-            Welcome back,
-            <br />
-            {active?.name || "to Anivio"}.
-          </h2>
+          <h2>{active?.name || "Your profile"}</h2>
           <p>{session.user.email}</p>
           <Link href="/account?tab=profiles" className="button primary">
             Customize profile
@@ -1132,7 +971,6 @@ function Overview({
         </div>
         <div className="welcome-profile">
           <ProfileAvatar profile={active} large />
-          <b>{active?.name || "Your profile"}</b>
           {active && <SupporterBadge />}
           <small>
             {active?.profile_index === 1
@@ -1147,9 +985,9 @@ function Overview({
           [
             "profiles",
             "Your profiles",
-            `${profiles.length} of 6 spaces, each with its own story.`,
+            `${profiles.length} of 6 profiles in use`,
           ],
-          ["addons", "Your sources", "Keep the sources you love close by."],
+          ["addons", "Your sources", "Manage addons and provider repositories."],
           ["devices", "Connected devices", "See where you’re signed in."],
         ].map(([key, title, description]) => {
           const Icon = icons[key];
@@ -1166,8 +1004,7 @@ function Overview({
       <div className="info-strip">
         <Shield size={20} />
         <p>
-          Profile settings, sources, and progress belong to the selected
-          profile. Switch profiles above to manage a different space.
+          Each profile has its own settings, sources and progress.
         </p>
       </div>
     </>
@@ -2106,7 +1943,7 @@ function SupporterStatus() {
       <Message error>{error}</Message>
       <section className="surface">
         <Heart size={27} />
-        <h2 style={{ marginTop: 20 }}>A little extra, from the creator.</h2>
+        <h2 style={{ marginTop: 20 }}>Supporter benefits</h2>
         <p>
           Supporter status is granted directly by Anivio’s creator. There are no
           subscriptions or automatic charges.
@@ -2201,7 +2038,7 @@ function SupporterAdmin() {
         <div className="eyebrow">
           <Shield size={14} /> Creator controls
         </div>
-        <h2>You decide who gets a little extra.</h2>
+        <h2>Manage supporter access</h2>
         <p>
           Find an existing Anivio account by its exact email. Supporter grants
           never change administrator permissions.
@@ -2683,7 +2520,7 @@ function Collections({ profileId }: { profileId: number }) {
       <section className="surface">
         <div className="surface-heading">
           <div>
-            <h2>Curate your own corners.</h2>
+            <h2>Your collections</h2>
             <p>Collections and their folders sync with the app.</p>
           </div>
           <Button
@@ -2704,7 +2541,7 @@ function Collections({ profileId }: { profileId: number }) {
         {busy && !items.length ? (
           <Loading />
         ) : !items.length ? (
-          <Empty title="Make room for a favourite">
+          <Empty title="Your library is empty">
             Create a collection, then add folders and catalog sources.
           </Empty>
         ) : (
@@ -2979,7 +2816,7 @@ function Devices() {
       <section className="surface">
         <div className="surface-heading">
           <div>
-            <h2>Your account, on your screens.</h2>
+            <h2>Signed-in devices</h2>
             <p>Sign out a device you no longer use.</p>
           </div>
           <Link className="button" href="/link">
@@ -3287,7 +3124,7 @@ function Backup({ profiles }: { profiles: Profile[] }) {
       <Message error={error}>{message}</Message>
       <section className="surface">
         <Download size={27} />
-        <h2>A copy, just in case.</h2>
+        <h2>Download a backup</h2>
         <p>
           Export your profiles, sources, collections, library, watched history,
           progress, and app preferences.
@@ -3297,7 +3134,7 @@ function Backup({ profiles }: { profiles: Profile[] }) {
         </Button>
       </section>
       <section className="surface">
-        <h2>Bring your data back.</h2>
+        <h2>Restore a backup</h2>
         <p>Choose an Anivio web backup. You can review it before restoring.</p>
         <label className="field">
           <span>Backup file</span>
@@ -3464,25 +3301,22 @@ function WatchInvite({ search }: { search: string }) {
 }
 function DeviceLink({ session }: { session: Session | null }) {
   const [preview, setPreview] = useState<Row | null>(null);
-  const [code, setCode] = useState(
-      new URLSearchParams(location.search).get("code") || "",
-    ),
+  const [code, setCode] = useState(() => {
+    const query = new URLSearchParams(location.search);
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    return (query.get("code") || fragment.get("code") || "").toUpperCase();
+  }),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [error, setError] = useState(false);
   return (
     <section className="narrow shell section">
-      <div className="eyebrow">Your account / Link a device</div>
-      <h1>
-        A new screen.
-        <br />
-        The same you.
-      </h1>
-      <p>Enter the code shown by Anivio on the device you want to sign in.</p>
+      <h1>Link a TV or device</h1>
+      <p>Open Anivio on your TV and choose Sign In with Link. Enter the code here or open the link shown on your device.</p>
       <div className="surface">
         {!session ? (
           <>
-            <p>Sign in to your Anivio account before approving a device.</p>
+            <p>{code ? "Code received. Sign in to review the device." : "Sign in to enter your device code."}</p>
             <Link
               className="button primary"
               href={`/account/login?next=${encodeURIComponent("/link" + (code ? "?code=" + encodeURIComponent(code) : ""))}`}
@@ -3515,6 +3349,7 @@ function DeviceLink({ session }: { session: Session | null }) {
                 await rpc("approve_tv_login_session", {
                   p_user_code: code.replace(/[\s-]/g, "").toUpperCase(),
                 });
+                setCode("");
                 setMessage("Device approved. Return to Anivio on that device.");
                 setPreview(null);
               } catch (e) {
@@ -3537,7 +3372,8 @@ function DeviceLink({ session }: { session: Session | null }) {
               minLength={4}
               maxLength={20}
               autoComplete="off"
-              placeholder="ABCD 1234"
+              disabled={busy}
+              placeholder="ABC-123-DEF-456"
             />
             {preview && (
               <div className="device-preview">
@@ -3600,7 +3436,7 @@ function ReleaseNews() {
   return (
     <>
       <div className="surface-heading">
-        <p>Release notes, fixes, and the occasional new favourite feature.</p>
+        <p>See what changed in each version of Anivio.</p>
         <label className="check-field">
           <input
             type="checkbox"
@@ -3686,22 +3522,28 @@ const faqs = [
     "Yes. The application source is available on GitHub under GNU GPLv3.",
   ],
 ];
+const referenceGroups = [
+  [["/docs", "Setup guide"], ["/faq", "Common questions"], ["/support", "Contribute"], ["/contact", "Contact"]],
+  [["/privacy-policy", "Privacy"], ["/terms", "Terms"], ["/account-deletion", "Account deletion"]],
+];
+
 function PublicPage({ path }: { path: string }) {
-  const titles: Record<string, [string, string]> = {
-    "/news": ["A little better, every release.", "What’s new"],
-    "/docs": ["Start with a story.", "Getting started"],
-    "/faq": ["Good questions. Clear answers.", "The essentials"],
-    "/support": ["Built together. Better together.", "The project"],
-    "/contact": ["Let’s make it better.", "Get in touch"],
-    "/privacy-policy": ["Your space. Your data.", "Privacy"],
-    "/terms": ["A few things to know.", "Terms & acknowledgements"],
-    "/account-deletion": ["You’re always in control.", "Account deletion"],
+  const titles: Record<string, string> = {
+    "/news": "Release notes",
+    "/docs": "Set up Anivio",
+    "/faq": "Frequently asked questions",
+    "/support": "Contribute to Anivio",
+    "/contact": "Contact the team",
+    "/privacy-policy": "Privacy policy",
+    "/terms": "Terms of use",
+    "/account-deletion": "Delete your account",
   };
   const title = titles[path];
+  const related = referenceGroups.find(group => group.some(([url]) => url === path));
   if (!title)
     return (
       <section className="shell section narrow">
-        <h1>A page less travelled.</h1>
+        <h1>Page not found</h1>
         <p>This page doesn’t exist.</p>
         <Link className="button primary" href="/">
           Back home
@@ -3709,9 +3551,17 @@ function PublicPage({ path }: { path: string }) {
       </section>
     );
   return (
-    <section className={`shell section ${path === "/news" ? "" : "narrow"}`}>
-      <div className="eyebrow">{title[1]}</div>
-      <h1 className="page-title">{title[0]}</h1>
+    <section className={path === "/news" ? "shell section" : "shell section reference-page"}>
+      <header className="page-heading">
+        <h1 className="page-title">{title}</h1>
+        {related && (
+          <nav aria-label="Related pages">
+            {related.filter(([url]) => url !== path).map(([url, label]) => (
+              <Link key={url} href={url}>{label} <ArrowUpRight size={16} /></Link>
+            ))}
+          </nav>
+        )}
+      </header>
       {path === "/news" ? (
         <ReleaseNews />
       ) : path === "/faq" ? (
@@ -3728,7 +3578,7 @@ function PublicPage({ path }: { path: string }) {
         </div>
       ) : path === "/docs" ? (
         <div className="prose">
-          <p>Get from install to your first episode in a few simple steps.</p>
+          <p>Install the app and connect a provider before you play your first episode.</p>
           {[
             [
               "01",
@@ -3740,7 +3590,7 @@ function PublicPage({ path }: { path: string }) {
             ],
             [
               "02",
-              "Make it yours",
+              "Choose a profile",
               <>
                 Sign in or create an account, pick a profile, and choose a
                 theme. Each profile keeps its own preferences.
@@ -3766,7 +3616,7 @@ function PublicPage({ path }: { path: string }) {
             ],
             [
               "05",
-              "Find your next favourite",
+              "Browse anime and manga",
               <>
                 Browse seasonal anime, search for a title, or open the manga
                 tab. Select a source to begin watching or reading.
@@ -3781,9 +3631,7 @@ function PublicPage({ path }: { path: string }) {
               </div>
             </article>
           ))}
-          <Link className="button" href="/faq">
-            More questions <ArrowRight size={16} />
-          </Link>
+
         </div>
       ) : path === "/support" ? (
         <div className="prose">
@@ -3792,7 +3640,7 @@ function PublicPage({ path }: { path: string }) {
             <a href="https://github.com/mdtahseen7">Tahseen</a>, with help from
             open-source contributors and a foundation built by the Nuvio team.
           </p>
-          <h2>Small contributions make a difference.</h2>
+          <h2>How to contribute</h2>
           <p>
             Report a reproducible bug, suggest an improvement, help with
             translations, or send a patch. You can support the original Nuvio

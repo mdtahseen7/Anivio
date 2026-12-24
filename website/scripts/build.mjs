@@ -38,7 +38,8 @@ const html = (await readFile("index.html", "utf8")).replace(
   '<script type="module" src="/src/main.tsx"></script>',
   '<script src="/config.js"></script><link rel="stylesheet" href="/assets/main.css"/><script type="module" src="/assets/main.js"></script>',
 );
-await writeFile("dist/index.html", html);
+const preview = `<script>new EventSource('/esbuild').addEventListener('change', () => location.reload())</script>`;
+await writeFile("dist/index.html", dev ? html.replace("</body>", preview + "</body>") : html);
 // Real files make deep links work even on static hosts without an SPA fallback.
 // In development the SPA fallback preserves callback/query parameters. Esbuild's
 // directory redirect otherwise drops ?code= and ?tab= when adding a trailing /.

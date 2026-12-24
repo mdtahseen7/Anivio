@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Cloud, Download, Maximize2, Monitor, Smartphone, Users } from "lucide-react";
+import { ArrowUpRight, Check, Cloud, Download, Maximize2, Play, Puzzle, Monitor, Smartphone } from "lucide-react";
 
 const repo = "https://github.com/mdtahseen7/Anivio";
 const knownWindowsInstaller = `${repo}/releases/download/v0.1.31%2Bwindows/Anivio-Windows-x64.exe`;
@@ -32,9 +32,14 @@ function useWindowsInstaller() {
 }
 
 export function DesktopFeaturePreviews() {
+  const windowsInstaller = useWindowsInstaller();
   return (
     <>
-      <article className="feature-card feature-large">
+      <div className="windows-layout">
+        <div>
+          <h2>Anivio for Windows</h2>
+          <p>Open Continue Watching on your PC to resume an episode you started on your phone. Use the same profile on both devices.</p>
+        </div>
         <div className="showcase-watch">
           <div className="showcase-watch-heading">
             <span>Continue Watching</span>
@@ -47,21 +52,31 @@ export function DesktopFeaturePreviews() {
               alt="Black Clover Season 2, episode 8. Airs tomorrow." />
           </div>
         </div>
-        <div className="feature-text">
-          <h3>Pick up where you left off</h3>
-          <p>See what’s next and how much time is left. Your progress follows your profile between Android and Windows.</p>
+      </div>
+      <div className="desktop-stage">
+        <a className="windows-showcase" href="/showcase/windows-home.webp" target="_blank" rel="noreferrer">
+          <img src="/showcase/windows-home.webp" width="1600" height="856" loading="lazy"
+            alt="Anivio on Windows showing One Piece and Continue Watching. Open full screenshot." />
+        </a>
+      </div>
+      <div id="download" className="install-links">
+        <div className="download-platform-actions">
+          <a className="download-platform" href={windowsInstaller}>
+            <span className="download-platform-icon"><Monitor size={22} /></span>
+            <span><strong>Download for Windows</strong><small>x64 installer · .exe</small></span>
+            <Download size={18} aria-hidden="true" />
+          </a>
+          <a className="download-platform" href={`${repo}/releases/latest`}>
+            <span className="download-platform-icon"><Smartphone size={22} /></span>
+            <span><strong>Download for Android</strong><small>GitHub release · .apk</small></span>
+            <Download size={18} aria-hidden="true" />
+          </a>
         </div>
-      </article>
-      <article className="feature-card">
-        <div className="showcase-switch">
-          <img src="/showcase/switch-profile.webp" width="1500" height="688" loading="lazy"
-            alt="Anivio’s Switch Profile screen with an anime background and profile picker." />
+        <div className="download-details">
+          <a href="/news">Release notes</a>
+          <a href={repo}>Build for iOS from source</a>
         </div>
-        <div className="feature-text">
-          <h3>Switch profiles</h3>
-          <p>Give up to six people their own progress, library, avatar, and banner.</p>
-        </div>
-      </article>
+      </div>
     </>
   );
 }
@@ -91,23 +106,23 @@ const playbackScreenshot: DesktopScreenshot = {
 };
 
 const desktopScreenshots: DesktopScreenshot[] = [
+  playbackScreenshot,
   {
-    label: "Title details",
+    label: "Episodes",
     image: "/showcase/desktop-title-details.webp",
     alt: "Black Clover’s title page with a backdrop, playback controls, and the Season 2 episode list.",
     width: 1600,
     height: 820,
   },
   {
-    label: "Video enhancement",
+    label: "Upscaling",
     image: "/showcase/desktop-video-enhancement.webp",
     alt: "Video enhancement menu with processing mode and output ceiling settings.",
     width: 857,
     height: 453,
   },
-  watchPartyScreenshot,
   {
-    label: "Subtitle styling",
+    label: "Subtitles",
     image: "/showcase/desktop-subtitles.webp",
     alt: "Subtitle settings with a font picker showing default, sans serif, serif, and monospace.",
     width: 1265,
@@ -140,8 +155,8 @@ function ScreenshotFrame({ screenshot }: { screenshot: DesktopScreenshot }) {
   );
 }
 
-export function DesktopTourScreenshot({ tour }: { tour: "Playback" | "Watch Party" }) {
-  return <ScreenshotFrame screenshot={tour === "Playback" ? playbackScreenshot : watchPartyScreenshot} />;
+export function PartyScreenshot() {
+  return <ScreenshotFrame screenshot={watchPartyScreenshot} />;
 }
 
 export function DesktopScreenshots() {
@@ -174,34 +189,47 @@ export function DesktopScreenshots() {
   );
 }
 
-export function DesktopDownload() {
-  const windowsInstaller = useWindowsInstaller();
+export function SetupGuide() {
   return (
-    <section id="download" className="shell section download-platforms" aria-labelledby="download-title" data-reveal>
-      <div className="section-heading">
-        <div><h2 id="download-title">Download Anivio</h2></div>
-        <p>Available for Android and Windows. Use the same account and profile to sync your progress.</p>
+    <section id="setup" className="shell section setup-guide" aria-labelledby="setup-title" data-reveal>
+      <div className="setup-heading">
+        <h2 id="setup-title">Set up Anivio</h2>
+        <a className="text-link" href="/docs">Full setup guide <ArrowUpRight size={16} /></a>
       </div>
-      <div className="windows-showcase">
-        <img src="/showcase/windows-home.webp" width="1600" height="856" loading="lazy"
-          alt="Anivio on Windows, showing the One Piece hero and Continue Watching." />
-      </div>
-      <div className="download-platform-actions">
-        <a className="download-platform" href={windowsInstaller}>
-          <span className="download-platform-icon"><Monitor size={22} /></span>
-          <span><strong>Download for Windows</strong><small>x64 installer · .exe</small></span>
-          <Download size={18} aria-hidden="true" />
-        </a>
-        <a className="download-platform" href={`${repo}/releases/latest`}>
-          <span className="download-platform-icon"><Smartphone size={22} /></span>
-          <span><strong>Download for Android</strong><small>GitHub release · .apk</small></span>
-          <Download size={18} aria-hidden="true" />
-        </a>
-      </div>
-      <div className="download-details">
-        <a href="/news">Release notes</a>
-        <a href={repo}>Build for iOS from source</a>
-      </div>
+      <ol className="setup-steps">
+        <li>
+          <div className="setup-art setup-app" aria-hidden="true">
+            <Smartphone />
+            <img src="/anivio.png" alt="" width="80" height="80" loading="lazy" />
+            <Monitor />
+          </div>
+          <div className="setup-instruction">
+            <h3>Install the app</h3>
+            <p>Choose the Android APK for your phone or the Windows installer for your PC.</p>
+            <a className="text-link" href="#download">Get Anivio <Download size={16} /></a>
+          </div>
+        </li>
+        <li>
+          <div className="setup-art setup-provider" aria-hidden="true">
+            <div><Puzzle size={20} /> Anime providers <Check size={17} /></div>
+          </div>
+          <div className="setup-instruction">
+            <h3>Add a provider</h3>
+            <p>Open Settings → Content &amp; Discovery. Add a repository you trust and enable a provider.</p>
+            <a className="text-link" href="/account?tab=plugins">Manage plugins <ArrowUpRight size={16} /></a>
+          </div>
+        </li>
+        <li>
+          <div className="setup-art setup-episode" aria-hidden="true">
+            <img src="/showcase/desktop-playback.webp" alt="" loading="lazy" />
+            <Play size={40} fill="currentColor" />
+          </div>
+          <div className="setup-instruction">
+            <h3>Play an episode</h3>
+            <p>Search for a show, pick an episode and choose a stream. For manga, open a chapter instead.</p>
+          </div>
+        </li>
+      </ol>
     </section>
   );
 }
@@ -210,8 +238,8 @@ export function PersonalSpacePreview() {
   return (
     <div className="space-showcase">
       <div className="space-showcase-cover">
-        <img src="/showcase/switch-profile.webp" width="1500" height="688" loading="lazy" alt="" />
-        <span><Users size={16} aria-hidden="true" /> Profile customization</span>
+        <img src="/showcase/switch-profile.webp" width="1500" height="688" loading="lazy" alt="Switching profiles in Anivio" />
+
       </div>
       <img className="space-showcase-banners" src="/showcase/profile-banners.webp"
         width="1500" height="244" loading="lazy" alt="Choose a profile background from Anivio’s banner gallery." />

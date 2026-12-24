@@ -48,7 +48,7 @@ Add these exact callback paths for your website origin under Supabase Authentica
 
 Deploy both implementations in `supabase/functions/`: `delete-account` and `tv-logins-exchange`. Disable the legacy gateway JWT check for these functions: account deletion verifies the caller with Auth itself; device exchange verifies the approved secret and nonce through a service-only database function. Both use Supabase's server-provided environment variables. Never expose the service-role key in website configuration.
 
-For a public production domain, set the Actions variable `ANIVIO_DEVICE_LINK_URL` to `https://your-domain/link`. To force the same approval URL for existing app builds, insert that URL into `anivio_web_config` with key `device_link_url`. Keep this unset while the Site preview has owner-only access. Account sign-in redirects must use the final domain too.
+Anivio defaults to `https://anivio.eu.cc/link` for TV and device sign-in. No separate login site is needed. For a different public domain, set the Actions variable `ANIVIO_DEVICE_LINK_URL` to `https://your-domain/link`. To force the same approval URL for existing app builds, insert that URL into `anivio_web_config` with key `device_link_url`. Keep this unset while the Site preview has owner-only access. Account sign-in redirects must use the final domain too.
 
 `public/config.js` contains only the app's public Supabase URL and anon key. Build-time `.env.local` variables override it; the checked-in public configuration lets source builds run without privileged credentials.
 

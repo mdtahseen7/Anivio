@@ -473,7 +473,7 @@ val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generat
     supabaseFallbackUrl.set(
         runtimeConfigValueOf("ANIVIO_SUPABASE_FALLBACK_URL", "NUVIO_SUPABASE_FALLBACK_URL")
     )
-    deviceLinkUrl.set(runtimeConfigValueOf("ANIVIO_DEVICE_LINK_URL", "NUVIO_DEVICE_LINK_URL"))
+    deviceLinkUrl.set(runtimeConfigValueOf("ANIVIO_DEVICE_LINK_URL", fallback = "https://anivio.eu.cc/link"))
     sentryDsn.set(runtimeConfigValue("SENTRY_DSN"))
     fanartApiKey.set(runtimeConfigValue("FANART_API_KEY"))
     tvdbApiKey.set(runtimeConfigValue("TVDB_API_KEY"))

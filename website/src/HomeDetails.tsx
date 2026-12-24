@@ -4,58 +4,44 @@ import {
   BookOpen,
   Check,
   ChevronRight,
-  Download,
   ExternalLink,
-  Headphones,
-  Link2,
   MonitorPlay,
-  Palette,
-  Sparkles,
   Subtitles,
   Users,
 } from "lucide-react";
 
-import { DesktopTourScreenshot, PersonalSpacePreview } from "./DesktopShowcase";
+import { SetupGuide, DesktopScreenshots, PartyScreenshot, PersonalSpacePreview } from "./DesktopShowcase";
 
 const tours = {
   Playback: {
     icon: MonitorPlay,
-    title: "Press play. Make yourself comfortable.",
-    description:
-      "Tune the player around the way you watch. Spend less time in menus and more time in the story.",
+    title: "Adjust subtitles as you watch",
+    description: "If the captions appear too early, change the delay in the player. You can also adjust the font, size and colour.",
     details: [
-      "ExoPlayer by default, with mpv available",
-      "Subtitle fonts, colours, size, and timing",
-      "Intro skipping and the next episode ready",
-      "Optional Anime4K enhancement on your device",
+      "Skip intros and queue the next episode",
+      "Switch between ExoPlayer and mpv on Android",
+      "Try Anime4K on supported devices",
     ],
-    label: "A player that feels like yours",
   },
   Reader: {
     icon: BookOpen,
-    title: "There’s always another chapter.",
-    description:
-      "Your manga belongs here too. Pick a reading direction, settle into the page, and keep your place between sessions.",
+    title: "Choose a page layout",
+    description: "Read manga from right to left, or scroll down for a webtoon. On a wider screen you can fit two pages side by side.",
     details: [
-      "Continuous scroll or horizontal pages",
-      "Left-to-right and right-to-left reading",
-      "Page scaling and data saver options",
-      "Saved chapter progress for every profile",
+      "Adjust how pages fit the screen",
+      "Use Data Saver on mobile networks",
+      "Save your place in each chapter",
     ],
-    label: "From the first page to the last",
   },
   "Watch Party": {
     icon: Users,
-    title: "A little distance. The same episode.",
-    description:
-      "Bring your people along. Start a room in the app, share the party code, and watch together without losing the conversation.",
+    title: "Watch with friends",
+    description: "Start a party in the player and send the code to a friend. You can chat beside the video while the episode plays.",
     details: [
-      "Join friends with a party code",
-      "Playback and chat side by side",
-      "Fresh conversation for each session",
-      "Your profile, your name, your picture",
+      "Keep playback in sync",
+      "Choose who can control the video",
+      "Start each party with an empty chat",
     ],
-    label: "Better with your people",
   },
 };
 export default function HomeDetails() {
@@ -65,38 +51,27 @@ export default function HomeDetails() {
   return (
     <>
       <section className="shell section home-tour" aria-labelledby="tour-title" data-reveal>
-        <div className="section-heading">
-          <div>
-            <div className="eyebrow">A closer look</div>
-            <h2 id="tour-title">
-              Built around
-              <br />
-              <span>your downtime.</span>
-            </h2>
+        <div className="tour-heading">
+          <h2 id="tour-title">Player &amp; reader</h2>
+          <div
+            className="tour-tabs"
+            role="tablist"
+            aria-label="Explore app features"
+          >
+            {Object.entries(tours).map(([key, value]) => (
+              <button
+                key={key}
+                role="tab"
+                id={`tour-${key.replaceAll(" ", "-")}`}
+                aria-selected={tour === key}
+                aria-controls="feature-tour-panel"
+                onClick={() => setTour(key as keyof typeof tours)}
+              >
+                <value.icon size={18} />
+                {key}
+              </button>
+            ))}
           </div>
-          <p>
-            The details make the difference. Explore the player, open a chapter,
-            or make an evening of it with friends.
-          </p>
-        </div>
-        <div
-          className="tour-tabs"
-          role="tablist"
-          aria-label="Explore app features"
-        >
-          {Object.entries(tours).map(([key, value]) => (
-            <button
-              key={key}
-              role="tab"
-              id={`tour-${key.replaceAll(" ", "-")}`}
-              aria-selected={tour === key}
-              aria-controls="feature-tour-panel"
-              onClick={() => setTour(key as keyof typeof tours)}
-            >
-              <value.icon size={18} />
-              {key}
-            </button>
-          ))}
         </div>
         <div
           key={tour}
@@ -106,46 +81,16 @@ export default function HomeDetails() {
           aria-labelledby={`tour-${tour.replaceAll(" ", "-")}`}
         >
           {tour === "Reader" ? (
-            <div className="tour-stage stage-reader">
-              <div className="reader-paper">
-                <div className="manga-panel tall">
-                  <span />
-                  <BookOpen size={60} />
-                </div>
-                <div className="manga-panel">
-                  <span />
-                </div>
-                <div className="manga-panel dark-panel">
-                  <Sparkles size={32} />
-                </div>
-              </div>
-              <div className="reader-position">
-                <BookOpen size={16} /> Chapter 12 <span>Page 8 of 24</span>
-              </div>
-              <span className="reader-direction">
-                Your pace. Your direction. <ChevronRight size={15} />
-              </span>
+            <div className="reader-shots">
+              <img src="/showcase/android-shelf.webp" alt="Manga Spotlight on Android" loading="lazy" />
+              <img src="/showcase/android-chapters.webp" alt="Omniscient Reader and the Read button" loading="lazy" />
             </div>
+          ) : tour === "Playback" ? (
+            <DesktopScreenshots />
           ) : (
-            <div className={tour === "Playback" ? "tour-media tour-playback" : "tour-media"}>
-              <DesktopTourScreenshot tour={tour} />
-              {tour === "Playback" && (
-                <div className="tour-subtitle-preview">
-                  <span className={serif ? "serif" : undefined}>Something new</span>
-                  <button
-                    type="button"
-                    className="subtitle-demo"
-                    onClick={() => setSerif((previous) => !previous)}
-                  >
-                    <Subtitles size={16} aria-hidden="true" />
-                    {serif ? "Try sans serif" : "Try serif subtitles"}
-                  </button>
-                </div>
-              )}
-            </div>
+            <div className="tour-media"><PartyScreenshot /></div>
           )}
           <div className="tour-copy">
-            <div className="eyebrow">{current.label}</div>
             <h3>{current.title}</h3>
             <p>{current.description}</p>
             <ul>
@@ -156,9 +101,19 @@ export default function HomeDetails() {
                 </li>
               ))}
             </ul>
-            <a href="/docs" className="text-link">
-              Find your way around <ArrowUpRight size={16} />
-            </a>
+            {tour === "Playback" && (
+              <div className="tour-subtitle-preview">
+                <span className={serif ? "serif" : undefined}>Just one more episode.</span>
+                <button
+                  type="button"
+                  className="subtitle-demo"
+                  onClick={() => setSerif((previous) => !previous)}
+                >
+                  <Subtitles size={16} aria-hidden="true" />
+                  {serif ? "Try sans serif" : "Try serif subtitles"}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </section>
@@ -168,22 +123,12 @@ export default function HomeDetails() {
         data-reveal
       >
         <div className="personal-copy">
-          <h2 id="personal-title">Your personal space</h2>
-          <p>Choose a banner from an anime you love, add an avatar, and make each profile feel like yours.</p>
-          <div className="personal-points">
-            <span>
-              <Palette size={19} /> Themes & custom colours
-            </span>
-            <span>
-              <Users size={19} /> Six separate profiles
-            </span>
-            <span>
-              <Sparkles size={19} /> Anime banners & avatars
-            </span>
+          <h2 id="personal-title">Profiles</h2>
+          <p>Share an account with up to six profiles. Each person gets their own library and watch history. You can change your avatar and choose an anime banner in the app.</p>
+          <div className="profile-actions">
+            <a href="/account" className="button primary">Open dashboard <ArrowUpRight size={17} /></a>
+            <a href="/covers" className="text-link">Browse banners <ArrowUpRight size={16} /></a>
           </div>
-          <a href="/covers" className="button">
-            Find your next banner <ArrowUpRight size={17} />
-          </a>
         </div>
         <PersonalSpacePreview />
       </section>
@@ -192,19 +137,10 @@ export default function HomeDetails() {
         aria-labelledby="connections-title"
         data-reveal
       >
-        <div className="section-heading">
-          <div>
-            <div className="eyebrow">Keep the things you love</div>
-            <h2 id="connections-title">
-              Better together.
-              <br />
-              <span>Connected by you.</span>
-            </h2>
-          </div>
-          <p>
-            Your sources, tracking services, and favourite artwork. Connect what
-            you use and keep your setup in one place.
-          </p>
+        <div className="service-copy">
+          <h2 id="connections-title">Integrations</h2>
+          <p>Track episodes on AniList, Trakt or Simkl. Link Discord to show friends what you’re watching.</p>
+          <a className="text-link" href="/account?tab=plugins">Manage sources <ArrowUpRight size={16} /></a>
         </div>
         <div className="connection-grid">
           {[
@@ -264,91 +200,16 @@ export default function HomeDetails() {
             </a>
           ))}
         </div>
-        <div className="source-note">
-          <Link2 size={21} />
-          <div>
-            <h3>Bring your own sources.</h3>
-            <p>
-              Install the addons and provider repositories you choose. Enable
-              what you need and put your favourite providers first.
-            </p>
-          </div>
-          <a href="/account?tab=plugins">
-            Manage sources <ArrowUpRight size={16} />
-          </a>
-        </div>
       </section>
-      <section
-        className="shell section home-start"
-        aria-labelledby="start-title"
-        data-reveal
-      >
-        <div className="section-heading">
-          <div>
-            <div className="eyebrow">From here to your first episode</div>
-            <h2 id="start-title">
-              A few small steps.
-              <br />
-              <span>A whole lot to discover.</span>
-            </h2>
-          </div>
-          <p>
-            Start on Android or Windows. Manage your account from the browser. Keep the
-            same profile wherever you pick things up.
-          </p>
-        </div>
-        <ol className="start-steps">
-          {[
-            [
-              Download,
-              "Get the app",
-              "Pick the Android or Windows installer and set up Anivio.",
-              "Get Anivio",
-              "#download",
-            ],
-            [
-              Users,
-              "Make yourself at home",
-              "Create an account, pick a profile, and choose the colours and artwork you love.",
-              "Your account",
-              "/account",
-            ],
-            [
-              Headphones,
-              "Connect & settle in",
-              "Add your sources, connect your tracking services, and find something worth your evening.",
-              "Read the guide",
-              "/docs",
-            ],
-          ].map(([Icon, title, description, label, href], index) => {
-            const Symbol = Icon as typeof Download;
-            return (
-              <li key={String(title)}>
-                <div className="step-top">
-                  <span>0{index + 1}</span>
-                  <Symbol size={24} />
-                </div>
-                <h3>{String(title)}</h3>
-                <p>{String(description)}</p>
-                <a href={String(href)}>
-                  {String(label)} <ArrowUpRight size={16} />
-                </a>
-              </li>
-            );
-          })}
-        </ol>
-      </section>
+      <SetupGuide />
       <section
         className="shell section home-questions"
         aria-labelledby="questions-title"
         data-reveal
       >
         <div>
-          <div className="eyebrow">Before you settle in</div>
           <h2 id="questions-title">
-            A few things
-            <br />
-            <span>you might be wondering.</span>
+            Common questions
           </h2>
           <a href="/faq" className="text-link">
             All questions & answers <ArrowUpRight size={16} />
@@ -358,7 +219,7 @@ export default function HomeDetails() {
           {[
             [
               "Is Anivio free?",
-              "Yes. The app is free and open source. Supporter status is granted by the creator and unlocks extra visual customisation; there is no payment checkout on this website.",
+              "Yes. Anivio is free and open source. The creator can grant supporter accounts extra theme options.",
             ],
             [
               "Does the app include anime or manga?",
@@ -366,11 +227,11 @@ export default function HomeDetails() {
             ],
             [
               "What carries across my devices?",
-              "With the same account and profile, your saved library, watch progress, sources, and supported app preferences sync through your Anivio account. Downloaded files, permissions, and your active profile selection stay on each device.",
+              "Your library, progress, sources and some settings sync when you use the same profile. Downloads, permissions and the selected profile stay on each device.",
             ],
             [
               "Can I watch on this website?",
-              "The website is your account dashboard. Manage your profiles and synced data here, then watch anime and read manga in the Anivio app.",
+              "No. Use the app to watch anime or read manga. You can manage profiles and synced data here in your browser.",
             ],
           ].map(([question, answer]) => (
             <details key={question}>

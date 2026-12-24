@@ -94,11 +94,7 @@ export default function Covers({ session }: { session: Session | null }) {
   }
   return (
     <section className="shell section">
-      <div className="eyebrow">Your profile / Anime artwork</div>
-      <h1 className="page-title">
-        A new view.
-        <br />A little more you.
-      </h1>
+      <h1 className="page-title">Profile banners</h1>
       <div className="surface-heading">
         <p>
           Find an anime banner for your profile. Artwork and metadata are
@@ -157,7 +153,7 @@ export default function Covers({ session }: { session: Session | null }) {
         </div>
       )}
       {busy && !items.length ? (
-        <div className="loading">Finding your next view…</div>
+        <div className="loading">Loading banners…</div>
       ) : (
         <div className="cover-grid">
           {items.map((item) => (
