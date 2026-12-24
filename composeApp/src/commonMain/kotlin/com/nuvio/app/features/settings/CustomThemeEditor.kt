@@ -129,8 +129,8 @@ internal fun CustomThemeEditor(
                                 },
                                 modifier = Modifier.semantics { role = Role.RadioButton },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = tokens.colors.textPrimary,
-                                    selectedLabelColor = tokens.colors.background,
+                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 ),
                             )
                         }

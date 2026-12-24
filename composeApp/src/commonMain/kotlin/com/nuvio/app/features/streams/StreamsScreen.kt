@@ -42,7 +42,6 @@ import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconButtonDefaults
-import com.nuvio.app.core.ui.SheetPadding
 import com.nuvio.app.features.cloudflare.CfCaptchaPickerSheet
 import com.nuvio.app.features.cloudflare.CfClearanceRepository
 import com.nuvio.app.features.cloudflare.buildCfCaptchaProviders
@@ -78,6 +77,7 @@ import androidx.compose.ui.text.AnnotatedString
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
+import com.nuvio.app.core.ui.NuvioBottomSheetDivider
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
@@ -488,7 +488,6 @@ fun StreamsScreen(
 
         StreamActionsSheet(
             stream = streamActionsTarget,
-            artwork = background ?: poster,
             externalPlayerEnabled = playerSettings.externalPlayerEnabled,
             onDismiss = { streamActionsTarget = null },
             onCopyLink = { stream ->
@@ -705,7 +704,6 @@ private fun FilterChip(
 @Composable
 private fun StreamActionsSheet(
     stream: StreamItem?,
-    artwork: String?,
     externalPlayerEnabled: Boolean,
     onDismiss: () -> Unit,
     onCopyLink: (StreamItem) -> Unit,
@@ -724,7 +722,6 @@ private fun StreamActionsSheet(
             }
         },
         sheetState = sheetState,
-        artwork = artwork,
     ) {
         Column(
             modifier = Modifier
@@ -734,7 +731,7 @@ private fun StreamActionsSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = SheetPadding, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
@@ -758,6 +755,7 @@ private fun StreamActionsSheet(
                     }
             }
 
+            NuvioBottomSheetDivider()
             NuvioBottomSheetActionRow(
                 icon = Icons.Rounded.ContentCopy,
                 title = stringResource(Res.string.streams_copy_link),
@@ -768,6 +766,7 @@ private fun StreamActionsSheet(
                     }
                 },
             )
+            NuvioBottomSheetDivider()
             NuvioBottomSheetActionRow(
                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
                 title = stringResource(
@@ -784,6 +783,7 @@ private fun StreamActionsSheet(
                     }
                 },
             )
+            NuvioBottomSheetDivider()
             NuvioBottomSheetActionRow(
                 icon = Icons.Rounded.Download,
                 title = stringResource(Res.string.streams_download_file),

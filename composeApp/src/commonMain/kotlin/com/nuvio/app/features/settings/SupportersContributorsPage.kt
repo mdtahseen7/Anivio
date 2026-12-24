@@ -46,6 +46,9 @@ private const val SUPPORTERS_TAB = 1
 /** The upstream history makes this a long list, so the rest waits behind a button above the credits. */
 private const val CONTRIBUTORS_SHOWN = 10
 
+/** Room for the search button that floats over the top corner of every tab on a phone. */
+private val SearchButtonSpace = 76.dp
+
 @Serializable
 internal data class Contributor(
     val login: String,
@@ -63,6 +66,7 @@ internal sealed interface ContributorsState {
 @Composable
 internal fun SupportersContributorsPage(
     onBack: () -> Unit,
+    isTablet: Boolean = false,
     /** Where the page starts on a tablet, below the floating tab bar. */
     topPadding: Dp? = null,
 ) {
@@ -80,7 +84,7 @@ internal fun SupportersContributorsPage(
             ContributorsState.Failed
         }
     }
-    SupportersContributorsContent(state, onRetry = { attempt++ }, onBack = onBack, topPadding = topPadding)
+    SupportersContributorsContent(state, onRetry = { attempt++ }, onBack = onBack, isTablet = isTablet, topPadding = topPadding)
 }
 
 @Composable
@@ -88,6 +92,7 @@ internal fun SupportersContributorsContent(
     state: ContributorsState,
     onRetry: () -> Unit,
     onBack: () -> Unit,
+    isTablet: Boolean = false,
     topPadding: Dp? = null,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(CONTRIBUTORS_TAB) }
@@ -103,6 +108,7 @@ internal fun SupportersContributorsContent(
                 onBack = onBack,
                 titleMaxLines = 2,
                 topPadding = topPadding,
+                endPadding = if (isTablet) OpenPagePadding else SearchButtonSpace,
             )
             OpenPageTabs(
                 labels = listOf("Contributors", "Supporters"),

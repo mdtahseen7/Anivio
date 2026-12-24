@@ -2,21 +2,38 @@ package com.nuvio.app.features.settings
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -29,24 +46,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nuvio.app.core.ui.DialogButton
-import com.nuvio.app.core.ui.DialogButtonStyle
-import com.nuvio.app.core.ui.DialogButtons
-import com.nuvio.app.core.ui.DialogSurface
-import com.nuvio.app.core.ui.EntryButton
+import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
-import com.nuvio.app.core.ui.nuvioTypeScale
-import com.nuvio.app.core.ui.openPageDetailColor
 import com.nuvio.app.features.discord.DiscordAuth
-import com.nuvio.app.features.discord.DiscordAuthError
+import com.nuvio.app.features.discord.DiscordAuthUiState
 import com.nuvio.app.features.discord.DiscordConnectionMode
 import com.nuvio.app.features.discord.DiscordGatewayStatus
 import kotlinx.coroutines.launch
@@ -73,13 +88,20 @@ import nuvio.composeapp.generated.resources.discord_token_dialog_verifying
 import nuvio.composeapp.generated.resources.discord_website
 import org.jetbrains.compose.resources.stringResource
 
+/** Discord brand blurple. */
+internal val DiscordBrandColor = Color(0xFF5865F2)
+
+private val DiscordCardShape = RoundedCornerShape(NuvioTokens.Radius.xl)
+
 /**
- * Discord Rich Presence connection, rendered inside the Integrations settings page. Mirrors the
- * tracking providers: connected identity with avatar, and a disconnect confirmation dialog.
+ * Discord Rich Presence connection card, rendered inside the Integrations settings page. Mirrors
+ * the tracking provider cards: brand gradient, connected identity with avatar, and a disconnect
+ * confirmation dialog.
  */
 @Composable
 internal fun DiscordConnectionCard(
     isTablet: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val uiState by remember {
         DiscordAuth.ensureLoaded()
@@ -100,64 +122,127 @@ internal fun DiscordConnectionCard(
         }
     }
 
-    when (uiState.mode) {
-        DiscordConnectionMode.CONNECTED -> {
-            SettingsBlock(isTablet) {
-                SettingsAccountIdentity(
-                    "Discord",
-                    uiState.user?.avatarUrl,
-                    uiState.user?.globalName?.takeIf { it.isNotBlank() }
-                        ?: uiState.user?.username
-                        ?: stringResource(Res.string.discord_connected_as),
-                    stringResource(Res.string.discord_connected_description),
-                    trailing = { DiscordStatus(gatewayStatus = uiState.gatewayStatus) },
-                )
-            }
-            SettingsSwitchRow(
-                title = stringResource(Res.string.discord_rich_presence_title),
-                description = stringResource(Res.string.discord_rich_presence_description),
-                icon = SettingsIcons.Screen,
-                checked = uiState.rpcEnabled,
-                isTablet = isTablet,
-                onCheckedChange = { DiscordAuth.setRpcEnabled(it) },
+    val tokens = MaterialTheme.nuvio
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(DiscordCardShape)
+            .background(
+                brush = Brush.linearGradient(
+                    colors = listOf(Color(0xFF151823), Color(0xFF23253A), Color(0xFF5865F2)),
+                ),
             )
-            SettingsBlock(isTablet) {
-                SettingsPill(
-                    label = stringResource(Res.string.discord_disconnect),
-                    onClick = { showDisconnectDialog = true },
-                )
-            }
-        }
+            .border(
+                width = tokens.borders.hairline,
+                color = Color.White.copy(alpha = 0.2f),
+                shape = DiscordCardShape,
+            ),
+    ) {
+        Image(
+            painter = discordLogoPainter(),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(12.dp)
+                .size(150.dp)
+                .alpha(0.08f),
+        )
 
-        DiscordConnectionMode.DISCONNECTED -> {
-            val uriHandler = LocalUriHandler.current
-            SettingsBlock(isTablet, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SettingsBlockText("Discord", stringResource(Res.string.discord_connect_description))
-                EntryButton(
-                    text = "Sign in with Discord",
-                    busy = uiState.isVerifying,
-                    onClick = {
-                        val url = DiscordAuth.oAuthAuthorizeUrl()
-                        if (url != null) {
-                            runCatching { uriHandler.openUri(url) }
-                        }
-                    },
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Discord",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Black,
+                    color = Color.White,
                 )
-                EntryButton(
-                    text = "Enter token manually",
-                    filled = false,
-                    enabled = !uiState.isVerifying,
-                    onClick = { showTokenDialog = true },
-                )
-                uiState.error?.let {
-                    Text(
-                        text = when (it) {
-                            DiscordAuthError.MISSING_CLIENT_ID -> "Discord client not configured"
-                            else -> stringResource(Res.string.discord_token_dialog_failed)
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.nuvio.colors.danger,
+                Spacer(modifier = Modifier.weight(1f))
+                if (uiState.mode == DiscordConnectionMode.CONNECTED) {
+                    DiscordStatusChip(gatewayStatus = uiState.gatewayStatus)
+                }
+            }
+
+            when (uiState.mode) {
+                DiscordConnectionMode.CONNECTED -> {
+                    DiscordConnectedIdentity(
+                        uiState = uiState,
                     )
+                    DiscordRichPresenceToggleRow(uiState = uiState)
+                    TextButton(
+                        onClick = { showDisconnectDialog = true },
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = Color.White.copy(alpha = 0.84f),
+                        ),
+                    ) {
+                        Text(text = stringResource(Res.string.discord_disconnect))
+                    }
+                }
+
+                DiscordConnectionMode.DISCONNECTED -> {
+                    Text(
+                        text = stringResource(Res.string.discord_connect_description),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.82f),
+                    )
+                    val uriHandler = LocalUriHandler.current
+                    val scope = rememberCoroutineScope()
+                    Button(
+                        onClick = {
+                            val url = DiscordAuth.oAuthAuthorizeUrl()
+                            if (url != null) {
+                                runCatching { uriHandler.openUri(url) }
+                            }
+                        },
+                        enabled = !uiState.isVerifying,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White,
+                            contentColor = Color(0xFF171717),
+                            disabledContainerColor = Color.White.copy(alpha = 0.34f),
+                        ),
+                    ) {
+                        if (uiState.isVerifying) {
+                            NuvioLoadingIndicator(
+                                color = Color(0xFF171717),
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(text = "Sign in with Discord")
+                    }
+                    OutlinedButton(
+                        onClick = { showTokenDialog = true },
+                        enabled = !uiState.isVerifying,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = Color.White,
+                        ),
+                    ) {
+                        Text(text = "Enter token manually")
+                    }
+                    uiState.error?.let {
+                        Text(
+                            text = when (it) {
+                                com.nuvio.app.features.discord.DiscordAuthError.MISSING_CLIENT_ID -> "Discord client not configured"
+                                else -> stringResource(Res.string.discord_token_dialog_failed)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFFF6B6B),
+                        )
+                    }
                 }
             }
         }
@@ -185,7 +270,91 @@ internal fun DiscordConnectionCard(
 }
 
 @Composable
-private fun DiscordStatus(gatewayStatus: DiscordGatewayStatus) {
+private fun DiscordConnectedIdentity(uiState: DiscordAuthUiState) {
+    val displayName = uiState.user?.globalName?.takeIf { it.isNotBlank() }
+        ?: uiState.user?.username
+        ?: stringResource(Res.string.discord_connected_as)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        uiState.user?.avatarUrl?.takeIf { it.isNotBlank() }?.let { url ->
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.bodyLarge,
+                color = Color.White,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(Res.string.discord_connected_description),
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White.copy(alpha = 0.76f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiscordRichPresenceToggleRow(uiState: DiscordAuthUiState) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = Color.White.copy(alpha = 0.1f),
+        shape = RoundedCornerShape(NuvioTokens.Radius.md),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.discord_rich_presence_title),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Color.White,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = stringResource(Res.string.discord_rich_presence_description),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.72f),
+                )
+            }
+            Switch(
+                checked = uiState.rpcEnabled,
+                onCheckedChange = { DiscordAuth.setRpcEnabled(it) },
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = Color.White,
+                    checkedThumbColor = DiscordBrandColor,
+                    uncheckedTrackColor = Color.White.copy(alpha = 0.24f),
+                    uncheckedThumbColor = Color.White,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiscordStatusChip(gatewayStatus: DiscordGatewayStatus) {
     val label = stringResource(
         when (gatewayStatus) {
             DiscordGatewayStatus.ONLINE -> Res.string.discord_gateway_online
@@ -200,20 +369,31 @@ private fun DiscordStatus(gatewayStatus: DiscordGatewayStatus) {
         DiscordGatewayStatus.ERROR -> Color(0xFFED4245)
         DiscordGatewayStatus.OFFLINE -> Color(0xFF747F8D)
     }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    Surface(
+        color = Color.White.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(999.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(7.dp)
-                .clip(CircleShape)
-                .background(dotColor),
-        )
-        Text(text = label, style = MaterialTheme.nuvioTypeScale.bodySm, color = openPageDetailColor)
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(dotColor),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+            )
+        }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DiscordTokenDialog(
     isVerifying: Boolean,
@@ -225,107 +405,166 @@ private fun DiscordTokenDialog(
     var draft by rememberSaveable { mutableStateOf("") }
     val isBusy = isVerifying
 
-    DialogSurface(onDismissRequest = { if (!isBusy) onDismiss() }) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+    BasicAlertDialog(onDismissRequest = { if (!isBusy) onDismiss() }) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 460.dp),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
         ) {
-            Image(
-                painter = discordLogoPainter(),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(24.dp),
-            )
-            Text(
-                text = stringResource(Res.string.discord_token_dialog_title),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.nuvio.colors.textPrimary,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-        Text(
-            text = stringResource(Res.string.discord_token_dialog_description),
-            style = MaterialTheme.typography.bodyMedium,
-            color = openPageDetailColor,
-        )
-        TextButton(
-            onClick = {
-                runCatching { uriHandler.openUri(DISCORD_LOGIN_URL) }
-            },
-            contentPadding = PaddingValues(),
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.nuvio.colors.textPrimary),
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(text = stringResource(Res.string.discord_website))
-        }
-
-        OutlinedTextField(
-            value = draft,
-            onValueChange = { draft = it },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !isBusy,
-            singleLine = true,
-            label = { Text("Token") },
-            colors = settingsTextFieldColors(),
-        )
-
-        if (errorMessage != null) {
-            Text(
-                text = errorMessage,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.nuvio.colors.danger,
-            )
-        }
-        if (isBusy) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                NuvioLoadingIndicator(modifier = Modifier.size(16.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Image(
+                        painter = discordLogoPainter(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Text(
+                        text = stringResource(Res.string.discord_token_dialog_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
                 Text(
-                    text = stringResource(Res.string.discord_token_dialog_verifying),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = openPageDetailColor,
+                    text = stringResource(Res.string.discord_token_dialog_description),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-        }
+                TextButton(
+                    onClick = {
+                        runCatching { uriHandler.openUri(DISCORD_LOGIN_URL) }
+                    },
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    colors = ButtonDefaults.textButtonColors(contentColor = DiscordBrandColor),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = stringResource(Res.string.discord_website))
+                }
 
-        DialogButtons {
-            DialogButton(text = stringResource(Res.string.action_cancel), onClick = onDismiss, enabled = !isBusy)
-            DialogButton(
-                text = stringResource(Res.string.discord_connect_action),
-                onClick = {
-                    scope.launch { DiscordAuth.connectWithToken(draft) }
-                },
-                style = DialogButtonStyle.Primary,
-                enabled = !isBusy && draft.isNotBlank(),
-            )
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !isBusy,
+                    singleLine = true,
+                    label = { Text("Token") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = DiscordBrandColor.copy(alpha = 0.75f),
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
+                    ),
+                )
+
+                if (errorMessage != null) {
+                    Text(
+                        text = errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (isBusy) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        NuvioLoadingIndicator(modifier = Modifier.size(16.dp))
+                        Text(
+                            text = stringResource(Res.string.discord_token_dialog_verifying),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        enabled = !isBusy,
+                    ) {
+                        Text(text = stringResource(Res.string.action_cancel))
+                    }
+                    Button(
+                        onClick = {
+                            scope.launch { DiscordAuth.connectWithToken(draft) }
+                        },
+                        enabled = !isBusy && draft.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = DiscordBrandColor,
+                            contentColor = Color.White,
+                        ),
+                    ) {
+                        Text(text = stringResource(Res.string.discord_connect_action))
+                    }
+                }
+            }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DiscordDisconnectDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    DialogSurface(
-        onDismissRequest = onDismiss,
-        title = stringResource(Res.string.discord_disconnect_title),
-        message = stringResource(Res.string.discord_disconnect_description),
-    ) {
-        DialogButtons {
-            DialogButton(text = stringResource(Res.string.action_cancel), onClick = onDismiss)
-            DialogButton(
-                text = stringResource(Res.string.discord_disconnect),
-                onClick = onConfirm,
-                style = DialogButtonStyle.Destructive,
-            )
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = MaterialTheme.nuvio.components.dialogMaxWidth),
+            shape = MaterialTheme.nuvio.shapes.dialog,
+            color = MaterialTheme.nuvio.colors.surfaceDialog,
+        ) {
+            Column(
+                modifier = Modifier.padding(MaterialTheme.nuvio.spacing.dialogPadding),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.discord_disconnect_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.nuvio.colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = stringResource(Res.string.discord_disconnect_description),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.nuvio.colors.textMuted,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text(text = stringResource(Res.string.action_cancel))
+                    }
+                    Button(
+                        onClick = onConfirm,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                    ) {
+                        Text(text = stringResource(Res.string.discord_disconnect))
+                    }
+                }
+            }
         }
     }
 }

@@ -129,7 +129,6 @@ private fun FranchiseOrderSheet(
     NuvioModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        artwork = meta.background ?: meta.poster,
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxWidth().heightIn(max = 580.dp),

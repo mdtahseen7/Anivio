@@ -55,8 +55,8 @@ class NuvioNavBarScrollState {
     var labelVisibility by mutableFloatStateOf(1f)
         private set
 
-    /** True while Settings is open inside a tab, where its own search stands in the corner of the app's search button. */
-    var settingsShown by mutableStateOf(false)
+    /** True while the main Settings page is open inside a tab. Its own icons stand in the corner of the app's search button. */
+    var settingsRootShown by mutableStateOf(false)
 
     private var accumulatedDelta = 0f
 

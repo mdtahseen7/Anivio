@@ -1,52 +1,58 @@
 package com.nuvio.app.features.settings
 
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.CollectionsBookmark
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Policy
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.nuvio.app.core.ui.EntryField
-import com.nuvio.app.core.ui.OpenPagePadding
+import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.discord.discordRichPresenceSupported
 import com.nuvio.app.isIos
-import com.nuvio.app.navigation.LocalNativeNavigationBarHidden
-import com.nuvio.app.navigation.LocalUseNativeNavigation
 import com.nuvio.app.supportsPosterNavigationMotion
 import nuvio.composeapp.generated.resources.*
-import nuvio.composeapp.generated.resources.action_back
-import nuvio.composeapp.generated.resources.party_title
-import nuvio.composeapp.generated.resources.settings_action_search
 import org.jetbrains.compose.resources.stringResource
 
 internal sealed class SettingsSearchTarget {
@@ -193,14 +199,14 @@ internal fun settingsSearchEntries(
         key = "profile-customization",
         title = stringResource(Res.string.settings_profile_customization),
         description = stringResource(Res.string.settings_profile_customization_description),
-        icon = SettingsIcons.Appearance,
+        icon = Icons.Rounded.Palette,
     )
     addPage(
         page = SettingsPage.ProfileSharing,
         key = "profile-sharing",
         title = stringResource(Res.string.settings_profile_sharing),
         description = stringResource(Res.string.settings_profile_sharing_description),
-        icon = SettingsIcons.Party,
+        icon = Icons.Rounded.People,
     )
 
     if (switchProfileAvailable) {
@@ -211,7 +217,7 @@ internal fun settingsSearchEntries(
             page = accountPage,
             section = stringResource(Res.string.compose_settings_root_account_section),
             category = accountCategory,
-            icon = SettingsIcons.Party,
+            icon = Icons.Rounded.People,
             target = SettingsSearchTarget.SwitchProfile,
         )
     }
@@ -221,7 +227,7 @@ internal fun settingsSearchEntries(
         title = accountPage,
         description = stringResource(Res.string.compose_settings_root_account_description),
         category = accountCategory,
-        icon = SettingsIcons.Account,
+        icon = Icons.Rounded.AccountCircle,
     )
     addPage(
         page = SettingsPage.TraktAuthentication,
@@ -229,14 +235,14 @@ internal fun settingsSearchEntries(
         title = trackingPage,
         description = stringResource(Res.string.compose_settings_root_tracking_description),
         category = accountCategory,
-        icon = SettingsIcons.Tracking,
+        icon = Icons.Default.Sync,
     )
     addPage(
         page = SettingsPage.Appearance,
         key = "layout",
         title = layoutPage,
         description = stringResource(Res.string.compose_settings_root_appearance_description),
-        icon = SettingsIcons.Appearance,
+        icon = Icons.Rounded.Palette,
     )
     addPage(
         page = SettingsPage.Advanced,
@@ -244,21 +250,21 @@ internal fun settingsSearchEntries(
         title = advancedPage,
         description = stringResource(Res.string.compose_settings_root_advanced_description),
         category = advancedCategory,
-        icon = SettingsIcons.Advanced,
+        icon = Icons.Rounded.Tune,
     )
     addPage(
         page = SettingsPage.ContentDiscovery,
         key = "content-discovery",
         title = contentDiscoveryPage,
         description = stringResource(Res.string.compose_settings_root_content_discovery_description),
-        icon = SettingsIcons.Compass,
+        icon = Icons.Rounded.Extension,
     )
     add(
         key = "downloads",
         title = downloadsPage,
         description = stringResource(Res.string.compose_settings_root_downloads_description),
         category = generalCategory,
-        icon = SettingsIcons.Download,
+        icon = Icons.Rounded.CloudDownload,
         target = SettingsSearchTarget.Downloads,
     )
     addPage(
@@ -266,28 +272,28 @@ internal fun settingsSearchEntries(
         key = "playback",
         title = playbackPage,
         description = stringResource(Res.string.settings_playback_subtitle),
-        icon = SettingsIcons.Play,
+        icon = Icons.Rounded.PlayArrow,
     )
     addPage(
         page = SettingsPage.Reader,
         key = "reader",
         title = readerPage,
         description = stringResource(Res.string.compose_settings_root_reader_description),
-        icon = SettingsIcons.Book,
+        icon = Icons.Rounded.MenuBook,
     )
     addPage(
         page = SettingsPage.Streams,
         key = "streams",
         title = streamsPage,
         description = stringResource(Res.string.compose_settings_root_streams_description),
-        icon = SettingsIcons.Card,
+        icon = Icons.Rounded.Style,
     )
     addPage(
         page = SettingsPage.Integrations,
         key = "integrations",
         title = integrationsPage,
         description = stringResource(Res.string.compose_settings_root_integrations_description),
-        icon = SettingsIcons.Link,
+        icon = Icons.Rounded.Link,
     )
     if (discordRichPresenceSupported) {
         addRow(
@@ -297,7 +303,7 @@ internal fun settingsSearchEntries(
             description = stringResource(Res.string.discord_search_entry_description),
             pageLabel = integrationsPage,
             section = stringResource(Res.string.settings_integrations_discord_section),
-            icon = SettingsIcons.Link,
+            icon = Icons.Rounded.Link,
         )
     }
     addPage(
@@ -305,7 +311,7 @@ internal fun settingsSearchEntries(
         key = "notifications",
         title = notificationsPage,
         description = stringResource(Res.string.compose_settings_root_notifications_description),
-        icon = SettingsIcons.Bell,
+        icon = Icons.Rounded.Notifications,
     )
     if (aboutPageEnabled) {
         addPage(
@@ -314,7 +320,7 @@ internal fun settingsSearchEntries(
             title = aboutPage,
             description = stringResource(Res.string.about_page_subtitle),
             category = aboutCategory,
-            icon = SettingsIcons.Info,
+            icon = Icons.Rounded.Info,
         )
     }
     addPage(
@@ -323,7 +329,7 @@ internal fun settingsSearchEntries(
         title = privacyPage,
         description = stringResource(Res.string.compose_settings_root_privacy_policy_description),
         category = aboutCategory,
-        icon = SettingsIcons.Shield,
+        icon = Icons.Rounded.Policy,
     )
     addPage(
         page = SettingsPage.LicensesAttributions,
@@ -331,7 +337,7 @@ internal fun settingsSearchEntries(
         title = licensesPage,
         description = stringResource(Res.string.about_licenses_attributions_subtitle),
         category = aboutCategory,
-        icon = SettingsIcons.Info,
+        icon = Icons.Rounded.Info,
     )
     listOf(
         PlaybackSearchRow("anivio-license", stringResource(Res.string.settings_licenses_attributions_anivio_title), stringResource(Res.string.settings_licenses_attributions_anivio_license)),
@@ -371,7 +377,7 @@ internal fun settingsSearchEntries(
             pageLabel = licensesPage,
             section = stringResource(Res.string.compose_settings_root_about_section),
             category = aboutCategory,
-            icon = SettingsIcons.Info,
+            icon = Icons.Rounded.Info,
         )
     }
     if (checkForUpdatesAvailable) {
@@ -382,7 +388,7 @@ internal fun settingsSearchEntries(
             page = if (aboutPageEnabled) aboutPage else licensesPage,
             section = stringResource(Res.string.compose_settings_root_about_section),
             category = aboutCategory,
-            icon = SettingsIcons.Download,
+            icon = Icons.Rounded.CloudDownload,
             target = SettingsSearchTarget.CheckForUpdates,
         )
     }
@@ -394,7 +400,7 @@ internal fun settingsSearchEntries(
         pageLabel = accountPage,
         section = accountPage,
         category = accountCategory,
-        icon = SettingsIcons.Account,
+        icon = Icons.Rounded.AccountCircle,
     )
     addRow(
         page = SettingsPage.Account,
@@ -403,7 +409,7 @@ internal fun settingsSearchEntries(
         pageLabel = accountPage,
         section = accountPage,
         category = accountCategory,
-        icon = SettingsIcons.Account,
+        icon = Icons.Rounded.AccountCircle,
     )
     if (accountDeletionEnabled) {
         addRow(
@@ -414,7 +420,7 @@ internal fun settingsSearchEntries(
             pageLabel = accountPage,
             section = accountPage,
             category = accountCategory,
-            icon = SettingsIcons.Account,
+            icon = Icons.Rounded.AccountCircle,
         )
     }
 
@@ -424,7 +430,7 @@ internal fun settingsSearchEntries(
         title = stringResource(Res.string.settings_appearance_section_theme),
         pageLabel = layoutPage,
         section = stringResource(Res.string.settings_appearance_section_theme),
-        icon = SettingsIcons.Appearance,
+        icon = Icons.Rounded.Palette,
     )
     addRow(
         page = SettingsPage.Appearance,
@@ -433,7 +439,7 @@ internal fun settingsSearchEntries(
         description = stringResource(Res.string.settings_appearance_amoled_description),
         pageLabel = layoutPage,
         section = stringResource(Res.string.settings_appearance_section_display),
-        icon = SettingsIcons.Appearance,
+        icon = Icons.Rounded.Palette,
     )
     if (liquidGlassNativeTabBarSupported) {
         addRow(
@@ -443,7 +449,7 @@ internal fun settingsSearchEntries(
             description = stringResource(Res.string.settings_appearance_liquid_glass_description),
             pageLabel = layoutPage,
             section = stringResource(Res.string.settings_appearance_section_display),
-            icon = SettingsIcons.Appearance,
+            icon = Icons.Rounded.Palette,
         )
     }
     addRow(
@@ -452,7 +458,7 @@ internal fun settingsSearchEntries(
         title = stringResource(Res.string.settings_appearance_app_language),
         pageLabel = layoutPage,
         section = stringResource(Res.string.settings_appearance_section_display),
-        icon = SettingsIcons.Globe,
+        icon = Icons.Rounded.Language,
     )
     addRow(
         page = SettingsPage.Advanced,
@@ -462,7 +468,7 @@ internal fun settingsSearchEntries(
         pageLabel = advancedPage,
         section = stringResource(Res.string.settings_advanced_section_startup),
         category = advancedCategory,
-        icon = SettingsIcons.Advanced,
+        icon = Icons.Rounded.Tune,
     )
     if (SentrySettingsRepository.isSupported) {
         addRow(
@@ -473,7 +479,7 @@ internal fun settingsSearchEntries(
             pageLabel = advancedPage,
             section = stringResource(Res.string.settings_advanced_section_diagnostics),
             category = advancedCategory,
-            icon = SettingsIcons.Advanced,
+            icon = Icons.Rounded.Tune,
         )
     }
     addRow(
@@ -484,21 +490,21 @@ internal fun settingsSearchEntries(
         pageLabel = advancedPage,
         section = stringResource(Res.string.settings_advanced_section_cache),
         category = advancedCategory,
-        icon = SettingsIcons.Advanced,
+        icon = Icons.Rounded.Tune,
     )
     addPage(
         page = SettingsPage.ContinueWatching,
         key = "continue-watching",
         title = continueWatchingPage,
         description = stringResource(Res.string.settings_appearance_continue_watching_description),
-        icon = SettingsIcons.Card,
+        icon = Icons.Rounded.Style,
     )
     addPage(
         page = SettingsPage.PosterCustomization,
         key = "poster-card-style",
         title = posterStylePage,
         description = stringResource(Res.string.settings_appearance_poster_customization_description),
-        icon = SettingsIcons.Advanced,
+        icon = Icons.Rounded.Tune,
     )
 
     addPage(
@@ -512,7 +518,7 @@ internal fun settingsSearchEntries(
                 Res.string.settings_content_discovery_addons_description
             },
         ),
-        icon = SettingsIcons.Compass,
+        icon = Icons.Rounded.Extension,
     )
     if (pluginsEnabled) {
         addPage(
@@ -520,7 +526,7 @@ internal fun settingsSearchEntries(
             key = "plugins",
             title = pluginsPage,
             description = stringResource(Res.string.settings_content_discovery_plugins_description),
-            icon = SettingsIcons.Server,
+            icon = Icons.Rounded.Hub,
         )
     }
     addPage(
@@ -528,14 +534,14 @@ internal fun settingsSearchEntries(
         key = "home-layout",
         title = homeLayoutPage,
         description = stringResource(Res.string.settings_content_discovery_homescreen_description),
-        icon = SettingsIcons.Home,
+        icon = Icons.Rounded.Home,
     )
     addPage(
         page = SettingsPage.MetaScreen,
         key = "detail-page",
         title = detailPage,
         description = stringResource(Res.string.settings_content_discovery_meta_screen_description),
-        icon = SettingsIcons.Advanced,
+        icon = Icons.Rounded.Tune,
     )
     add(
         key = "collections",
@@ -544,7 +550,7 @@ internal fun settingsSearchEntries(
         page = layoutPage,
         section = stringResource(Res.string.settings_appearance_section_home),
         category = generalCategory,
-        icon = SettingsIcons.Collections,
+        icon = Icons.Rounded.CollectionsBookmark,
         target = SettingsSearchTarget.Collections,
     )
 
@@ -563,7 +569,7 @@ internal fun settingsSearchEntries(
         description = stringResource(Res.string.settings_stream_addon_logo_description),
         pageLabel = streamsPage,
         section = stringResource(Res.string.settings_stream_display_section),
-        icon = SettingsIcons.Card,
+        icon = Icons.Rounded.Style,
     )
     addRow(
         page = SettingsPage.Streams,
@@ -572,7 +578,7 @@ internal fun settingsSearchEntries(
         description = stringResource(Res.string.settings_stream_size_badges_description),
         pageLabel = streamsPage,
         section = stringResource(Res.string.settings_stream_badges_section),
-        icon = SettingsIcons.Card,
+        icon = Icons.Rounded.Style,
     )
     addRow(
         page = SettingsPage.Streams,
@@ -581,7 +587,7 @@ internal fun settingsSearchEntries(
         description = stringResource(Res.string.settings_stream_badge_position_description),
         pageLabel = streamsPage,
         section = stringResource(Res.string.settings_stream_badges_section),
-        icon = SettingsIcons.Card,
+        icon = Icons.Rounded.Style,
     )
     addRow(
         page = SettingsPage.Streams,
@@ -590,13 +596,13 @@ internal fun settingsSearchEntries(
         description = stringResource(Res.string.settings_stream_badge_urls_search_description),
         pageLabel = streamsPage,
         section = stringResource(Res.string.settings_stream_badges_section),
-        icon = SettingsIcons.Card,
+        icon = Icons.Rounded.Style,
     )
     addPlaybackRows(
         addRow = ::addRow,
         pageLabel = playbackPage,
         section = playbackPlayer,
-        icon = SettingsIcons.Play,
+        icon = Icons.Rounded.PlayArrow,
         rows = listOfNotNull(
             PlaybackSearchRow(
                 "loading-overlay",
@@ -629,7 +635,7 @@ internal fun settingsSearchEntries(
         addRow = ::addRow,
         pageLabel = playbackPage,
         section = playbackSubtitleAudio,
-        icon = SettingsIcons.Play,
+        icon = Icons.Rounded.PlayArrow,
         rows = listOf(
             PlaybackSearchRow("preferred-audio", stringResource(Res.string.settings_playback_preferred_audio_language)),
             PlaybackSearchRow("secondary-audio", stringResource(Res.string.settings_playback_secondary_audio_language)),
@@ -641,7 +647,7 @@ internal fun settingsSearchEntries(
         addRow = ::addRow,
         pageLabel = playbackPage,
         section = playbackStreamSelection,
-        icon = SettingsIcons.Play,
+        icon = Icons.Rounded.PlayArrow,
         rows = listOf(
             PlaybackSearchRow(
                 "reuse-last-link",
@@ -655,7 +661,7 @@ internal fun settingsSearchEntries(
         addRow = ::addRow,
         pageLabel = playbackPage,
         section = playbackStreamAutoPlay,
-        icon = SettingsIcons.Play,
+        icon = Icons.Rounded.PlayArrow,
         rows = buildList {
             add(PlaybackSearchRow("stream-mode", stringResource(Res.string.settings_playback_stream_selection_mode)))
             add(PlaybackSearchRow("regex-pattern", stringResource(Res.string.settings_playback_regex_pattern)))
@@ -673,13 +679,13 @@ internal fun settingsSearchEntries(
             description = stringResource(Res.string.enhancement_description) + " Anime4K · FSRCNNX · GAN",
             pageLabel = playbackPage,
             section = stringResource(Res.string.enhancement_title),
-            icon = SettingsIcons.Advanced,
+            icon = Icons.Rounded.Tune,
         )
         addPlaybackRows(
             addRow = ::addRow,
             pageLabel = playbackPage,
             section = playbackDecoder,
-            icon = SettingsIcons.Play,
+            icon = Icons.Rounded.PlayArrow,
             rows = listOf(
                 PlaybackSearchRow("decoder-priority", stringResource(Res.string.settings_playback_decoder_priority)),
                 PlaybackSearchRow("dv7-hevc", stringResource(Res.string.settings_playback_map_dv7_to_hevc), stringResource(Res.string.settings_playback_map_dv7_to_hevc_description)),
@@ -698,14 +704,14 @@ internal fun settingsSearchEntries(
                 description = row.description,
                 pageLabel = playbackPage,
                 section = stringResource(Res.string.settings_playback_page_buffer),
-                icon = SettingsIcons.Play,
+                icon = Icons.Rounded.PlayArrow,
             )
         }
         addPlaybackRows(
             addRow = ::addRow,
             pageLabel = playbackPage,
             section = playbackSubtitleRendering,
-            icon = SettingsIcons.Play,
+            icon = Icons.Rounded.PlayArrow,
             rows = listOf(
                 PlaybackSearchRow("libass", stringResource(Res.string.settings_playback_enable_libass), stringResource(Res.string.settings_playback_enable_libass_description)),
                 PlaybackSearchRow("libass-render", stringResource(Res.string.settings_playback_render_scale), stringResource(Res.string.settings_playback_render_scale_description)),
@@ -716,7 +722,7 @@ internal fun settingsSearchEntries(
         addRow = ::addRow,
         pageLabel = playbackPage,
         section = playbackSkipSegments,
-        icon = SettingsIcons.Play,
+        icon = Icons.Rounded.PlayArrow,
         rows = listOf(
             PlaybackSearchRow("skip-intro", stringResource(Res.string.settings_playback_skip_intro_outro_recap), stringResource(Res.string.settings_playback_skip_intro_outro_recap_description)),
             PlaybackSearchRow("anime-skip", stringResource(Res.string.settings_playback_anime_skip), stringResource(Res.string.settings_playback_anime_skip_description)),
@@ -729,7 +735,7 @@ internal fun settingsSearchEntries(
         addRow = ::addRow,
         pageLabel = playbackPage,
         section = playbackNextEpisode,
-        icon = SettingsIcons.Play,
+        icon = Icons.Rounded.PlayArrow,
         rows = listOf(
             PlaybackSearchRow("auto-play-next", stringResource(Res.string.settings_playback_auto_play_next_episode), stringResource(Res.string.settings_playback_auto_play_next_episode_description)),
             PlaybackSearchRow("still-watching", stringResource(Res.string.settings_playback_still_watching), stringResource(Res.string.settings_playback_still_watching_description)),
@@ -745,7 +751,7 @@ internal fun settingsSearchEntries(
         addRow = ::addRow,
         pageLabel = continueWatchingPage,
         section = stringResource(Res.string.settings_continue_watching_section_visibility),
-        icon = SettingsIcons.Card,
+        icon = Icons.Rounded.Style,
         rows = listOf(
             PlaybackSearchRow(
                 "show-continue-watching",
@@ -758,7 +764,7 @@ internal fun settingsSearchEntries(
         addRow = ::addRow,
         pageLabel = continueWatchingPage,
         section = stringResource(Res.string.settings_continue_watching_section_up_next_behavior),
-        icon = SettingsIcons.Card,
+        icon = Icons.Rounded.Style,
         rows = listOf(
             PlaybackSearchRow("episode-thumbnails", stringResource(Res.string.settings_continue_watching_use_episode_thumbnails_title), stringResource(Res.string.settings_continue_watching_use_episode_thumbnails_description)),
             PlaybackSearchRow("up-next", stringResource(Res.string.settings_continue_watching_up_next_title), stringResource(Res.string.settings_continue_watching_up_next_description)),
@@ -771,7 +777,7 @@ internal fun settingsSearchEntries(
         addRow = ::addRow,
         pageLabel = continueWatchingPage,
         section = stringResource(Res.string.settings_continue_watching_section_on_launch),
-        icon = SettingsIcons.Card,
+        icon = Icons.Rounded.Style,
         rows = listOf(
             PlaybackSearchRow("resume-prompt", stringResource(Res.string.settings_continue_watching_resume_prompt_title), stringResource(Res.string.settings_continue_watching_resume_prompt_description)),
         ),
@@ -791,7 +797,7 @@ internal fun settingsSearchEntries(
             description = row.description,
             pageLabel = posterStylePage,
             section = posterSection,
-            icon = SettingsIcons.Advanced,
+            icon = Icons.Rounded.Tune,
         )
     }
 
@@ -808,7 +814,7 @@ internal fun settingsSearchEntries(
             description = row.description,
             pageLabel = posterStylePage,
             section = cardDepthSection,
-            icon = SettingsIcons.Advanced,
+            icon = Icons.Rounded.Tune,
         )
     }
 
@@ -827,7 +833,7 @@ internal fun settingsSearchEntries(
             description = row.description,
             pageLabel = homeLayoutPage,
             section = homeLayoutSection,
-            icon = SettingsIcons.Home,
+            icon = Icons.Rounded.Home,
         )
     }
 
@@ -840,7 +846,7 @@ internal fun settingsSearchEntries(
             description = stringResource(Res.string.settings_meta_poster_transition_description),
             pageLabel = detailPage,
             section = detailAppearanceSection,
-            icon = SettingsIcons.Advanced,
+            icon = Icons.Rounded.Tune,
         )
     }
     listOf(
@@ -856,7 +862,7 @@ internal fun settingsSearchEntries(
             description = row.description,
             pageLabel = detailPage,
             section = detailAppearanceSection,
-            icon = SettingsIcons.Advanced,
+            icon = Icons.Rounded.Tune,
         )
     }
     val detailSectionsSection = stringResource(Res.string.settings_meta_section_sections)
@@ -879,7 +885,7 @@ internal fun settingsSearchEntries(
             description = row.description,
             pageLabel = detailPage,
             section = detailSectionsSection,
-            icon = SettingsIcons.Advanced,
+            icon = Icons.Rounded.Tune,
         )
     }
 
@@ -888,14 +894,14 @@ internal fun settingsSearchEntries(
         key = "tmdb",
         title = tmdbPage,
         description = stringResource(Res.string.settings_integrations_tmdb_description),
-        icon = SettingsIcons.Link,
+        icon = Icons.Rounded.Link,
     )
     addPage(
         page = SettingsPage.MdbListRatings,
         key = "mdblist",
         title = mdbListPage,
         description = stringResource(Res.string.settings_integrations_mdblist_description),
-        icon = SettingsIcons.Link,
+        icon = Icons.Rounded.Link,
     )
     val tmdbModulesSection = stringResource(Res.string.settings_tmdb_section_modules)
     listOf(
@@ -921,7 +927,7 @@ internal fun settingsSearchEntries(
             description = row.description,
             pageLabel = tmdbPage,
             section = row.sectionOverride ?: tmdbModulesSection,
-            icon = SettingsIcons.Link,
+            icon = Icons.Rounded.Link,
         )
     }
 
@@ -943,7 +949,7 @@ internal fun settingsSearchEntries(
             description = row.description,
             pageLabel = mdbListPage,
             section = row.sectionOverride ?: stringResource(Res.string.settings_mdb_section_title),
-            icon = SettingsIcons.Link,
+            icon = Icons.Rounded.Link,
         )
     }
 
@@ -955,7 +961,7 @@ internal fun settingsSearchEntries(
         description = stringResource(Res.string.settings_notifications_episode_release_alerts_description),
         pageLabel = notificationsPage,
         section = notificationsAlerts,
-        icon = SettingsIcons.Bell,
+        icon = Icons.Rounded.Notifications,
     )
     addRow(
         page = SettingsPage.Notifications,
@@ -963,7 +969,7 @@ internal fun settingsSearchEntries(
         title = stringResource(Res.string.settings_notifications_test_title),
         pageLabel = notificationsPage,
         section = stringResource(Res.string.settings_notifications_section_test),
-        icon = SettingsIcons.Bell,
+        icon = Icons.Rounded.Notifications,
     )
 
     addRow(
@@ -974,7 +980,7 @@ internal fun settingsSearchEntries(
         pageLabel = trackingPage,
         section = stringResource(Res.string.settings_tracking_services),
         category = accountCategory,
-        icon = SettingsIcons.Link,
+        icon = Icons.Rounded.Link,
     )
     addRow(
         page = SettingsPage.TraktAuthentication,
@@ -984,7 +990,7 @@ internal fun settingsSearchEntries(
         pageLabel = trackingPage,
         section = stringResource(Res.string.settings_tracking_services),
         category = accountCategory,
-        icon = SettingsIcons.Link,
+        icon = Icons.Rounded.Link,
     )
     listOf(
         PlaybackSearchRow("tracking-library-source", stringResource(Res.string.trakt_library_source_title), stringResource(Res.string.trakt_library_source_subtitle)),
@@ -999,7 +1005,7 @@ internal fun settingsSearchEntries(
             pageLabel = trackingPage,
             section = stringResource(Res.string.settings_tracking_features),
             category = accountCategory,
-            icon = SettingsIcons.Link,
+            icon = Icons.Rounded.Link,
         )
     }
 
@@ -1013,7 +1019,7 @@ internal fun settingsSearchEntries(
         Triple("Update channel", "Stable beta preview releases", SettingsPage.AboutSettings),
     ).forEach { (title, description, page) ->
         if (title != "Update channel" || checkForUpdatesAvailable) {
-            addPage(page, "new-${page.name}", title, description, icon = SettingsIcons.Advanced)
+            addPage(page, "new-${page.name}", title, description, icon = Icons.Rounded.Tune)
         }
     }
     return entries
@@ -1086,111 +1092,171 @@ private fun addContinueWatchingRows(
     }
 }
 
-/** The settings search of one page: closed, or open in the header with what has been typed so far. */
-@Stable
-internal class SettingsSearchState(active: MutableState<Boolean>, query: MutableState<String>) {
-    var active by active
-        private set
-    var query by query
-    val hasQuery: Boolean get() = active && query.isNotBlank()
-
-    fun open() {
-        active = true
-    }
-
-    fun close() {
-        active = false
-        query = ""
-    }
-}
-
-@Composable
-internal fun rememberSettingsSearchState(): SettingsSearchState {
-    val active = rememberSaveable { mutableStateOf(false) }
-    val query = rememberSaveable { mutableStateOf("") }
-    return remember(active, query) { SettingsSearchState(active, query) }
-}
-
-@Composable
-internal fun RowScope.SettingsHeaderActions(onWatchPartyClick: (() -> Unit)?, onSearchClick: () -> Unit) {
-    val white = MaterialTheme.nuvio.colors.textPrimary
-    if (onWatchPartyClick != null) {
-        IconButton(onClick = onWatchPartyClick) {
-            Icon(SettingsIcons.Party, contentDescription = stringResource(Res.string.party_title), tint = white)
-        }
-    }
-    IconButton(onClick = onSearchClick) {
-        Icon(SettingsIcons.Search, contentDescription = stringResource(Res.string.settings_action_search), tint = white)
-    }
-}
-
-/** Takes the place of the page's header while searching. */
-@Composable
-internal fun SettingsSearchHeader(search: SettingsSearchState, belowStatusBar: Boolean = true) {
-    val white = MaterialTheme.nuvio.colors.textPrimary
-    val nativeHeader = LocalUseNativeNavigation.current && !LocalNativeNavigationBarHidden.current
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (search.query.isEmpty()) focus.requestFocus() }
-    Row(
-        Modifier.fillMaxWidth()
-            .then(if (belowStatusBar && !nativeHeader) Modifier.statusBarsPadding() else Modifier)
-            .padding(start = 8.dp, end = OpenPagePadding, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = search::close) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(Res.string.action_back), tint = white)
-        }
-        Spacer(Modifier.width(4.dp))
-        EntryField(
-            value = search.query,
-            onValueChange = { search.query = it },
-            placeholder = stringResource(Res.string.settings_search_placeholder),
-            modifier = Modifier.weight(1f).focusRequester(focus),
-            trailing = if (search.query.isEmpty()) {
-                null
-            } else {
-                {
-                    IconButton(onClick = { search.query = "" }) {
-                        Icon(Icons.Rounded.Close, contentDescription = stringResource(Res.string.compose_search_clear), tint = white)
-                    }
-                }
-            },
-        )
-    }
-}
-
-internal fun LazyListScope.settingsSearchResults(
+internal fun LazyListScope.settingsSearchRootContent(
     query: String,
     entries: List<SettingsSearchEntry>,
     isTablet: Boolean,
+    showSearchField: Boolean,
+    animateSearchField: Boolean,
+    focusSearchField: Boolean,
+    onQueryChange: (String) -> Unit,
     onTargetClick: (SettingsSearchTarget) -> Unit,
 ) {
-    val results = matchingSettings(query, entries)
+    if (showSearchField || query.isNotBlank()) {
+        item(key = "settings-search-field") {
+            SettingsSearchRevealItem(animate = animateSearchField) {
+                SettingsSearchField(
+                    query = query,
+                    takeFocus = focusSearchField,
+                    onQueryChange = onQueryChange,
+                )
+            }
+        }
+    }
+
+    if (query.isBlank()) return
+
+    val results = settingsSearchResults(
+        query = query,
+        entries = entries,
+    )
+
     item(key = "settings-search-results") {
-        SettingsSection(title = stringResource(Res.string.settings_search_results_section), isTablet = isTablet) {
-            if (results.isEmpty()) {
-                SettingsBlock(isTablet) {
-                    Text(
-                        text = stringResource(Res.string.settings_search_empty),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.nuvio.colors.textPrimary,
+        if (results.isEmpty()) {
+            SettingsSearchEmptyState(isTablet = isTablet)
+        } else {
+            SettingsSection(
+                title = stringResource(Res.string.settings_search_results_section),
+                isTablet = isTablet,
+            ) {
+                SettingsGroup(isTablet = isTablet) {
+                    results.forEachIndexed { index, entry ->
+                        if (index > 0) {
+                            SettingsGroupDivider(isTablet = isTablet)
+                        }
+                        SettingsNavigationRow(
+                            title = entry.title,
+                            description = entry.resultDescription(),
+                            icon = entry.icon,
+                            isTablet = isTablet,
+                            onClick = { onTargetClick(entry.target) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSearchRevealItem(
+    animate: Boolean,
+    content: @Composable () -> Unit,
+) {
+    if (!animate) {
+        content()
+        return
+    }
+
+    val visibleState = remember {
+        MutableTransitionState(false).apply {
+            targetState = true
+        }
+    }
+    AnimatedVisibility(
+        visibleState = visibleState,
+        enter = expandVertically(
+            animationSpec = tween(durationMillis = NuvioTokens.Motion.normalMillis),
+            expandFrom = Alignment.Top,
+        ) + fadeIn(
+            animationSpec = tween(durationMillis = NuvioTokens.Motion.fastMillis),
+        ) + slideInVertically(
+            animationSpec = tween(durationMillis = NuvioTokens.Motion.normalMillis),
+            initialOffsetY = { -it / 4 },
+        ),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun SettingsSearchField(
+    query: String,
+    takeFocus: Boolean,
+    onQueryChange: (String) -> Unit,
+) {
+    val tokens = MaterialTheme.nuvio
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { if (takeFocus && query.isEmpty()) focus.requestFocus() }
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        singleLine = true,
+        shape = tokens.shapes.compactCard,
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = tokens.colors.textMuted,
+            )
+        },
+        trailingIcon = if (query.isNotBlank()) {
+            {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(Res.string.compose_search_clear),
+                        tint = tokens.colors.textMuted,
                     )
                 }
             }
-            results.forEach { entry ->
-                SettingsNavigationRow(
-                    title = entry.title,
-                    description = entry.resultDescription(),
-                    icon = entry.icon,
-                    isTablet = isTablet,
-                    onClick = { onTargetClick(entry.target) },
+        } else {
+            null
+        },
+        placeholder = {
+            Text(
+                text = stringResource(Res.string.settings_search_placeholder),
+                color = tokens.colors.textMuted,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        },
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = tokens.colors.textPrimary),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = tokens.colors.borderFocus,
+            unfocusedBorderColor = tokens.colors.borderDefault,
+            focusedContainerColor = tokens.colors.surfaceCard,
+            unfocusedContainerColor = tokens.colors.surfaceCard,
+            cursorColor = tokens.colors.accent,
+        ),
+    )
+}
+
+@Composable
+private fun SettingsSearchEmptyState(isTablet: Boolean) {
+    val tokens = MaterialTheme.nuvio
+    SettingsSection(
+        title = stringResource(Res.string.settings_search_results_section),
+        isTablet = isTablet,
+    ) {
+        SettingsGroup(isTablet = isTablet) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = if (isTablet) 20.dp else 16.dp, vertical = 18.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.settings_search_empty),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = tokens.colors.textPrimary,
+                    fontWeight = FontWeight.Medium,
                 )
             }
         }
     }
 }
 
-private fun matchingSettings(
+private fun settingsSearchResults(
     query: String,
     entries: List<SettingsSearchEntry>,
 ): List<SettingsSearchEntry> {

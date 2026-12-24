@@ -1,32 +1,35 @@
 package com.nuvio.app.features.addons
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,34 +40,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.nuvio.app.core.build.AppFeaturePolicy
-import com.nuvio.app.core.ui.EntryButton
+import coil3.compose.AsyncImage
+import com.nuvio.app.core.ui.NuvioInfoBadge
+import com.nuvio.app.core.ui.NuvioInputField
+import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
+import com.nuvio.app.core.ui.NuvioSectionLabel
 import com.nuvio.app.core.ui.NuvioStatusModal
-import com.nuvio.app.core.ui.nuvio
-import com.nuvio.app.core.ui.nuvioTypeScale
-import com.nuvio.app.core.ui.openPageDetailColor
-import com.nuvio.app.core.ui.openPageFrosted
-import com.nuvio.app.features.settings.SettingsGroupSpace
-import com.nuvio.app.features.settings.SettingsRowSpace
-import com.nuvio.app.features.settings.SettingsBlock
-import com.nuvio.app.features.settings.SettingsChoice
-import com.nuvio.app.features.settings.SettingsChoices
-import com.nuvio.app.features.settings.SettingsIcons
-import com.nuvio.app.features.settings.SettingsMessage
-import com.nuvio.app.features.settings.SettingsPageEdge
-import com.nuvio.app.features.settings.SettingsSection
-import com.nuvio.app.features.settings.SettingsSwitch
-import com.nuvio.app.features.settings.settingsRowPadding
-import com.nuvio.app.features.settings.settingsTextFieldColors
+import com.nuvio.app.core.ui.NuvioSurfaceCard
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -75,7 +67,7 @@ fun AddonsScreen(
     title: String? = null,
     onBack: (() -> Unit)? = null,
 ) {
-    NuvioScreen(modifier = modifier, horizontalPadding = SettingsPageEdge) {
+    NuvioScreen(modifier = modifier) {
         stickyHeader {
             NuvioScreenHeader(
                 title = title ?: stringResource(Res.string.addon_title),
@@ -84,9 +76,7 @@ fun AddonsScreen(
             }
         }
         item {
-            CompositionLocalProvider(LocalContentColor provides MaterialTheme.nuvio.colors.textPrimary) {
-                AddonsSettingsPageContent()
-            }
+            AddonsSettingsPageContent()
         }
     }
 }
@@ -120,119 +110,115 @@ internal fun AddonsSettingsPageContent(
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(SettingsGroupSpace),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        AddonsSection(stringResource(Res.string.addons_section_overview)) {
-            AddonsOverview(overview = overview)
-        }
+        SectionHeader(stringResource(Res.string.addons_section_overview))
+        OverviewCard(overview = overview)
 
-        AddonsSection(stringResource(Res.string.addons_section_add_addon)) {
-            AddAddonForm(
-                addonUrl = addonUrl,
-                formMessage = formMessage,
-                usePersonalMediaCopy = usePersonalMediaCopy,
-                onAddonUrlChange = {
-                    addonUrl = it
-                    formMessage = null
-                },
-                onAddClick = {
-                    val requestedUrl = addonUrl.trim()
-                    if (requestedUrl.isBlank()) {
-                        formMessage = enterAddonUrlMessage
-                        return@AddAddonForm
-                    }
+        SectionHeader(stringResource(Res.string.addons_section_add_addon))
+        AddAddonCard(
+            addonUrl = addonUrl,
+            formMessage = formMessage,
+            usePersonalMediaCopy = usePersonalMediaCopy,
+            onAddonUrlChange = {
+                addonUrl = it
+                formMessage = null
+            },
+            onAddClick = {
+                val requestedUrl = addonUrl.trim()
+                if (requestedUrl.isBlank()) {
+                    formMessage = enterAddonUrlMessage
+                    return@AddAddonCard
+                }
 
-                    formMessage = null
-                    installModalState = AddonInstallModalState.Checking
-                    coroutineScope.launch {
-                        val result = AddonRepository.addAddon(requestedUrl)
-                        installModalState = when (result) {
-                            is AddAddonResult.Success -> {
-                                addonUrl = ""
-                                AddonInstallModalState.Success(result.manifest.name)
-                            }
+                formMessage = null
+                installModalState = AddonInstallModalState.Checking
+                coroutineScope.launch {
+                    val result = AddonRepository.addAddon(requestedUrl)
+                    installModalState = when (result) {
+                        is AddAddonResult.Success -> {
+                            addonUrl = ""
+                            AddonInstallModalState.Success(result.manifest.name)
+                        }
 
-                            is AddAddonResult.Error -> {
-                                AddonInstallModalState.Error(result.message)
-                            }
+                        is AddAddonResult.Error -> {
+                            AddonInstallModalState.Error(result.message)
                         }
                     }
+                }
+            },
+        )
+
+        if (providerTypes.isNotEmpty()) {
+            SectionHeader(stringResource(Res.string.addons_section_provider_priority))
+            ProviderPriorityCard(
+                providerTypes = providerTypes,
+                selectedType = selectedProviderType ?: providerTypes.first(),
+                addons = AddonRepository.addonsForContentType(
+                    selectedProviderType ?: providerTypes.first(),
+                ),
+                onTypeSelected = { selectedProviderType = it },
+                onMoveUp = { index ->
+                    AddonRepository.movePreferredAddon(
+                        selectedProviderType ?: providerTypes.first(),
+                        index,
+                        index - 1,
+                    )
+                },
+                onMoveDown = { index ->
+                    AddonRepository.movePreferredAddon(
+                        selectedProviderType ?: providerTypes.first(),
+                        index,
+                        index + 1,
+                    )
                 },
             )
         }
 
-        if (providerTypes.isNotEmpty()) {
-            AddonsSection(stringResource(Res.string.addons_section_provider_priority)) {
-                ProviderPriority(
-                    providerTypes = providerTypes,
-                    selectedType = selectedProviderType ?: providerTypes.first(),
-                    addons = AddonRepository.addonsForContentType(
-                        selectedProviderType ?: providerTypes.first(),
-                    ),
-                    onTypeSelected = { selectedProviderType = it },
-                    onMoveUp = { index ->
-                        AddonRepository.movePreferredAddon(
-                            selectedProviderType ?: providerTypes.first(),
-                            index,
-                            index - 1,
+        SectionHeader(stringResource(Res.string.addons_section_installed))
+        if (uiState.addons.isEmpty()) {
+            EmptyStateCard(usePersonalMediaCopy = usePersonalMediaCopy)
+        } else {
+            val lastIndex = uiState.addons.lastIndex
+            uiState.addons.forEachIndexed { index, addon ->
+                val manifest = addon.manifest
+                val behaviorHints = manifest?.behaviorHints
+                val showConfigureAction = behaviorHints?.configurable == true || behaviorHints?.configurationRequired == true
+                val configureUrl = addon.manifestUrl.toConfigureUrl()
+                InstalledAddonCard(
+                    addon = addon,
+                    onMoveUpClick = if (index > 0) {
+                        { AddonRepository.moveAddon(index, index - 1) }
+                    } else {
+                        null
+                    },
+                    onMoveDownClick = if (index < lastIndex) {
+                        { AddonRepository.moveAddon(index, index + 1) }
+                    } else {
+                        null
+                    },
+                    onRefreshClick = {
+                        AddonRepository.refreshAddon(
+                            manifestUrl = addon.manifestUrl,
+                            forceRefresh = true,
                         )
                     },
-                    onMoveDown = { index ->
-                        AddonRepository.movePreferredAddon(
-                            selectedProviderType ?: providerTypes.first(),
-                            index,
-                            index + 1,
-                        )
+                    onTestClick = { AddonRepository.testAddon(addon.manifestUrl) },
+                    onClearCacheClick = { AddonRepository.clearAddonCache(addon.manifestUrl) },
+                    onEnabledChange = { enabled ->
+                        AddonRepository.setAddonEnabled(addon.manifestUrl, enabled)
                     },
-                )
-            }
-        }
-
-        AddonsSection(stringResource(Res.string.addons_section_installed)) {
-            if (uiState.addons.isEmpty()) {
-                EmptyState(usePersonalMediaCopy = usePersonalMediaCopy)
-            } else {
-                val lastIndex = uiState.addons.lastIndex
-                uiState.addons.forEachIndexed { index, addon ->
-                    val manifest = addon.manifest
-                    val behaviorHints = manifest?.behaviorHints
-                    val showConfigureAction = behaviorHints?.configurable == true || behaviorHints?.configurationRequired == true
-                    val configureUrl = addon.manifestUrl.toConfigureUrl()
-                    InstalledAddon(
-                        addon = addon,
-                        onMoveUpClick = if (index > 0) {
-                            { AddonRepository.moveAddon(index, index - 1) }
-                        } else {
-                            null
-                        },
-                        onMoveDownClick = if (index < lastIndex) {
-                            { AddonRepository.moveAddon(index, index + 1) }
-                        } else {
-                            null
-                        },
-                        onRefreshClick = {
-                            AddonRepository.refreshAddon(
-                                manifestUrl = addon.manifestUrl,
-                                forceRefresh = true,
-                            )
-                        },
-                        onTestClick = { AddonRepository.testAddon(addon.manifestUrl) },
-                        onClearCacheClick = { AddonRepository.clearAddonCache(addon.manifestUrl) },
-                        onEnabledChange = { enabled ->
-                            AddonRepository.setAddonEnabled(addon.manifestUrl, enabled)
-                        },
-                        onConfigureClick = if (showConfigureAction && !configureUrl.isNullOrBlank()) {
-                            {
-                                runCatching {
-                                    uriHandler.openUri(configureUrl)
-                                }
+                    onConfigureClick = if (showConfigureAction && !configureUrl.isNullOrBlank()) {
+                        {
+                            runCatching {
+                                uriHandler.openUri(configureUrl)
                             }
-                        } else {
-                            null
-                        },
-                        onDeleteClick = { addonPendingDeletionUrl = addon.manifestUrl },
-                    )
-                }
+                        }
+                    } else {
+                        null
+                    },
+                    onDeleteClick = { addonPendingDeletionUrl = addon.manifestUrl },
+                )
             }
         }
     }
@@ -289,24 +275,29 @@ internal fun AddonsSettingsPageContent(
 }
 
 @Composable
-private fun AddonsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    SettingsSection(title = title, isTablet = false, content = content)
+private fun SectionHeader(text: String) {
+    NuvioSectionLabel(text = text)
 }
 
 @Composable
-private fun AddonsOverview(overview: AddonOverview) {
-    SettingsBlock(isTablet = false) {
-        Row(Modifier.fillMaxWidth()) {
+private fun OverviewCard(overview: AddonOverview) {
+    NuvioSurfaceCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             OverviewStat(
                 value = overview.totalAddons.toString(),
                 label = stringResource(Res.string.addons_overview_addons),
                 modifier = Modifier.weight(1f),
             )
+            VerticalSeparator()
             OverviewStat(
                 value = overview.activeAddons.toString(),
                 label = stringResource(Res.string.addons_overview_active),
                 modifier = Modifier.weight(1f),
             )
+            VerticalSeparator()
             OverviewStat(
                 value = overview.totalCatalogs.toString(),
                 label = stringResource(Res.string.addons_overview_catalogs),
@@ -322,50 +313,56 @@ private fun OverviewStat(
     label: String,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Text(
             text = value,
             style = MaterialTheme.typography.headlineLarge,
-            color = MaterialTheme.nuvio.colors.textPrimary,
-            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
         )
         Text(
             text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = openPageDetailColor,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
 
 @Composable
-private fun AddAddonForm(
+private fun VerticalSeparator() {
+    Box(
+        modifier = Modifier
+            .padding(horizontal = 10.dp)
+            .width(1.dp)
+            .height(64.dp)
+            .background(MaterialTheme.colorScheme.outline),
+    )
+}
+
+@Composable
+private fun AddAddonCard(
     addonUrl: String,
     formMessage: String?,
     usePersonalMediaCopy: Boolean,
     onAddonUrlChange: (String) -> Unit,
     onAddClick: () -> Unit,
 ) {
-    SettingsBlock(isTablet = false, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(
+    NuvioSurfaceCard {
+        NuvioInputField(
             value = addonUrl,
             onValueChange = onAddonUrlChange,
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            shape = MaterialTheme.nuvio.shapes.compactCard,
-            placeholder = {
-                Text(
-                    stringResource(
-                        if (usePersonalMediaCopy) {
-                            Res.string.addons_appstore_input_placeholder
-                        } else {
-                            Res.string.addons_input_placeholder
-                        },
-                    ),
-                )
-            },
-            colors = settingsTextFieldColors(),
+            placeholder = stringResource(
+                if (usePersonalMediaCopy) {
+                    Res.string.addons_appstore_input_placeholder
+                } else {
+                    Res.string.addons_input_placeholder
+                },
+            ),
         )
-        EntryButton(
+        Spacer(modifier = Modifier.height(18.dp))
+        NuvioPrimaryButton(
             text = stringResource(
                 if (usePersonalMediaCopy) {
                     Res.string.addons_appstore_install_button
@@ -377,13 +374,15 @@ private fun AddAddonForm(
             onClick = onAddClick,
         )
         if (usePersonalMediaCopy) {
+            Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = stringResource(Res.string.addons_appstore_add_description),
-                style = MaterialTheme.typography.bodyMedium,
-                color = openPageDetailColor,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         formMessage?.let { message ->
+            Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = message,
                 style = MaterialTheme.typography.bodyMedium,
@@ -394,7 +393,7 @@ private fun AddAddonForm(
 }
 
 @Composable
-private fun ProviderPriority(
+private fun ProviderPriorityCard(
     providerTypes: List<String>,
     selectedType: String,
     addons: List<ManagedAddon>,
@@ -402,38 +401,65 @@ private fun ProviderPriority(
     onMoveUp: (Int) -> Unit,
     onMoveDown: (Int) -> Unit,
 ) {
-    SettingsMessage(
-        title = stringResource(Res.string.addons_provider_priority_title),
-        message = stringResource(Res.string.addons_provider_priority_description),
-        isTablet = false,
-    )
-    SettingsBlock(isTablet = false) {
-        SettingsChoices {
+    NuvioSurfaceCard {
+        Text(
+            text = stringResource(Res.string.addons_provider_priority_title),
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = stringResource(Res.string.addons_provider_priority_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             providerTypes.forEach { type ->
-                SettingsChoice(
-                    label = type.replaceFirstChar(Char::uppercase),
-                    selected = type == selectedType,
-                    onClick = { onTypeSelected(type) },
-                )
+                Surface(
+                    modifier = Modifier.clickable { onTypeSelected(type) },
+                    shape = RoundedCornerShape(50),
+                    color = if (type == selectedType) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                ) {
+                    Text(
+                        text = type.replaceFirstChar(Char::uppercase),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
             }
         }
+        Spacer(modifier = Modifier.height(14.dp))
         if (addons.isEmpty()) {
             Text(
                 text = stringResource(Res.string.addons_provider_priority_empty),
-                modifier = Modifier.padding(top = 12.dp),
                 style = MaterialTheme.typography.bodyMedium,
-                color = openPageDetailColor,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        } else {
+            addons.forEachIndexed { index, addon ->
+                ProviderPriorityRow(
+                    addon = addon,
+                    isFirst = index == 0,
+                    isLast = index == addons.lastIndex,
+                    onMoveUp = { onMoveUp(index) },
+                    onMoveDown = { onMoveDown(index) },
+                )
+                if (index != addons.lastIndex) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                }
+            }
         }
-    }
-    addons.forEachIndexed { index, addon ->
-        ProviderPriorityRow(
-            addon = addon,
-            isFirst = index == 0,
-            isLast = index == addons.lastIndex,
-            onMoveUp = { onMoveUp(index) },
-            onMoveDown = { onMoveDown(index) },
-        )
     }
 }
 
@@ -446,31 +472,32 @@ private fun ProviderPriorityRow(
     onMoveDown: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = settingsRowPadding(isTablet = false), end = 4.dp, top = SettingsRowSpace, bottom = SettingsRowSpace),
+        modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AddonLogo(addon.manifest?.logoUrl)
-        Spacer(modifier = Modifier.width(16.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        AddonIconBadge(
+            imageUrl = addon.manifest?.logoUrl,
+            icon = Icons.Rounded.Extension,
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = addon.displayTitle,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.nuvio.colors.textPrimary,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = addon.healthStatus.label(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = openPageDetailColor,
-            )
+            NuvioInfoBadge(text = addon.healthStatus.label())
         }
-        IconButton(enabled = !isFirst, onClick = onMoveUp) {
-            Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = stringResource(Res.string.addons_move_up))
-        }
-        IconButton(enabled = !isLast, onClick = onMoveDown) {
-            Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = stringResource(Res.string.addons_move_down))
+        Column(horizontalAlignment = Alignment.End) {
+            TextButton(enabled = !isFirst, onClick = onMoveUp) {
+                Text(stringResource(Res.string.addons_move_up))
+            }
+            TextButton(enabled = !isLast, onClick = onMoveDown) {
+                Text(stringResource(Res.string.addons_move_down))
+            }
         }
     }
 }
@@ -496,30 +523,38 @@ private sealed interface AddonInstallModalState {
 }
 
 @Composable
-private fun EmptyState(
+private fun EmptyStateCard(
     usePersonalMediaCopy: Boolean,
 ) {
-    SettingsMessage(
-        title = stringResource(
-            if (usePersonalMediaCopy) {
-                Res.string.addons_appstore_empty_title
-            } else {
-                Res.string.addons_empty_title
-            },
-        ),
-        message = stringResource(
-            if (usePersonalMediaCopy) {
-                Res.string.addons_appstore_empty_subtitle
-            } else {
-                Res.string.addons_empty_subtitle
-            },
-        ),
-        isTablet = false,
-    )
+    NuvioSurfaceCard {
+        Text(
+            text = stringResource(
+                if (usePersonalMediaCopy) {
+                    Res.string.addons_appstore_empty_title
+                } else {
+                    Res.string.addons_empty_title
+                },
+            ),
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(
+                if (usePersonalMediaCopy) {
+                    Res.string.addons_appstore_empty_subtitle
+                } else {
+                    Res.string.addons_empty_subtitle
+                },
+            ),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable
-private fun InstalledAddon(
+private fun InstalledAddonCard(
     addon: ManagedAddon,
     onMoveUpClick: (() -> Unit)?,
     onMoveDownClick: (() -> Unit)?,
@@ -533,137 +568,159 @@ private fun InstalledAddon(
     val manifest = addon.manifest
     var detailsExpanded by rememberSaveable(addon.manifestUrl) { mutableStateOf(false) }
     var actionsExpanded by remember { mutableStateOf(false) }
-    val sidePadding = settingsRowPadding(isTablet = false)
 
-    Column(Modifier.fillMaxWidth()) {
+    NuvioSurfaceCard {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(MaterialTheme.nuvio.shapes.compactCard)
-                .clickable { detailsExpanded = !detailsExpanded }
-                .padding(horizontal = sidePadding, vertical = SettingsRowSpace),
-            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
         ) {
-            AddonLogo(manifest?.logoUrl)
+            AddonIconBadge(
+                imageUrl = manifest?.logoUrl,
+                icon = Icons.Rounded.Extension,
+                tint = if (manifest != null) Color(0xFF71BDE8) else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Spacer(modifier = Modifier.width(16.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = addon.displayTitle,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.nuvio.colors.textPrimary,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 manifest?.version?.let { version ->
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = stringResource(Res.string.addons_version_format, version),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = openPageDetailColor,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                Text(
-                    text = if (detailsExpanded) "Hide" else "Details",
-                    modifier = Modifier.padding(top = 2.dp),
-                    style = MaterialTheme.nuvioTypeScale.bodySm,
-                    color = MaterialTheme.nuvio.colors.textPrimary,
-                    fontWeight = FontWeight.SemiBold,
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Switch(
+                    checked = addon.enabled,
+                    onCheckedChange = onEnabledChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.outlineVariant,
+                    ),
                 )
-            }
-            Box {
-                IconButton(onClick = { actionsExpanded = true }) {
-                    Icon(Icons.Rounded.MoreVert, contentDescription = "Addon actions")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { detailsExpanded = !detailsExpanded }) {
+                        Text(if (detailsExpanded) "Hide" else "Details")
+                    }
+                    Box {
+                        IconButton(onClick = { actionsExpanded = true }) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = "Addon actions")
+                        }
+                        DropdownMenu(
+                            expanded = actionsExpanded,
+                            onDismissRequest = { actionsExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.addons_test_provider)) },
+                                onClick = { actionsExpanded = false; onTestClick() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.addons_refresh)) },
+                                onClick = { actionsExpanded = false; onRefreshClick() },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.addons_clear_cache)) },
+                                onClick = { actionsExpanded = false; onClearCacheClick() },
+                            )
+                            onConfigureClick?.let { onConfigure ->
+                                DropdownMenuItem(
+                                    text = { Text("Configure") },
+                                    onClick = { actionsExpanded = false; onConfigure() },
+                                )
+                            }
+                            onMoveUpClick?.let { onMoveUp ->
+                                DropdownMenuItem(
+                                    text = { Text("Move up") },
+                                    onClick = { actionsExpanded = false; onMoveUp() },
+                                )
+                            }
+                            onMoveDownClick?.let { onMoveDown ->
+                                DropdownMenuItem(
+                                    text = { Text("Move down") },
+                                    onClick = { actionsExpanded = false; onMoveDown() },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Delete") },
+                                onClick = { actionsExpanded = false; onDeleteClick() },
+                            )
+                        }
+                    }
                 }
-                DropdownMenu(
-                    expanded = actionsExpanded,
-                    onDismissRequest = { actionsExpanded = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(Res.string.addons_test_provider)) },
-                        onClick = { actionsExpanded = false; onTestClick() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(Res.string.addons_refresh)) },
-                        onClick = { actionsExpanded = false; onRefreshClick() },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(Res.string.addons_clear_cache)) },
-                        onClick = { actionsExpanded = false; onClearCacheClick() },
-                    )
-                    onConfigureClick?.let { onConfigure ->
-                        DropdownMenuItem(
-                            text = { Text("Configure") },
-                            onClick = { actionsExpanded = false; onConfigure() },
-                        )
-                    }
-                    onMoveUpClick?.let { onMoveUp ->
-                        DropdownMenuItem(
-                            text = { Text("Move up") },
-                            onClick = { actionsExpanded = false; onMoveUp() },
-                        )
-                    }
-                    onMoveDownClick?.let { onMoveDown ->
-                        DropdownMenuItem(
-                            text = { Text("Move down") },
-                            onClick = { actionsExpanded = false; onMoveDown() },
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text("Delete") },
-                        onClick = { actionsExpanded = false; onDeleteClick() },
-                    )
-                }
             }
-            SettingsSwitch(checked = addon.enabled, onCheckedChange = onEnabledChange)
         }
 
         AnimatedVisibility(visible = detailsExpanded) {
-            Column(
-                modifier = Modifier.padding(start = sidePadding, end = sidePadding, top = 2.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = listOfNotNull(
-                        addon.healthStatus.label(),
-                        manifest?.let { stringResource(Res.string.addons_badge_resources, it.resources.size) },
-                        manifest?.let { stringResource(Res.string.addons_badge_catalogs, it.catalogs.size) },
-                        if (manifest?.behaviorHints?.configurable == true) stringResource(Res.string.addons_badge_configurable) else null,
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.nuvio.colors.textPrimary,
-                )
+            Column {
+                Spacer(modifier = Modifier.height(6.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(14.dp))
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    NuvioInfoBadge(
+                        text = addon.healthStatus.label(),
+                    )
+                    manifest?.let {
+                        NuvioInfoBadge(text = stringResource(Res.string.addons_badge_resources, it.resources.size))
+                        NuvioInfoBadge(text = stringResource(Res.string.addons_badge_catalogs, it.catalogs.size))
+                        if (it.behaviorHints.configurable) {
+                            NuvioInfoBadge(text = stringResource(Res.string.addons_badge_configurable))
+                        }
+                    }
+                }
                 when {
                     addon.isRefreshing -> {
+                        Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             text = stringResource(Res.string.addons_loading_manifest_details),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = openPageDetailColor,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
 
                     addon.errorMessage != null && manifest == null -> {
+                        Spacer(modifier = Modifier.height(16.dp))
                         Text(
                             text = addon.errorMessage,
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
 
                     manifest != null -> {
+                        Spacer(modifier = Modifier.height(16.dp))
                         manifest.description.takeIf { it.isNotBlank() }?.let { description ->
                             Text(
                                 text = description,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = openPageDetailColor,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+
+                            Spacer(modifier = Modifier.height(14.dp))
                         }
+
                         Text(
                             text = manifestSummary(manifest),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = openPageDetailColor,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
 
                         addon.errorMessage?.let { staleError ->
+                            Spacer(modifier = Modifier.height(14.dp))
                             Text(
                                 text = staleError,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -671,6 +728,7 @@ private fun InstalledAddon(
                             )
                         }
                         addon.lastFailureReason?.let { lastFailure ->
+                            Spacer(modifier = Modifier.height(10.dp))
                             Text(
                                 text = stringResource(Res.string.addons_last_failure, lastFailure),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -694,12 +752,16 @@ private fun AddonHealthStatus.label(): String = when (this) {
 }
 
 @Composable
-private fun AddonLogo(imageUrl: String?) {
+private fun AddonIconBadge(
+    imageUrl: String?,
+    icon: ImageVector,
+    tint: Color,
+) {
     Box(
         modifier = Modifier
-            .size(44.dp)
-            .clip(MaterialTheme.nuvio.shapes.compactCard)
-            .background(openPageFrosted),
+            .size(64.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
         if (!imageUrl.isNullOrBlank()) {
@@ -711,10 +773,10 @@ private fun AddonLogo(imageUrl: String?) {
             )
         } else {
             Icon(
-                imageVector = SettingsIcons.Extension,
+                imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = MaterialTheme.nuvio.colors.textPrimary,
+                tint = tint,
+                modifier = Modifier.size(34.dp),
             )
         }
     }

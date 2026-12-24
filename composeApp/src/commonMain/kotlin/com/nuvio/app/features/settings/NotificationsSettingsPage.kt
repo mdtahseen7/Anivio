@@ -1,18 +1,26 @@
 package com.nuvio.app.features.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.nuvio.app.core.ui.EntryButton
-import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationPlatform
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsUiState
@@ -44,7 +52,7 @@ internal fun LazyListScope.notificationsSettingsContent(
             title = stringResource(Res.string.settings_notifications_section_alerts),
             isTablet = isTablet,
         ) {
-            SettingsGroup {
+            SettingsGroup(isTablet = isTablet) {
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_notifications_episode_release_alerts),
                     description = stringResource(Res.string.settings_notifications_episode_release_alerts_description),
@@ -67,7 +75,7 @@ internal fun LazyListScope.notificationsSettingsContent(
             title = stringResource(Res.string.settings_notifications_section_test),
             isTablet = isTablet,
         ) {
-            NotificationTest(
+            NotificationTestCard(
                 isTablet = isTablet,
                 uiState = uiState,
             )
@@ -77,6 +85,9 @@ internal fun LazyListScope.notificationsSettingsContent(
 
 @Composable
 private fun ExactAlarmRow(isTablet: Boolean) {
+    val horizontalPadding = if (isTablet) 20.dp else 16.dp
+    val verticalPadding = if (isTablet) 14.dp else 12.dp
+
     // The grant happens in system settings; refresh (and re-schedule as exact alarms)
     // as soon as the user comes back.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -90,66 +101,140 @@ private fun ExactAlarmRow(isTablet: Boolean) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    SettingsNavigationRow(
-        title = stringResource(Res.string.settings_notifications_exact_alarm_title),
-        description = stringResource(Res.string.settings_notifications_exact_alarm_description),
-        isTablet = isTablet,
-        trailingContent = { SettingsRowValue(stringResource(Res.string.settings_notifications_exact_alarm_action)) },
-        onClick = { EpisodeReleaseNotificationPlatform.openExactAlarmSettings() },
-    )
-}
-
-@Composable
-private fun NotificationTest(
-    isTablet: Boolean,
-    uiState: EpisodeReleaseNotificationsUiState,
-) {
-    SettingsBlock(isTablet, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SettingsBlockText(
-            stringResource(Res.string.settings_notifications_test_title),
-            uiState.testTargetTitle?.let { title ->
-                stringResource(Res.string.settings_notifications_test_for_title, title)
-            } ?: stringResource(Res.string.settings_notifications_test_requires_saved_show),
-            if (uiState.isEnabled) {
-                stringResource(Res.string.settings_notifications_scheduled_count, uiState.scheduledCount)
-            } else {
-                stringResource(Res.string.settings_notifications_disabled_in_app)
-            },
-            // Without this the switch is opaque: nothing else on this page reveals that alerts
-            // are per-show now, so "0 scheduled" would read as broken rather than "none picked".
-            stringResource(
-                Res.string.settings_notifications_subscribed_count,
-                uiState.subscribedShowCount,
-            ),
-        )
-
-        EntryButton(
-            text = if (uiState.isSendingTest) {
-                stringResource(Res.string.settings_notifications_sending_test)
-            } else {
-                stringResource(Res.string.settings_notifications_send_test)
-            },
-            filled = false,
-            enabled = !uiState.isSendingTest && !uiState.isLoading && uiState.testTargetTitle != null,
-            onClick = EpisodeReleaseNotificationsRepository::sendTestNotification,
-        )
-
-        uiState.statusMessage?.let { message ->
-            NotificationMessage(message, MaterialTheme.nuvio.colors.textPrimary)
-        }
-        uiState.errorMessage?.let { message ->
-            NotificationMessage(message, MaterialTheme.colorScheme.error)
-        }
-        if (!uiState.permissionGranted) {
-            NotificationMessage(
-                stringResource(Res.string.settings_notifications_permission_disabled),
-                MaterialTheme.colorScheme.error,
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(Res.string.settings_notifications_exact_alarm_title),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Medium,
             )
+            Text(
+                text = stringResource(Res.string.settings_notifications_exact_alarm_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Button(
+            onClick = { EpisodeReleaseNotificationPlatform.openExactAlarmSettings() },
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+        ) {
+            Text(stringResource(Res.string.settings_notifications_exact_alarm_action))
         }
     }
 }
 
 @Composable
-private fun NotificationMessage(text: String, color: Color) {
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = color)
+private fun NotificationTestCard(
+    isTablet: Boolean,
+    uiState: EpisodeReleaseNotificationsUiState,
+) {
+    val horizontalPadding = if (isTablet) 20.dp else 16.dp
+    val verticalPadding = if (isTablet) 18.dp else 16.dp
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.settings_notifications_test_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = uiState.testTargetTitle?.let { title ->
+                        stringResource(Res.string.settings_notifications_test_for_title, title)
+                    } ?: stringResource(Res.string.settings_notifications_test_requires_saved_show),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = if (uiState.isEnabled) {
+                        stringResource(Res.string.settings_notifications_scheduled_count, uiState.scheduledCount)
+                    } else {
+                        stringResource(Res.string.settings_notifications_disabled_in_app)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                // Without this the switch is opaque: nothing else on this page reveals that alerts
+                // are per-show now, so "0 scheduled" would read as broken rather than "none picked".
+                Text(
+                    text = stringResource(
+                        Res.string.settings_notifications_subscribed_count,
+                        uiState.subscribedShowCount,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Button(
+                onClick = EpisodeReleaseNotificationsRepository::sendTestNotification,
+                enabled = !uiState.isSendingTest && !uiState.isLoading && uiState.testTargetTitle != null,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+            ) {
+                Text(
+                    if (uiState.isSendingTest) {
+                        stringResource(Res.string.settings_notifications_sending_test)
+                    } else {
+                        stringResource(Res.string.settings_notifications_send_test)
+                    },
+                )
+            }
+
+            uiState.statusMessage?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            uiState.errorMessage?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            if (!uiState.permissionGranted) {
+                Text(
+                    text = stringResource(Res.string.settings_notifications_permission_disabled),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+    }
 }

@@ -282,17 +282,6 @@ internal fun ProfilePageBackdrop() {
     }
 }
 
-/** The same banner behind sheets and dialogs. Before a profile is chosen there is none, and they stay plain. */
-@Composable
-internal fun ProfilePopupArtwork() {
-    val profile = ProfileRepository.state.collectAsStateWithLifecycle().value.activeProfile ?: return
-    LaunchedEffect(profile.profileIndex) {
-        ProfileBackgroundRepository.ensureLoaded()
-        ProfileBackgroundAppearanceRepository.ensureLoaded(profile.profileIndex)
-    }
-    ProfilePageBackdrop()
-}
-
 @Composable
 internal fun SectionHeading(title: String, detail: String? = null) {
     Row(

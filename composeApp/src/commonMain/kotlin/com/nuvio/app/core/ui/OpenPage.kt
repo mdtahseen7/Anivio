@@ -137,12 +137,10 @@ internal fun OpenPageTabs(
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
     trailing: String? = null,
-    /** Space at both ends, for a page whose list already leaves some of its own. */
-    sidePadding: Dp = OpenPagePadding,
 ) {
     val colors = MaterialTheme.nuvio.colors
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = sidePadding).selectableGroup(),
+        Modifier.fillMaxWidth().padding(horizontal = OpenPagePadding).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
