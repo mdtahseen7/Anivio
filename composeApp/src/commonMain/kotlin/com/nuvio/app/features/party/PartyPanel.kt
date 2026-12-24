@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,8 +46,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtonStyle
 import com.nuvio.app.core.ui.nuvio
-import com.nuvio.app.features.player.PlayerDialogButton
 import com.nuvio.app.features.player.PlayerPanelHeader
+import com.nuvio.app.features.player.PlayerPanelIconButton
+import com.nuvio.app.features.player.PlayerPanelShade
 import com.nuvio.app.features.player.PlayerSidePanel
 import com.nuvio.app.features.player.formatPlaybackTime
 import nuvio.composeapp.generated.resources.Res
@@ -138,10 +141,7 @@ internal fun PartyPanel(
                 ) {
                     Column {
                         PlayerPanelHeader(title = stringResource(Res.string.party_title)) {
-                            PlayerDialogButton(
-                                label = stringResource(Res.string.action_close),
-                                onClick = onDismiss,
-                            )
+                            PlayerPanelIconButton(Icons.Rounded.Close, stringResource(Res.string.action_close), onDismiss)
                         }
                         Spacer(Modifier.height(20.dp))
                         if (party != null) {
@@ -210,7 +210,7 @@ private fun StartContent(
     ) {
         SeatsHero(
             size = 56.dp,
-            ringColor = tokens.colors.surfaceElevated,
+            ringColor = PlayerPanelShade,
             modifier = Modifier.padding(bottom = 8.dp),
         )
         Text(
@@ -288,7 +288,7 @@ private fun PartyContent(
         }
         PartyOverview(
             party = party,
-            ringColor = tokens.colors.surfaceElevated,
+            ringColor = PlayerPanelShade,
             onRemove = onRemove,
             selfBehindMs = behindMs,
         )

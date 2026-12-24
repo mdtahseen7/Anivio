@@ -85,6 +85,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.datetime.Instant
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import com.nuvio.app.core.ui.backdropControlColor
 import com.nuvio.app.core.ui.nuvio
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
@@ -306,7 +307,7 @@ private fun Bubble(
             .widthIn(max = maxWidth)
             .graphicsLayer { this.alpha = alpha }
             .clip(shape)
-            .background(if (message.mine) tokens.colors.accent else tokens.colors.surfaceCard)
+            .background(if (message.mine) tokens.colors.accent else backdropControlColor(tokens.colors.surfaceCard))
             .padding(horizontal = 14.dp, vertical = 9.dp),
         style = MaterialTheme.typography.bodyMedium,
         color = if (message.mine) tokens.colors.onAccent else tokens.colors.textPrimary,
@@ -398,7 +399,7 @@ private fun Composer() {
                     modifier = Modifier
                         .heightIn(min = CONTROL_SIZE)
                         .clip(RoundedCornerShape(CONTROL_SIZE / 2))
-                        .background(tokens.colors.surfaceCard)
+                        .background(backdropControlColor(tokens.colors.surfaceCard))
                         .padding(horizontal = 16.dp, vertical = 11.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
@@ -424,7 +425,7 @@ private fun SendButton(
     onClick: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
-    val background by animateColorAsState(if (enabled) tokens.colors.accent else tokens.colors.surfaceCard)
+    val background by animateColorAsState(if (enabled) tokens.colors.accent else backdropControlColor(tokens.colors.surfaceCard))
     val tint by animateColorAsState(if (enabled) tokens.colors.onAccent else tokens.colors.textMuted)
     Box(
         modifier = Modifier
@@ -494,8 +495,8 @@ internal fun PartyTabs(
         modifier = modifier
             .fillMaxWidth()
             .height(40.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(tokens.colors.surfaceCard)
+            .clip(CircleShape)
+            .background(backdropControlColor(tokens.colors.surfaceCard))
             .padding(3.dp),
     ) {
         val segment = maxWidth / 2
@@ -508,7 +509,7 @@ internal fun PartyTabs(
                 .offset { IntOffset(offset.roundToPx(), 0) }
                 .width(segment)
                 .fillMaxHeight()
-                .clip(RoundedCornerShape(9.dp))
+                .clip(CircleShape)
                 .background(tokens.colors.textPrimary.copy(alpha = 0.12f)),
         )
         Row(modifier = Modifier.fillMaxSize()) {
@@ -541,7 +542,7 @@ private fun RowScope.PartyTab(
         modifier = Modifier
             .weight(1f)
             .fillMaxHeight()
-            .clip(RoundedCornerShape(9.dp))
+            .clip(CircleShape)
             .clickable(onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
