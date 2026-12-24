@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import androidx.compose.runtime.DisposableEffect
 import com.nuvio.app.core.build.AppFeaturePolicy
 
 import androidx.compose.foundation.background
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.LocalNuvioNavBarScrollState
 import com.nuvio.app.features.party.PartyRepository
 import com.nuvio.app.core.ui.AppTheme
 import com.nuvio.app.core.ui.LocalNuvioBottomNavigationOverlayPadding
@@ -395,6 +397,14 @@ fun SettingsScreen(
             onBack = ::navigateBack,
         )
 
+        // The main page's own icons take the corner that the app's search button floats over.
+        LocalNuvioNavBarScrollState.current?.let { navBar ->
+            DisposableEffect(navBar, page) {
+                navBar.settingsRootShown = page == SettingsPage.Root
+                onDispose { navBar.settingsRootShown = false }
+            }
+        }
+
         if (page == SettingsPage.ProfileCustomization) {
             com.nuvio.app.features.profiles.ProfileEditScreen(
                 profile = profileSettingsState.activeProfile,
@@ -632,7 +642,8 @@ private fun MobileSettingsScreen(
             return@SaveableStateProvider
         }
         var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
-        var rootSearchVisible by rememberSaveable { mutableStateOf(true) }
+        var rootSearchVisible by rememberSaveable { mutableStateOf(false) }
+        var rootSearchFromIcon by remember { mutableStateOf(false) }
         var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
         val listState = rememberLazyListState()
         val hapticFeedback = LocalHapticFeedback.current
@@ -689,6 +700,15 @@ private fun MobileSettingsScreen(
             }
         }
 
+        fun toggleSearch() {
+            settingsSearchQuery = ""
+            rootSearchFromIcon = !rootSearchVisible
+            rootSearchVisible = !rootSearchVisible
+            if (rootSearchVisible) hapticScope.launch { listState.scrollToItem(0) }
+        }
+
+        PlatformBackHandler(enabled = page == SettingsPage.Root && rootSearchVisible, onBack = ::toggleSearch)
+
         LaunchedEffect(rootSearchRevealAnimating) {
             if (rootSearchRevealAnimating) {
                 delay(SettingsSearchRevealAnimationMillis)
@@ -716,6 +736,7 @@ private fun MobileSettingsScreen(
                         } else {
                             null
                         },
+                        actions = { if (page == SettingsPage.Root) SettingsTopActions(onWatchPartyClick, ::toggleSearch) },
                     )
                 }
             } else {
@@ -737,9 +758,13 @@ private fun MobileSettingsScreen(
                         isTablet = false,
                         showSearchField = rootSearchVisible,
                         animateSearchField = rootSearchRevealAnimating,
+                        focusSearchField = rootSearchFromIcon,
                         onQueryChange = { settingsSearchQuery = it },
                         onTargetClick = { openSearchTarget(it) },
                     )
+                    if (page == SettingsPage.Root && settingsSearchQuery.isBlank()) {
+                        item(key = "settings-profile") { SettingsProfileHeader(onSwitchProfile, Modifier.padding(vertical = 8.dp)) }
+                    }
                     if (page != SettingsPage.Root || settingsSearchQuery.isBlank()) {
                     settingsRootContent(
                         isTablet = false,
@@ -1076,6 +1101,7 @@ private fun TabletSettingsScreen(
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold,
                 )
+                SettingsProfileHeader(onSwitchProfile, Modifier.padding(bottom = 20.dp))
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -1101,7 +1127,8 @@ private fun TabletSettingsScreen(
                 return@SaveableStateProvider
             }
             var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
-            var rootSearchVisible by rememberSaveable { mutableStateOf(true) }
+            var rootSearchVisible by rememberSaveable { mutableStateOf(false) }
+            var rootSearchFromIcon by remember { mutableStateOf(false) }
             var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
             val hapticFeedback = LocalHapticFeedback.current
             val hapticScope = rememberCoroutineScope()
@@ -1144,6 +1171,15 @@ private fun TabletSettingsScreen(
                     hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 }
             }
+            fun toggleSearch() {
+                settingsSearchQuery = ""
+                rootSearchFromIcon = !rootSearchVisible
+                rootSearchVisible = !rootSearchVisible
+                if (rootSearchVisible) hapticScope.launch { listState.scrollToItem(0) }
+            }
+
+            PlatformBackHandler(enabled = page == SettingsPage.Root && rootSearchVisible, onBack = ::toggleSearch)
+
             LaunchedEffect(rootSearchRevealAnimating) {
                 if (rootSearchRevealAnimating) {
                     delay(SettingsSearchRevealAnimationMillis)
@@ -1183,6 +1219,7 @@ private fun TabletSettingsScreen(
                             },
                             showBack = previousPage != null || canExitToParent,
                             onBack = onNavigateBack,
+                            actions = { if (page == SettingsPage.Root) SettingsTopActions(onWatchPartyClick, ::toggleSearch) },
                         )
                     }
                 }
@@ -1201,6 +1238,7 @@ private fun TabletSettingsScreen(
                             isTablet = true,
                             showSearchField = rootSearchVisible,
                             animateSearchField = rootSearchRevealAnimating,
+                            focusSearchField = rootSearchFromIcon,
                             onQueryChange = { settingsSearchQuery = it },
                             onTargetClick = { openSearchTarget(it) },
                         )

@@ -134,11 +134,10 @@ internal fun LazyListScope.settingsRootContent(
                 }
             }
         }
-        if (showAccountSection) card("settings-account", buildList {
-            add(SettingsHubRow(Res.string.compose_settings_page_account, Res.string.compose_settings_root_account_description, Icons.Rounded.Person, onAccountClick))
-            onSwitchProfileClick?.let { add(SettingsHubRow(Res.string.compose_settings_root_switch_profile_title, Res.string.compose_settings_root_switch_profile_description, Icons.Rounded.People, it)) }
-            onWatchPartyClick?.let { add(SettingsHubRow(Res.string.party_title, Res.string.party_settings_description, Icons.Rounded.Groups, it)) }
-        })
+        // Switching profile and starting a Watch party are at the top of the page.
+        if (showAccountSection) card("settings-account", listOf(
+            SettingsHubRow(Res.string.compose_settings_page_account, Res.string.compose_settings_root_account_description, Icons.Rounded.Person, onAccountClick),
+        ))
         if (showGeneralSection) {
             card("settings-appearance", listOf(
                 SettingsHubRow(Res.string.compose_settings_page_appearance, Res.string.settings_root_appearance_summary, Icons.Rounded.Palette, onAppearanceClick),
