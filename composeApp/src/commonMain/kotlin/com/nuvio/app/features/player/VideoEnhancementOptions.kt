@@ -9,19 +9,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.LocalOnBackdrop
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.openPageFrosted
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun VideoEnhancementOptions(selected: VideoEnhancement, enabled: Boolean = true) {
     val colors = MaterialTheme.nuvio.colors
+    val onBackdrop = LocalOnBackdrop.current
     val settings by PlayerSettingsRepository.uiState.collectAsState()
     var showOutputMenu by remember { mutableStateOf(false) }
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -44,8 +49,13 @@ internal fun VideoEnhancementOptions(selected: VideoEnhancement, enabled: Boolea
         VideoEnhancement.entries.forEach { mode ->
             val checked = mode == selected
             Surface(
-                shape = RoundedCornerShape(18.dp), color = if (checked) colors.accent.copy(alpha = 0.12f) else colors.surface,
-                border = BorderStroke(1.dp, if (checked) colors.accent.copy(alpha = 0.45f) else colors.textSecondary.copy(alpha = 0.12f)),
+                shape = RoundedCornerShape(18.dp),
+                color = when {
+                    onBackdrop -> if (checked) openPageFrosted else Color.Transparent
+                    checked -> colors.accent.copy(alpha = 0.12f)
+                    else -> colors.surface
+                },
+                border = if (onBackdrop) null else BorderStroke(1.dp, if (checked) colors.accent.copy(alpha = 0.45f) else colors.textSecondary.copy(alpha = 0.12f)),
             ) {
                 Row(Modifier.fillMaxWidth().selectable(selected = checked, role = Role.RadioButton, enabled = enabled || mode == VideoEnhancement.Off,
                     onClick = { PlayerSettingsRepository.setVideoEnhancement(mode) })
@@ -87,7 +97,7 @@ internal fun AndroidVideoSettingsModal(
     PlayerSidePanel(visible = visible, onDismiss = onDismiss) {
         Column(Modifier.fillMaxSize().padding(24.dp)) {
             PlayerPanelHeader(title = stringResource(if (showQuality) Res.string.player_video_settings_title else Res.string.enhancement_title)) {
-                PlayerDialogButton(label = stringResource(Res.string.action_close), onClick = onDismiss)
+                PlayerPanelIconButton(Icons.Rounded.Close, stringResource(Res.string.action_close), onDismiss)
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (showQuality) {
@@ -103,15 +113,13 @@ internal fun AndroidVideoSettingsModal(
                     if (showQuality) {
                         Text(stringResource(Res.string.enhancement_title), style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
                     }
-                    Surface(shape = RoundedCornerShape(16.dp), color = colors.accent.copy(alpha = 0.10f)) {
-                        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(20.dp), tint = colors.accent)
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(stringResource(if (available) status.message else Res.string.enhancement_unavailable), style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
-                                frameInfo?.takeIf { available && status == EnhancementStatus.Active }?.let { info ->
-                                    Text(stringResource(Res.string.enhancement_active_dimensions, info.inputWidth, info.inputHeight, info.outputWidth, info.outputHeight),
-                                        style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
-                                }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(20.dp), tint = colors.accent)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(stringResource(if (available) status.message else Res.string.enhancement_unavailable), style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary)
+                            frameInfo?.takeIf { available && status == EnhancementStatus.Active }?.let { info ->
+                                Text(stringResource(Res.string.enhancement_active_dimensions, info.inputWidth, info.inputHeight, info.outputWidth, info.outputHeight),
+                                    style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                             }
                         }
                     }

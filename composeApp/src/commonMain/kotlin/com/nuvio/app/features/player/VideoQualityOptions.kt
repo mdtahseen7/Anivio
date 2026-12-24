@@ -1,6 +1,6 @@
 package com.nuvio.app.features.player
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,14 +13,16 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.openPageFrosted
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_quality_auto
 import nuvio.composeapp.generated.resources.player_quality_auto_description
@@ -79,21 +81,17 @@ private fun VideoQualityRow(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.nuvio.colors
-    Surface(
-        shape = RoundedCornerShape(18.dp), color = if (selected) colors.accent.copy(alpha = 0.12f) else colors.surface,
-        border = BorderStroke(1.dp, if (selected) colors.accent.copy(alpha = 0.45f) else colors.textSecondary.copy(alpha = 0.12f)),
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(if (selected) openPageFrosted else Color.Transparent)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.fillMaxWidth().selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = selected, onClick = null)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(label, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-                description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary) }
-            }
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+            description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary) }
         }
     }
 }
