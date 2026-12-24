@@ -1,33 +1,23 @@
 package com.nuvio.app.features.profile
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import com.nuvio.app.core.ui.fadeUnderHeader
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.IosShare
-import androidx.compose.material.icons.rounded.LocalFireDepartment
-import androidx.compose.material.icons.rounded.Percent
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Theaters
-import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -39,37 +29,46 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nuvio.app.core.ui.NuvioScreen
-import com.nuvio.app.core.ui.NuvioScreenHeader
-import com.nuvio.app.core.ui.NuvioSurfaceCard
+import com.nuvio.app.core.anilist.AniListAnimeStatistics
+import com.nuvio.app.core.ui.ArtworkBackdrop
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import com.nuvio.app.core.ui.OpenPagePadding
+import com.nuvio.app.core.ui.ProfileMeshBackground
 import com.nuvio.app.core.ui.nuvio
-import com.nuvio.app.features.anilist.AniListStatisticsRepository
+import com.nuvio.app.core.ui.nuvioSafeBottomPadding
+import com.nuvio.app.core.ui.nuvioTypeScale
+import com.nuvio.app.core.ui.openPageDetailColor
+import com.nuvio.app.core.ui.openPageFrosted
+import com.nuvio.app.core.ui.rememberArtworkBackdrop
+import com.nuvio.app.core.ui.textVeilFor
 import com.nuvio.app.features.anilist.AniListAuthRepository
+import com.nuvio.app.features.anilist.AniListStatisticsRepository
 import com.nuvio.app.features.mal.MalAuthSettings
 import com.nuvio.app.features.membership.MemberAccessRepository
-import com.nuvio.app.features.membership.MemberTier
-import com.nuvio.app.features.membership.resolveProfileBackground
 import com.nuvio.app.features.membership.ProfileBackgroundRepository
-import com.nuvio.app.features.profile.components.ActivityHeatmap
-import com.nuvio.app.features.profile.components.LevelRing
-import com.nuvio.app.features.profile.components.ProfileBarRow
-import com.nuvio.app.features.profile.components.ProfilePill
-import com.nuvio.app.features.profile.components.ProfileStatTile
-import com.nuvio.app.features.profile.components.ProfileVerticalBar
+import com.nuvio.app.features.membership.ProfileBackgroundSelection
+import com.nuvio.app.features.membership.resolveProfileBackground
+import com.nuvio.app.features.profile.components.CLOCK_AVATAR_SIZE
+import com.nuvio.app.features.profile.components.ClockLight
+import com.nuvio.app.features.profile.components.WatchClock
 import com.nuvio.app.features.profiles.ActiveProfileMiniAvatar
-import com.nuvio.app.features.profiles.SupporterProfileLabel
 import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.profiles.ProfileBackgroundAppearanceRepository
-import com.nuvio.app.features.profiles.ProfileBackgroundBackdrop
 import com.nuvio.app.features.profiles.ProfileRepository
-import com.nuvio.app.features.profiles.NuvioProfile
+import com.nuvio.app.features.profiles.SupporterProfileLabel
+import com.nuvio.app.features.profiles.parseHexColor
 import com.nuvio.app.features.profiles.profileBackgroundOverlayAlpha
+import nuvio.composeapp.generated.resources.*
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * Profile dashboard: identity, activity heatmap, lifetime totals and watch-habit analytics.
@@ -91,7 +90,6 @@ fun ProfileScreen(
         MemberAccessRepository.ensureStarted()
         MemberAccessRepository.access
     }.collectAsStateWithLifecycle()
-    val backgroundBrightness by ProfileBackgroundAppearanceRepository.brightness.collectAsStateWithLifecycle()
     val shareSettings by remember {
         ProfileShareSettingsRepository.ensureLoaded()
         ProfileShareSettingsRepository.settings
@@ -127,108 +125,23 @@ fun ProfileScreen(
     }
     val celebration = uiState.pendingCelebrations
         .firstOrNull { it !is ProfileCelebration.AchievementUnlocked }
-    val hasIdentityBackground = remember(
-        activeProfile?.profileBackgroundId,
-        activeProfile?.profileBackgroundUrl,
-        memberAccess.entitlements,
-    ) {
-        activeProfile?.let { resolveProfileBackground(it, memberAccess.entitlements) } != null
-    }
+    val aniStats by AniListStatisticsRepository.uiState.collectAsStateWithLifecycle()
 
-    NuvioScreen(modifier = modifier) {
-        stickyHeader {
-            NuvioScreenHeader(
-                title = "Profile",
-                onBack = onBack,
-                actions = {
-                    onOpenSettings?.let { open ->
-                        androidx.compose.material3.IconButton(onClick = open) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Settings",
-                                tint = tokens.colors.textSecondary,
-                            )
-                        }
-                    }
-                    androidx.compose.material3.IconButton(onClick = { showShareCard = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.IosShare,
-                            contentDescription = "Share",
-                            tint = tokens.colors.textSecondary,
-                        )
-                    }
-                },
-            )
-        }
-
-        if (!uiState.isReady) {
-            item("loading") {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 64.dp),
-                    contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator() }
-            }
-            return@NuvioScreen
-        }
-
-        item("identity") {
-            IdentityCard(
-                levelInfo = stats.level,
-                profileName = activeProfile?.name ?: "You",
-                habit = stats.habit,
-                profile = activeProfile,
-                backgroundBrightness = backgroundBrightness,
-                hasBackground = hasIdentityBackground,
-                supporterTier = memberAccess.tier,
-                avatarSlot = {
-                    ActiveProfileMiniAvatar(
-                        profile = activeProfile,
-                        avatars = avatars,
-                        selected = false,
-                        size = 56,
-                    )
-                },
-            )
-        }
-
-        item("heatmap") {
-            HeatmapCard(
-                intensities = stats.heatmap.map { it.intensity },
-                activeDays = stats.totals.activeDays,
-            )
-        }
-
-        item("totals") { TotalsCard(stats.totals, aniListConnected = uiState.aniListConnected) }
-
-        item("analytics") { HabitAnalyticsCard(stats.hourHistogram, stats.weekdayHistogram, stats.habit) }
-
-        item("anilist-breakdown") {
-            if (uiState.aniListConnected) {
-                val aniStats by AniListStatisticsRepository.uiState.collectAsStateWithLifecycle()
-                aniStats.statistics?.anime?.let { TasteBreakdownCard(it) }
-            }
-        }
-
-        item("footer-space") {
-            if (onOpenStats != null) {
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(tokens.colors.surfaceElevated)
-                        .clickable { onOpenStats() }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("View detailed stats", color = tokens.colors.textPrimary, fontSize = 14.sp)
-                    Icon(Icons.Rounded.ChevronRight, null, tint = tokens.colors.textSecondary)
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-        }
-    }
+    ProfilePage(
+        uiState = uiState,
+        name = activeProfile?.name?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.profile_you),
+        taste = aniStats.statistics?.anime?.takeIf { uiState.aniListConnected },
+        backdrop = { ProfilePageBackdrop() },
+        avatar = {
+            ActiveProfileMiniAvatar(profile = activeProfile, avatars = avatars, selected = false, size = CLOCK_AVATAR_SIZE)
+        },
+        supporterLabel = { SupporterProfileLabel(memberAccess.tier, openPageDetailColor) },
+        onBack = onBack,
+        onOpenSettings = onOpenSettings,
+        onShare = { showShareCard = true },
+        onOpenStats = onOpenStats,
+        modifier = modifier,
+    )
 
     // Shareable recap card.
     if (showShareCard) {
@@ -258,207 +171,242 @@ fun ProfileScreen(
     }
 }
 
+/** The page itself. Its opening is a clock: the avatar inside a day's ring of bars, one for every half hour. */
 @Composable
-private fun IdentityCard(
-    levelInfo: ProfileLevel,
-    profileName: String,
-    habit: WatchHabitType,
-    profile: NuvioProfile?,
-    backgroundBrightness: Float,
-    hasBackground: Boolean,
-    supporterTier: MemberTier?,
-    avatarSlot: @Composable () -> Unit,
+internal fun ProfilePage(
+    uiState: ProfileStatsUiState,
+    name: String,
+    taste: AniListAnimeStatistics?,
+    backdrop: @Composable () -> Unit,
+    avatar: @Composable () -> Unit,
+    supporterLabel: @Composable () -> Unit,
+    onBack: (() -> Unit)?,
+    onOpenSettings: (() -> Unit)?,
+    onShare: () -> Unit,
+    onOpenStats: (() -> Unit)?,
+    modifier: Modifier = Modifier,
 ) {
-    val tokens = MaterialTheme.nuvio
-    val primaryTextColor = if (hasBackground) Color.White else tokens.colors.textPrimary
-    val secondaryTextColor = if (hasBackground) Color.White.copy(alpha = 0.78f) else tokens.colors.textSecondary
-    val mutedTextColor = if (hasBackground) Color.White.copy(alpha = 0.64f) else tokens.colors.textMuted
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = if (hasBackground) Color.Black else tokens.colors.surface,
-        shape = tokens.shapes.card,
+    val colors = MaterialTheme.nuvio.colors
+    val stats = uiState.stats
+    val listState = rememberLazyListState()
+    Box(modifier.fillMaxSize()) {
+        backdrop()
+        Column(Modifier.align(Alignment.TopCenter).widthIn(max = 720.dp).fillMaxSize()) {
+            Row(
+                // In its own tab the app's search button floats over the end of this row.
+                Modifier.fillMaxWidth().statusBarsPadding()
+                    .padding(start = 8.dp, end = if (onBack == null) 76.dp else OpenPagePadding, top = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onBack != null) {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(Res.string.action_back), tint = colors.textPrimary)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Row(Modifier.clip(CircleShape).background(openPageFrosted).padding(horizontal = 4.dp)) {
+                    if (onOpenSettings != null) {
+                        IconButton(onClick = onOpenSettings) {
+                            Icon(Icons.Rounded.Settings, stringResource(Res.string.compose_settings_page_root), tint = colors.textPrimary)
+                        }
+                    }
+                    IconButton(onClick = onShare) {
+                        Icon(Icons.Rounded.IosShare, stringResource(Res.string.profile_share), tint = colors.textPrimary)
+                    }
+                }
+            }
+            LazyColumn(
+                Modifier.fillMaxSize().fadeUnderHeader(listState),
+                state = listState,
+                contentPadding = PaddingValues(bottom = nuvioSafeBottomPadding(24.dp)),
+            ) {
+                if (!uiState.isReady) {
+                    item("loading") {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 160.dp), contentAlignment = Alignment.Center) { NuvioLoadingIndicator() }
+                    }
+                    return@LazyColumn
+                }
+                item("clock") {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        WatchClock(stats.hourHistogram, stats.level.progress, avatar = avatar)
+                        Text(
+                            name, Modifier.padding(horizontal = 12.dp),
+                            style = MaterialTheme.typography.headlineLarge.copy(fontSize = 38.sp, lineHeight = 44.sp),
+                            fontWeight = FontWeight.Bold, color = colors.textPrimary, textAlign = TextAlign.Center,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                        supporterLabel()
+                        Text(
+                            stringResource(
+                                Res.string.profile_level_line, stats.level.level, stats.level.title,
+                                groupThousands((stats.level.xpForNextLevel - stats.level.xpIntoLevel).coerceAtLeast(0)),
+                            ),
+                            Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = openPageDetailColor,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            stats.habit.blurb, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium,
+                            color = openPageDetailColor, textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+                item("totals") { Totals(stats.totals, uiState.aniListConnected) }
+                item("activity") {
+                    val weeks = (stats.heatmap.size + 6) / 7
+                    SectionHeading(
+                        stringResource(Res.string.profile_activity),
+                        if (weeks > 0) stringResource(Res.string.profile_last_weeks, weeks) else null,
+                    )
+                    ActivityGrid(stats.heatmap.map { it.intensity }, Modifier.padding(horizontal = OpenPagePadding))
+                }
+                item("week") { WeekBars(stats.weekdayHistogram) }
+                if (taste != null && taste.genres.isNotEmpty()) item("taste") { Taste(taste) }
+                if (onOpenStats != null) {
+                    item("stats") {
+                        Row(
+                            Modifier.padding(top = 16.dp).fillMaxWidth().clickable(role = Role.Button, onClick = onOpenStats)
+                                .padding(horizontal = OpenPagePadding, vertical = 16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                stringResource(Res.string.profile_detailed_stats), Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleMedium, color = colors.textPrimary,
+                            )
+                            Icon(Icons.Rounded.ChevronRight, null, tint = colors.textPrimary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The profile's own banner, blurred over the whole page, or its colors when it has none. */
+@Composable
+internal fun ProfilePageBackdrop() {
+    val profile = ProfileRepository.state.collectAsStateWithLifecycle().value.activeProfile
+    val access by MemberAccessRepository.access.collectAsStateWithLifecycle()
+    val catalog by ProfileBackgroundRepository.catalog.collectAsStateWithLifecycle()
+    val brightness by ProfileBackgroundAppearanceRepository.brightness.collectAsStateWithLifecycle()
+    val url = when (val selection = profile?.let { resolveProfileBackground(it, access.entitlements) }) {
+        is ProfileBackgroundSelection.Custom -> selection.url
+        is ProfileBackgroundSelection.Catalog -> catalog.firstOrNull { it.id == selection.id }?.landscapeImageUrl
+        null -> null
+    }
+    val image = rememberArtworkBackdrop(url)
+    if (image != null) {
+        val veil = remember(image) { textVeilFor(image) }
+        ArtworkBackdrop(image = image, veil = { maxOf(veil, profileBackgroundOverlayAlpha(brightness) * 0.6f) })
+    } else {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            ProfileMeshBackground(
+                profileColor = remember(profile?.avatarColorHex) { profile?.avatarColorHex?.let(::parseHexColor) ?: Color(0xFF1E88E5) },
+                modifier = Modifier.fillMaxSize(),
+            )
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
+        }
+    }
+}
+
+@Composable
+internal fun SectionHeading(title: String, detail: String? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = OpenPagePadding, end = OpenPagePadding, top = 30.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.Bottom,
     ) {
-        Box {
-            if (hasBackground) {
-                ProfileBackgroundBackdrop(
-                    profile = profile,
-                    modifier = Modifier.matchParentSize(),
-                    imageOverlayAlpha = profileBackgroundOverlayAlpha(backgroundBrightness),
-                    showFallback = false,
-                )
-                // The brightness slider controls the image itself; this fixed vignette keeps text
-                // readable even at 100% without making the artwork uniformly muddy.
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color.Black.copy(alpha = 0.20f),
-                                    Color.Black.copy(alpha = 0.50f),
-                                ),
-                            ),
-                        ),
-                )
-            }
-            Column(modifier = Modifier.padding(tokens.spacing.cardPadding)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    LevelRing(progress = levelInfo.progress, ringSize = 84.dp, stroke = 7.dp) {
-                        avatarSlot()
-                    }
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(profileName, color = primaryTextColor, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                        SupporterProfileLabel(supporterTier, secondaryTextColor)
-                        Text(
-                            "Lv. ${levelInfo.level} · ${levelInfo.title}",
-                            color = if (hasBackground) Color.White else tokens.colors.accent,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 14.sp,
-                        )
-                        Text(habit.label, color = secondaryTextColor, fontSize = 12.sp)
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("XP", color = mutedTextColor, fontSize = 11.sp)
-                        Text(
-                            "${levelInfo.xp} total XP · ${levelInfo.xpIntoLevel} / ${levelInfo.xpForNextLevel}",
-                            color = mutedTextColor,
-                            fontSize = 11.sp,
-                        )
-                    }
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
-                            .background(
-                                if (hasBackground) Color.White.copy(alpha = 0.22f)
-                                else tokens.colors.surfaceElevated,
-                            ),
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth(levelInfo.progress).height(6.dp).clip(CircleShape)
-                                .background(
-                                    Brush.horizontalGradient(listOf(tokens.colors.accent, tokens.colors.accentStrong)),
-                                ),
-                        )
-                    }
-                }
-            }
-        }
+        Text(
+            title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+            color = MaterialTheme.nuvio.colors.textPrimary,
+        )
+        if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = openPageDetailColor)
+    }
+}
+
+/** A number with what it counts under it. */
+@Composable
+internal fun BigNumber(value: String, label: String, modifier: Modifier = Modifier) {
+    Column(modifier.semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            value, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 28.sp, lineHeight = 34.sp),
+            fontWeight = FontWeight.Bold, color = MaterialTheme.nuvio.colors.textPrimary, maxLines = 1,
+        )
+        Text(label, style = MaterialTheme.nuvioTypeScale.bodySm, color = openPageDetailColor, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun HeatmapCard(intensities: List<Int>, activeDays: Int) {
-    val tokens = MaterialTheme.nuvio
-    NuvioSurfaceCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Activity", color = tokens.colors.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            if (activeDays > 0) {
-                ProfilePill("$activeDays active days")
-            }
+private fun Totals(totals: ProfileTotals, aniListConnected: Boolean) {
+    Column(
+        Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 26.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Row {
+            BigNumber(groupThousands(totals.episodesWatched.toLong()), stringResource(Res.string.profile_episodes), Modifier.weight(1f))
+            BigNumber(formatDaysCompact(totals.minutesWatched / 1440.0), stringResource(Res.string.profile_days), Modifier.weight(1f))
+            BigNumber(groupThousands(totals.seriesCompleted.toLong()), stringResource(Res.string.profile_completed), Modifier.weight(1f))
         }
-        Spacer(Modifier.height(12.dp))
-        ActivityHeatmap(intensities = intensities, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Less", color = tokens.colors.textMuted, fontSize = 10.sp)
-            (0..4).forEach { level ->
-                Box(
-                    modifier = Modifier.size(10.dp).clip(RoundedCornerShape(2.dp))
-                        .background(
-                            if (level == 0) tokens.colors.surfaceElevated
-                            else tokens.colors.accent.copy(alpha = 0.25f + 0.1875f * level),
-                        ),
-                )
-            }
-            Text("More", color = tokens.colors.textMuted, fontSize = 10.sp)
-        }
-    }
-}
-
-@Composable
-private fun TotalsCard(totals: ProfileTotals, aniListConnected: Boolean) {
-    val tokens = MaterialTheme.nuvio
-    val days = totals.minutesWatched / 1440.0
-    NuvioSurfaceCard {
-        Text("Lifetime", color = tokens.colors.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ProfileStatTile("${totals.episodesWatched}", "Episodes", Modifier.weight(1f), tokens.colors.accent, Icons.Rounded.Videocam)
-            ProfileStatTile(formatDaysCompact(days), "Days", Modifier.weight(1f), tokens.colors.accent, Icons.Rounded.Schedule)
-            ProfileStatTile("${totals.seriesCompleted}", "Completed", Modifier.weight(1f), tokens.colors.accent, Icons.Rounded.CheckCircle)
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            ProfileStatTile("${totals.seriesTouched}", "Series", Modifier.weight(1f), icon = Icons.Rounded.Theaters)
-            ProfileStatTile("${totals.activeDays}", "Active days", Modifier.weight(1f), icon = Icons.Rounded.LocalFireDepartment)
-            ProfileStatTile("${(totals.completionRate * 100).toInt()}%", "Completion", Modifier.weight(1f), icon = Icons.Rounded.Percent)
+        Row {
+            BigNumber(groupThousands(totals.seriesTouched.toLong()), stringResource(Res.string.profile_series), Modifier.weight(1f))
+            BigNumber(groupThousands(totals.activeDays.toLong()), stringResource(Res.string.profile_active_days), Modifier.weight(1f))
+            BigNumber("${(totals.completionRate * 100).toInt()}%", stringResource(Res.string.profile_completion), Modifier.weight(1f))
         }
         if (!aniListConnected) {
-            Spacer(Modifier.height(10.dp))
             Text(
-                "Connect AniList for accurate watch time and completed-series counts.",
-                color = tokens.colors.textMuted,
-                fontSize = 11.sp,
+                stringResource(Res.string.profile_connect_anilist), Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                style = MaterialTheme.nuvioTypeScale.bodySm, color = openPageDetailColor, textAlign = TextAlign.Center,
             )
         }
     }
 }
 
-private val weekdayLabels = listOf("M", "T", "W", "T", "F", "S", "S")
-
+/** One column for each week, oldest first, with today outlined. */
 @Composable
-private fun HabitAnalyticsCard(
-    hourHistogram: List<Int>,
-    weekdayHistogram: List<Int>,
-    habit: WatchHabitType,
-) {
-    val tokens = MaterialTheme.nuvio
-    NuvioSurfaceCard {
-        Text("When you watch", color = tokens.colors.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-        Spacer(Modifier.height(4.dp))
-        Text(habit.blurb, color = tokens.colors.textSecondary, fontSize = 12.sp)
-        Spacer(Modifier.height(16.dp))
-
-        // Hour-of-day histogram (grouped into 3-hour buckets for a cleaner 8-bar chart).
-        val buckets = IntArray(8)
-        hourHistogram.forEachIndexed { hour, count -> buckets[hour / 3] += count }
-        val hourMax = (buckets.maxOrNull() ?: 0).coerceAtLeast(1)
-        val peakBucket = buckets.indices.maxByOrNull { buckets[it] } ?: -1
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            buckets.forEachIndexed { i, c ->
-                ProfileVerticalBar(
-                    fraction = c.toFloat() / hourMax,
-                    label = "${i * 3}",
-                    highlighted = i == peakBucket,
-                )
+private fun ActivityGrid(intensities: List<Int>, modifier: Modifier = Modifier) {
+    val ink = MaterialTheme.nuvio.colors.textPrimary
+    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        intensities.chunked(7).forEachIndexed { week, days ->
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                days.forEachIndexed { day, intensity ->
+                    val today = week * 7 + day == intensities.lastIndex
+                    Box(
+                        Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(4.dp))
+                            .background(ink.copy(alpha = if (intensity <= 0) 0.1f else (0.22f + 0.19f * intensity).coerceAtMost(1f)))
+                            .then(if (today) Modifier.border(1.5.dp, ink, RoundedCornerShape(4.dp)) else Modifier),
+                    )
+                }
             }
         }
-        if (peakBucket >= 0 && buckets[peakBucket] > 0) {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Peak hours · ${formatHourLabel(peakBucket * 3)}–${formatHourLabel(peakBucket * 3 + 3)}",
-                color = tokens.colors.accent,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-        Spacer(Modifier.height(18.dp))
-        Text("Days of the week", color = tokens.colors.textSecondary, fontSize = 12.sp)
-        Spacer(Modifier.height(10.dp))
-        val weekMax = (weekdayHistogram.maxOrNull() ?: 0).coerceAtLeast(1)
-        val peakDay = weekdayHistogram.indices.maxByOrNull { weekdayHistogram[it] } ?: -1
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            weekdayHistogram.forEachIndexed { i, c ->
-                ProfileVerticalBar(
-                    fraction = c.toFloat() / weekMax,
-                    label = weekdayLabels.getOrElse(i) { "" },
-                    highlighted = i == peakDay,
+    }
+}
+
+private val WEEKDAYS = listOf(
+    Res.string.profile_monday, Res.string.profile_tuesday, Res.string.profile_wednesday, Res.string.profile_thursday,
+    Res.string.profile_friday, Res.string.profile_saturday, Res.string.profile_sunday,
+)
+
+@Composable
+private fun WeekBars(histogram: List<Int>) {
+    val colors = MaterialTheme.nuvio.colors
+    val most = histogram.maxOrNull() ?: 0
+    val peak = if (most > 0) histogram.indexOf(most) else -1
+    SectionHeading(
+        stringResource(Res.string.profile_week),
+        WEEKDAYS.getOrNull(peak)?.let { stringResource(Res.string.profile_week_peak, stringResource(it)) },
+    )
+    Row(Modifier.fillMaxWidth().padding(horizontal = OpenPagePadding), verticalAlignment = Alignment.Bottom) {
+        histogram.forEachIndexed { index, count ->
+            Column(
+                Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val share = if (most > 0) count.toFloat() / most else 0f
+                Box(
+                    Modifier.size(16.dp, 16.dp + 66.dp * share).clip(CircleShape)
+                        .background(if (index == peak) ClockLight else colors.textPrimary.copy(alpha = 0.42f)),
+                )
+                Text(
+                    WEEKDAYS.getOrNull(index)?.let { stringResource(it) }.orEmpty().take(1),
+                    style = MaterialTheme.nuvioTypeScale.bodySm, fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary.copy(alpha = if (index == peak) 1f else 0.8f),
                 )
             }
         }
@@ -466,47 +414,60 @@ private fun HabitAnalyticsCard(
 }
 
 @Composable
-private fun TasteBreakdownCard(anime: com.nuvio.app.core.anilist.AniListAnimeStatistics) {
-    val tokens = MaterialTheme.nuvio
-    val topGenres = anime.genres.sortedByDescending { it.count }.take(5)
-    if (topGenres.isEmpty()) return
-    val maxCount = (topGenres.maxOfOrNull { it.count } ?: 1).coerceAtLeast(1)
-    NuvioSurfaceCard {
-        Text("Your taste", color = tokens.colors.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-        Spacer(Modifier.height(12.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            topGenres.forEach { genre ->
-                ProfileBarRow(
-                    label = genre.genre ?: "—",
-                    value = "${genre.count}",
-                    fraction = genre.count.toFloat() / maxCount,
+private fun Taste(anime: AniListAnimeStatistics) {
+    val colors = MaterialTheme.nuvio.colors
+    val genres = anime.genres.sortedByDescending { it.count }.take(5)
+    val most = genres.maxOf { it.count }.coerceAtLeast(1)
+    SectionHeading(stringResource(Res.string.profile_taste))
+    Column(Modifier.padding(horizontal = OpenPagePadding), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        genres.forEach { genre ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    genre.genre.orEmpty(), Modifier.width(118.dp), style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Box(Modifier.weight(1f).height(6.dp).clip(CircleShape).background(colors.textPrimary.copy(alpha = 0.14f))) {
+                    Box(
+                        Modifier.fillMaxWidth(genre.count.toFloat() / most).fillMaxHeight().clip(CircleShape).background(colors.textPrimary),
+                    )
+                }
+                Text(
+                    "${genre.count}", Modifier.width(44.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary, textAlign = TextAlign.End, maxLines = 1,
                 )
             }
         }
-        val topStudio = anime.studios.maxByOrNull { it.count }?.studio?.name
-        if (topStudio != null) {
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProfilePill("Top studio: $topStudio")
-                if (anime.meanScore > 0) ProfilePill("Mean ${oneDecimal(anime.meanScore)}", color = tokens.colors.success)
-            }
+    }
+    val studio = anime.studios.maxByOrNull { it.count }?.studio?.name
+    FlowRow(
+        Modifier.padding(start = OpenPagePadding, end = OpenPagePadding, top = 22.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (studio != null) StatPill(stringResource(Res.string.profile_top_studio, studio))
+        if (anime.meanScore > 0) StatPill(stringResource(Res.string.profile_mean_score, oneDecimal(anime.meanScore)))
+    }
+}
+
+@Composable
+internal fun StatPill(text: String, count: Int? = null) {
+    val ink = MaterialTheme.nuvio.colors.textPrimary
+    Row(
+        Modifier.clip(CircleShape).background(openPageFrosted).padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+    ) {
+        Text(text, style = MaterialTheme.nuvioTypeScale.bodySm, fontWeight = FontWeight.SemiBold, color = ink)
+        if (count != null) {
+            Text("$count", style = MaterialTheme.nuvioTypeScale.bodySm, fontWeight = FontWeight.SemiBold, color = ink.copy(alpha = 0.6f))
         }
     }
 }
 
-private fun formatDaysCompact(days: Double): String = when {
-    days >= 100 -> "${days.toInt()}"
-    days >= 10 -> "${days.toInt()}"
-    else -> oneDecimal(days)
-}
+private fun formatDaysCompact(days: Double): String =
+    if (days >= 10 || days == 0.0) groupThousands(days.toLong()) else oneDecimal(days)
 
-/** 24h hour → compact 12h label, e.g. 0 → "12am", 15 → "3pm", 24 → "12am". */
-private fun formatHourLabel(hour: Int): String {
-    val h = ((hour % 24) + 24) % 24
-    val period = if (h < 12) "am" else "pm"
-    val display = if (h % 12 == 0) 12 else h % 12
-    return "$display$period"
-}
+/** 1284 as "1,284". */
+internal fun groupThousands(value: Long): String =
+    value.toString().reversed().chunked(3).joinToString(",").reversed()
 
 /** Common-safe one-decimal formatter (no java.util / String.format). */
 internal fun oneDecimal(value: Double): String {
