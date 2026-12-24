@@ -659,7 +659,7 @@ private fun MangaDownloadItem.unfinishedText(): String = when {
     else -> stringResource(Res.string.downloads_downloading)
 }
 
-internal fun formatBytes(bytes: Long): String {
+private fun formatBytes(bytes: Long): String {
     if (bytes <= 0L) return "0 ${localizedByteUnit("B")}"
     val kib = 1024.0
     val mib = kib * 1024.0

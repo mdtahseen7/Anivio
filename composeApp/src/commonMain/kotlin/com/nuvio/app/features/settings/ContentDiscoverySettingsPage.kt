@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.anime.AnimeDataSourcePreference
 import com.nuvio.app.features.cloudflare.CfCaptchaPickerSheet
 import com.nuvio.app.features.cloudflare.CfClearanceRepository
@@ -28,6 +29,11 @@ import nuvio.composeapp.generated.resources.tracking_source_mal
 import nuvio.composeapp.generated.resources.settings_content_discovery_adult
 import nuvio.composeapp.generated.resources.settings_content_discovery_adult_description
 import nuvio.composeapp.generated.resources.settings_content_discovery_section_content
+import nuvio.composeapp.generated.resources.compose_settings_page_addons
+import nuvio.composeapp.generated.resources.compose_settings_page_plugins
+import nuvio.composeapp.generated.resources.settings_content_discovery_addons_description
+import nuvio.composeapp.generated.resources.settings_content_discovery_addons_description_appstore
+import nuvio.composeapp.generated.resources.settings_content_discovery_plugins_description
 import nuvio.composeapp.generated.resources.settings_content_discovery_sources_description
 import nuvio.composeapp.generated.resources.settings_content_discovery_section_sources
 import nuvio.composeapp.generated.resources.settings_cloudflare_section
@@ -55,13 +61,14 @@ internal fun LazyListScope.contentDiscoveryContent(
             title = stringResource(Res.string.settings_content_discovery_section_content),
             isTablet = isTablet,
         ) {
-            SettingsGroup {
+            SettingsGroup(isTablet = isTablet) {
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_anime_source_title),
                     description = animeDataSourceLabel(catalogSettings.animeDataSource),
                     isTablet = isTablet,
                     onClick = { showSourcePicker = true },
                 )
+                SettingsGroupDivider(isTablet = isTablet)
                 val historyEnabled by remember {
                     com.nuvio.app.features.search.SearchHistoryRepository.ensureLoaded()
                     com.nuvio.app.features.search.SearchHistoryRepository.enabled
@@ -73,6 +80,7 @@ internal fun LazyListScope.contentDiscoveryContent(
                     isTablet = isTablet,
                     onCheckedChange = com.nuvio.app.features.search.SearchHistoryRepository::setEnabled,
                 )
+                SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_content_discovery_adult),
                     description = stringResource(Res.string.settings_content_discovery_adult_description),
@@ -100,7 +108,7 @@ internal fun LazyListScope.contentDiscoveryContent(
             title = stringResource(Res.string.settings_content_discovery_section_sources),
             isTablet = isTablet,
         ) {
-            SettingsGroup {
+            SettingsGroup(isTablet = isTablet) {
                 SettingsNavigationRow(
                     title = "Providers & Add-ons",
                     description = stringResource(Res.string.settings_content_discovery_sources_description),
@@ -126,7 +134,7 @@ private fun CloudflareClearanceGroup(isTablet: Boolean) {
         title = stringResource(Res.string.settings_cloudflare_section),
         isTablet = isTablet,
     ) {
-        SettingsGroup {
+        SettingsGroup(isTablet = isTablet) {
             SettingsSwitchRow(
                 title = stringResource(Res.string.settings_cloudflare_enable),
                 description = stringResource(Res.string.settings_cloudflare_enable_description),
@@ -135,6 +143,7 @@ private fun CloudflareClearanceGroup(isTablet: Boolean) {
                 onCheckedChange = CfClearanceRepository::setEnabled,
             )
             if (cfState.enabled) {
+                SettingsGroupDivider(isTablet = isTablet)
                 val pending = cfState.challengeHosts.firstOrNull()
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_cloudflare_clear),
@@ -147,6 +156,7 @@ private fun CloudflareClearanceGroup(isTablet: Boolean) {
                     onClick = { showPicker = true },
                 )
                 if (cfState.challengeHosts.isNotEmpty()) {
+                    SettingsGroupDivider(isTablet = isTablet)
                     SettingsNavigationRow(
                         title = stringResource(Res.string.settings_cloudflare_reset),
                         description = stringResource(Res.string.settings_cloudflare_reset_description),

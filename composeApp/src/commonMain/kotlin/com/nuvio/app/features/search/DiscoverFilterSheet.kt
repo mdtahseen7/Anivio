@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
+import com.nuvio.app.core.ui.NuvioBottomSheetDivider
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.NuvioTokens
@@ -167,8 +168,8 @@ private fun DiscoverFiltersSheetContent(
     }
     val chipColors = FilterChipDefaults.filterChipColors(
         labelColor = tokens.colors.textPrimary,
-        selectedContainerColor = tokens.colors.textPrimary,
-        selectedLabelColor = tokens.colors.background,
+        selectedContainerColor = tokens.colors.focusBackground,
+        selectedLabelColor = tokens.colors.textPrimary,
     )
 
     Column(
@@ -196,6 +197,7 @@ private fun DiscoverFiltersSheetContent(
                 Text(stringResource(Res.string.discover_clear_filters))
             }
         }
+        NuvioBottomSheetDivider()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

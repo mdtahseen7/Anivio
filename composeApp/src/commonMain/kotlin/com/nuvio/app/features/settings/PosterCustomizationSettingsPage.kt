@@ -5,11 +5,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -21,8 +24,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -54,9 +66,6 @@ import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.PosterCardStyleUiState
 import com.nuvio.app.core.ui.cardDepthVisual
-import com.nuvio.app.core.ui.nuvio
-import com.nuvio.app.core.ui.openPageDetailColor
-import com.nuvio.app.core.ui.openPageFrosted
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_reset
 import nuvio.composeapp.generated.resources.settings_card_depth_apply_to
@@ -91,6 +100,7 @@ import nuvio.composeapp.generated.resources.settings_card_depth_surface_posters
 import nuvio.composeapp.generated.resources.settings_card_depth_surface_trailers
 import nuvio.composeapp.generated.resources.settings_card_depth_title
 import nuvio.composeapp.generated.resources.settings_poster_card_radius
+import nuvio.composeapp.generated.resources.settings_poster_card_style
 import nuvio.composeapp.generated.resources.settings_poster_card_width
 import nuvio.composeapp.generated.resources.settings_poster_custom
 import nuvio.composeapp.generated.resources.settings_poster_description
@@ -120,19 +130,32 @@ internal fun LazyListScope.posterCustomizationSettingsContent(
     uiState: PosterCardStyleUiState,
 ) {
     item {
-        PosterCardStyleControls(
+        SettingsSection(
+            title = stringResource(Res.string.settings_poster_card_style),
             isTablet = isTablet,
-            widthDp = uiState.widthDp,
-            cornerRadiusDp = uiState.cornerRadiusDp,
-            catalogLandscapeModeEnabled = uiState.catalogLandscapeModeEnabled,
-            hideLabelsEnabled = uiState.hideLabelsEnabled,
-            showAiringStatusDots = uiState.showAiringStatusDots,
-            onWidthSelected = PosterCardStyleRepository::setWidthDp,
-            onCornerRadiusSelected = PosterCardStyleRepository::setCornerRadiusDp,
-            onCatalogLandscapeModeChange = PosterCardStyleRepository::setCatalogLandscapeModeEnabled,
-            onHideLabelsChange = PosterCardStyleRepository::setHideLabelsEnabled,
-            onShowAiringStatusDotsChange = PosterCardStyleRepository::setShowAiringStatusDots,
-        )
+            actions = {
+                NuvioActionLabel(
+                    text = stringResource(Res.string.action_reset),
+                    onClick = PosterCardStyleRepository::resetToDefaults,
+                )
+            },
+        ) {
+            SettingsGroup(isTablet = isTablet) {
+                PosterCardStyleControls(
+                    isTablet = isTablet,
+                    widthDp = uiState.widthDp,
+                    cornerRadiusDp = uiState.cornerRadiusDp,
+                    catalogLandscapeModeEnabled = uiState.catalogLandscapeModeEnabled,
+                    hideLabelsEnabled = uiState.hideLabelsEnabled,
+                    showAiringStatusDots = uiState.showAiringStatusDots,
+                    onWidthSelected = PosterCardStyleRepository::setWidthDp,
+                    onCornerRadiusSelected = PosterCardStyleRepository::setCornerRadiusDp,
+                    onCatalogLandscapeModeChange = PosterCardStyleRepository::setCatalogLandscapeModeEnabled,
+                    onHideLabelsChange = PosterCardStyleRepository::setHideLabelsEnabled,
+                    onShowAiringStatusDotsChange = PosterCardStyleRepository::setShowAiringStatusDots,
+                )
+            }
+        }
     }
     item {
         CardDepthStyleRepository.ensureLoaded()
@@ -141,20 +164,23 @@ internal fun LazyListScope.posterCustomizationSettingsContent(
             title = stringResource(Res.string.settings_card_depth_title),
             isTablet = isTablet,
             actions = {
-                SettingsTextAction(
+                NuvioActionLabel(
                     text = stringResource(Res.string.action_reset),
                     onClick = CardDepthStyleRepository::resetToDefaults,
                 )
             },
         ) {
-            CardDepthStyleControls(
-                isTablet = isTablet,
-                uiState = cardDepthState,
-            )
+            SettingsGroup(isTablet = isTablet) {
+                CardDepthStyleControls(
+                    isTablet = isTablet,
+                    uiState = cardDepthState,
+                )
+            }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CardDepthStyleControls(
     isTablet: Boolean,
@@ -184,18 +210,20 @@ private fun CardDepthStyleControls(
         stringResource(Res.string.settings_card_depth_surface_trailers) to NuvioCardDepthSurface.Trailers,
     )
 
-    SettingsBlock(isTablet) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = if (isTablet) 20.dp else 16.dp, vertical = if (isTablet) 18.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
         Text(
             text = stringResource(Res.string.settings_card_depth_description),
             style = MaterialTheme.typography.bodyMedium,
-            color = openPageDetailColor,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-    }
-    SettingsGroup {
-        SettingsSwitchRow(
+        PosterToggleRow(
             title = stringResource(Res.string.settings_card_depth_enabled),
             checked = uiState.enabled,
-            isTablet = isTablet,
             onCheckedChange = CardDepthStyleRepository::setEnabled,
         )
         if (uiState.enabled) {
@@ -203,41 +231,54 @@ private fun CardDepthStyleControls(
                 title = stringResource(Res.string.settings_card_depth_edge),
                 selectedValue = uiState.edgeStrength,
                 options = edgeOptions,
-                isTablet = isTablet,
                 onSelected = CardDepthStyleRepository::setEdgeStrength,
             )
             PosterStyleOptionRow(
                 title = stringResource(Res.string.settings_card_depth_sheen),
                 selectedValue = uiState.sheenStrength,
                 options = sheenOptions,
-                isTablet = isTablet,
                 onSelected = CardDepthStyleRepository::setSheenStrength,
             )
             PosterStyleOptionRow(
                 title = stringResource(Res.string.settings_card_depth_edge_coverage),
                 selectedValue = uiState.edgeCoverage,
                 options = coverageOptions,
-                isTablet = isTablet,
                 onSelected = CardDepthStyleRepository::setEdgeCoverage,
             )
-            SettingsNavigationRow(
-                title = stringResource(Res.string.settings_card_depth_fine_tune),
-                description = null,
-                isTablet = isTablet,
-                onClick = { showFineTune = true },
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { showFineTune = true },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(Res.string.settings_card_depth_fine_tune),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Medium,
+                )
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Text(
+                text = stringResource(Res.string.settings_card_depth_apply_to),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
             )
-            Spacer(Modifier.height(16.dp))
-            SettingsSection(title = stringResource(Res.string.settings_card_depth_apply_to), isTablet = isTablet) {
-                surfaceRows.forEach { (title, surface) ->
-                    SettingsSwitchRow(
-                        title = title,
-                        checked = uiState.isSurfaceEnabled(surface),
-                        isTablet = isTablet,
-                        onCheckedChange = { enabled ->
-                            CardDepthStyleRepository.setSurfaceEnabled(surface, enabled)
-                        },
-                    )
-                }
+            surfaceRows.forEach { (title, surface) ->
+                PosterToggleRow(
+                    title = title,
+                    checked = uiState.isSurfaceEnabled(surface),
+                    onCheckedChange = { enabled ->
+                        CardDepthStyleRepository.setSurfaceEnabled(surface, enabled)
+                    },
+                )
             }
         }
     }
@@ -348,13 +389,17 @@ private fun CardDepthFineTuneSheet(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            SettingsSlider(
+            Slider(
                 value = draftCoverage,
                 onValueChange = { draftCoverage = it },
                 onValueChangeFinished = {
                     CardDepthStyleRepository.setEdgeCoverage(draftCoverage.roundToInt())
                 },
                 valueRange = 0f..100f,
+                colors = SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                ),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -560,6 +605,7 @@ private fun CardDepthTuningPad(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PosterCardStyleControls(
     isTablet: Boolean,
@@ -590,60 +636,88 @@ private fun PosterCardStyleControls(
         PresetOption(stringResource(Res.string.settings_poster_radius_pill), 16),
     )
 
-    SettingsGroup {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = settingsRowPadding(isTablet)),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(Res.string.settings_poster_description),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                color = openPageDetailColor,
-            )
-            SettingsTextAction(
-                text = stringResource(Res.string.action_reset),
-                onClick = PosterCardStyleRepository::resetToDefaults,
-            )
-        }
-        SettingsBlock(isTablet) {
-            PosterCardLivePreview(
-                widthDp = widthDp,
-                cornerRadiusDp = cornerRadiusDp,
-            )
-        }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = if (isTablet) 20.dp else 16.dp, vertical = if (isTablet) 18.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.settings_poster_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        PosterCardLivePreview(
+            widthDp = widthDp,
+            cornerRadiusDp = cornerRadiusDp,
+        )
         PosterStyleOptionRow(
             title = stringResource(Res.string.settings_poster_card_width),
             selectedValue = widthDp,
             options = widthOptions,
-            isTablet = isTablet,
             onSelected = onWidthSelected,
         )
         PosterStyleOptionRow(
             title = stringResource(Res.string.settings_poster_card_radius),
             selectedValue = cornerRadiusDp,
             options = radiusOptions,
-            isTablet = isTablet,
             onSelected = onCornerRadiusSelected,
         )
-        SettingsSwitchRow(
-            title = stringResource(Res.string.settings_poster_landscape_mode),
+        PosterLandscapeModeToggleRow(
             checked = catalogLandscapeModeEnabled,
-            isTablet = isTablet,
             onCheckedChange = onCatalogLandscapeModeChange,
         )
-        SettingsSwitchRow(
+        PosterToggleRow(
             title = stringResource(Res.string.settings_poster_hide_labels),
             checked = hideLabelsEnabled,
-            isTablet = isTablet,
             onCheckedChange = onHideLabelsChange,
         )
-        SettingsSwitchRow(
+        PosterToggleRow(
             title = stringResource(Res.string.settings_poster_airing_status_dots),
             checked = showAiringStatusDots,
-            isTablet = isTablet,
             onCheckedChange = onShowAiringStatusDotsChange,
+        )
+    }
+}
+
+@Composable
+private fun PosterLandscapeModeToggleRow(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    PosterToggleRow(
+        title = stringResource(Res.string.settings_poster_landscape_mode),
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+    )
+}
+
+@Composable
+private fun PosterToggleRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium,
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                uncheckedTrackColor = MaterialTheme.colorScheme.outlineVariant,
+            ),
         )
     }
 }
@@ -679,7 +753,7 @@ private fun PosterCardLivePreview(
         Text(
             text = stringResource(Res.string.settings_poster_live_preview),
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.nuvio.colors.textPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,
         )
 
@@ -698,7 +772,12 @@ private fun PosterCardLivePreview(
                         .width(animatedWidth.value)
                         .height(animatedHeight.value)
                         .clip(RoundedCornerShape(animatedCornerRadius.value))
-                        .background(openPageFrosted),
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                        .border(
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant,
+                            shape = RoundedCornerShape(animatedCornerRadius.value),
+                        ),
                 )
             }
 
@@ -708,48 +787,64 @@ private fun PosterCardLivePreview(
                 Text(
                     text = stringResource(Res.string.settings_poster_preview_width, widthDp),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.nuvio.colors.textPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                     text = stringResource(Res.string.settings_poster_preview_corner_radius, cornerRadiusDp),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.nuvio.colors.textPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
                     text = stringResource(Res.string.settings_poster_preview_height, targetHeightDp),
                     style = MaterialTheme.typography.bodySmall,
-                    color = openPageDetailColor,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
+
+        Spacer(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        )
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PosterStyleOptionRow(
     title: String,
     selectedValue: Int,
     options: List<PresetOption>,
-    isTablet: Boolean,
     onSelected: (Int) -> Unit,
 ) {
     val selectedLabel = options.firstOrNull { it.value == selectedValue }?.label
         ?: stringResource(Res.string.settings_poster_custom)
 
-    SettingsBlock(isTablet, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         Text(
             text = stringResource(Res.string.settings_poster_option_with_value, title, selectedLabel),
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.nuvio.colors.textPrimary,
+            color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,
         )
 
-        SettingsChoices {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             options.forEach { option ->
-                SettingsChoice(
-                    label = option.label,
+                FilterChip(
                     selected = option.value == selectedValue,
                     onClick = { onSelected(option.value) },
+                    label = { Text(option.label) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
                 )
             }
         }

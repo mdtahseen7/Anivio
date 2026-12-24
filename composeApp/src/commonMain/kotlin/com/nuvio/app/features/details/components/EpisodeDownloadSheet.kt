@@ -38,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,7 +51,6 @@ import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
-import com.nuvio.app.core.ui.openPageFrosted
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.debrid.DebridSettingsRepository
@@ -146,7 +144,6 @@ fun EpisodeDownloadSheet(
         onDismissRequest = { if (!downloading) onDismiss() },
         sheetState = sheetState,
         fullHeight = true,
-        artwork = meta.background ?: meta.poster,
     ) {
         Column(
             modifier = Modifier
@@ -159,7 +156,7 @@ fun EpisodeDownloadSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(openPageFrosted),
+                    modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(tokens.colors.surfaceElevated),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Rounded.Download, contentDescription = null, tint = tokens.colors.accent)
@@ -237,7 +234,7 @@ fun EpisodeDownloadSheet(
                             color = if (active) tokens.colors.background else tokens.colors.textSecondary,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(20.dp))
-                                .background(if (active) tokens.colors.accent else openPageFrosted)
+                                .background(if (active) tokens.colors.accent else tokens.colors.surfaceElevated)
                                 .clickable(enabled = !downloading) { selectedSeason = season }
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                         )
@@ -354,7 +351,7 @@ private fun EpisodeDownloadRow(
             .fillMaxWidth()
             .heightIn(min = 80.dp)
             .clip(shape)
-            .background(if (selected) openPageFrosted else Color.Transparent)
+            .background(if (selected) tokens.colors.surfaceElevated else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
             .border(1.dp, if (selected) tokens.colors.accent else MaterialTheme.colorScheme.outline.copy(alpha = 0.12f), shape)
             .clickable(enabled = enabled, onClick = onToggle)
             .padding(8.dp),
@@ -363,7 +360,7 @@ private fun EpisodeDownloadRow(
     ) {
         Box(
             modifier = Modifier.size(width = 76.dp, height = 58.dp).clip(RoundedCornerShape(9.dp))
-                .background(openPageFrosted),
+                .background(tokens.colors.surfaceElevated),
             contentAlignment = Alignment.Center,
         ) {
             (video.thumbnail ?: fallbackImage)?.let { image ->

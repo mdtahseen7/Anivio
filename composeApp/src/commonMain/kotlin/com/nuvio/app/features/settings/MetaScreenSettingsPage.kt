@@ -1,12 +1,16 @@
 package com.nuvio.app.features.settings
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,15 +20,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -34,13 +44,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.build.TrailerPlaybackMode
-import com.nuvio.app.core.ui.nuvio
-import com.nuvio.app.core.ui.openPageDetailColor
+import com.nuvio.app.core.ui.NuvioActionLabel
 import com.nuvio.app.features.details.MetaEpisodeCardStyle
 import com.nuvio.app.features.details.MetaScreenBackgroundMode
 import com.nuvio.app.features.details.MetaScreenSectionItem
@@ -119,13 +129,14 @@ internal fun LazyListScope.metaScreenSettingsContent(
             title = stringResource(Res.string.settings_meta_section_appearance),
             isTablet = isTablet,
         ) {
-            SettingsGroup {
+            SettingsGroup(isTablet = isTablet) {
                 MetaBackgroundModeSelector(
                     isTablet = isTablet,
                     selectedMode = uiState.backgroundMode,
                     onModeSelected = MetaScreenSettingsRepository::setBackgroundMode,
                 )
                 if (supportsPosterNavigationMotion) {
+                    SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_meta_poster_transition),
                         description = stringResource(Res.string.settings_meta_poster_transition_description),
@@ -135,6 +146,7 @@ internal fun LazyListScope.metaScreenSettingsContent(
                     )
                 }
                 if (showHeroTrailerPlaybackSetting) {
+                    SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_meta_hero_trailer_playback),
                         description = stringResource(Res.string.settings_meta_hero_trailer_playback_description),
@@ -143,6 +155,7 @@ internal fun LazyListScope.metaScreenSettingsContent(
                         onCheckedChange = { MetaScreenSettingsRepository.setHeroTrailerPlayback(it) },
                     )
                 }
+                SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_meta_tab_layout),
                     description = stringResource(Res.string.settings_meta_tab_layout_description),
@@ -150,11 +163,13 @@ internal fun LazyListScope.metaScreenSettingsContent(
                     isTablet = isTablet,
                     onCheckedChange = { MetaScreenSettingsRepository.setTabLayout(it) },
                 )
+                SettingsGroupDivider(isTablet = isTablet)
                 MetaEpisodeCardStyleSelector(
                     isTablet = isTablet,
                     selectedStyle = uiState.episodeCardStyle,
                     onStyleSelected = MetaScreenSettingsRepository::setEpisodeCardStyle,
                 )
+                SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_meta_blur_unwatched_episodes),
                     description = stringResource(Res.string.settings_meta_blur_unwatched_episodes_description),
@@ -170,13 +185,13 @@ internal fun LazyListScope.metaScreenSettingsContent(
             title = stringResource(Res.string.settings_meta_section_sections),
             isTablet = isTablet,
             actions = {
-                SettingsTextAction(
+                NuvioActionLabel(
                     text = stringResource(Res.string.action_reset),
                     onClick = MetaScreenSettingsRepository::resetToDefaults,
                 )
             },
         ) {
-            SettingsGroup {
+            SettingsGroup(isTablet = isTablet) {
                 MetaSectionReorderableList(
                     items = uiState.items,
                     isTablet = isTablet,
@@ -187,37 +202,69 @@ internal fun LazyListScope.metaScreenSettingsContent(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MetaBackgroundModeSelector(
     isTablet: Boolean,
     selectedMode: MetaScreenBackgroundMode,
     onModeSelected: (MetaScreenBackgroundMode) -> Unit,
 ) {
-    SettingsBlock(isTablet) {
-        MetaChoiceHeading(
-            title = stringResource(Res.string.settings_meta_background_mode),
-            description = stringResource(Res.string.settings_meta_background_mode_description),
-        )
-        SettingsChoices(Modifier.padding(vertical = 14.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = if (isTablet) 20.dp else 16.dp,
+                vertical = if (isTablet) 18.dp else 14.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = stringResource(Res.string.settings_meta_background_mode),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = stringResource(Res.string.settings_meta_background_mode_description),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             MetaScreenBackgroundMode.entries.forEach { mode ->
-                SettingsChoice(
-                    label = stringResource(mode.labelRes),
+                FilterChip(
                     selected = selectedMode == mode,
                     onClick = { onModeSelected(mode) },
+                    label = {
+                        Text(
+                            text = stringResource(mode.labelRes),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selectedMode == mode,
+                        borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                    ),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    ),
                 )
             }
         }
         Text(
             text = stringResource(selectedMode.descriptionRes),
-            style = MaterialTheme.typography.bodyMedium,
-            color = openPageDetailColor,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-}
-
-@Composable
-private fun MetaChoiceHeading(title: String, description: String) {
-    SettingsBlockText(title, description)
 }
 
 @Composable
@@ -245,28 +292,35 @@ private fun MetaSectionReorderableList(
     LazyColumn(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = if (isTablet) 820.dp else 640.dp)
-            .fadeScrollEdges(lazyListState),
+            .heightIn(max = if (isTablet) 820.dp else 640.dp),
         state = lazyListState,
     ) {
-        items(items, key = { it.key.name }) { item ->
+        itemsIndexed(items, key = { _, item -> item.key.name }) { index, item ->
             ReorderableItem(reorderableLazyListState, key = item.key.name) { isDragging ->
-                SettingsDraggableSurface(isDragging) {
-                    MetaSectionRow(
-                        item = item,
-                        isTablet = isTablet,
-                        tabLayout = tabLayout,
-                        groupCounts = groupCounts,
-                        onEnabledChange = { MetaScreenSettingsRepository.setEnabled(item.key, it) },
-                        onTabGroupChange = { MetaScreenSettingsRepository.setTabGroup(item.key, it) },
-                        dragHandleScope = this@ReorderableItem,
-                    )
+                val elevation by animateDpAsState(if (isDragging) 4.dp else 0.dp)
+
+                Surface(shadowElevation = elevation) {
+                    Column {
+                        if (index > 0) {
+                            SettingsGroupDivider(isTablet = isTablet)
+                        }
+                        MetaSectionRow(
+                            item = item,
+                            isTablet = isTablet,
+                            tabLayout = tabLayout,
+                            groupCounts = groupCounts,
+                            onEnabledChange = { MetaScreenSettingsRepository.setEnabled(item.key, it) },
+                            onTabGroupChange = { MetaScreenSettingsRepository.setTabGroup(item.key, it) },
+                            dragHandleScope = this@ReorderableItem,
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MetaSectionRow(
     item: MetaScreenSectionItem,
@@ -277,12 +331,14 @@ private fun MetaSectionRow(
     onTabGroupChange: (Int?) -> Unit,
     dragHandleScope: ReorderableCollectionItemScope,
 ) {
+    val horizontalPadding = if (isTablet) 20.dp else 16.dp
+    val verticalPadding = if (isTablet) 18.dp else 16.dp
     val hapticFeedback = LocalHapticFeedback.current
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = settingsRowPadding(isTablet), vertical = SettingsRowSpace),
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -298,7 +354,7 @@ private fun MetaSectionRow(
                 Text(
                     text = stringResource(item.key.titleRes),
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.nuvio.colors.textPrimary,
+                    color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -306,7 +362,7 @@ private fun MetaSectionRow(
                 Text(
                     text = stringResource(item.key.descriptionRes),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = openPageDetailColor,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -319,25 +375,34 @@ private fun MetaSectionRow(
                             stringResource(Res.string.settings_homescreen_hidden)
                         },
                         style = MaterialTheme.typography.bodySmall,
-                        color = openPageDetailColor,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (tabLayout && item.tabGroup != null) {
                         Box(
                             modifier = Modifier
                                 .size(4.dp)
                                 .clip(RoundedCornerShape(2.dp))
-                                .background(openPageDetailColor),
+                                .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
                         )
                         Text(
                             text = stringResource(Res.string.settings_meta_tab_group_format, item.tabGroup ?: 0),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.nuvio.colors.textPrimary,
+                            color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Medium,
                         )
                     }
                 }
             }
-            SettingsSwitch(checked = item.enabled, onCheckedChange = onEnabledChange)
+            Switch(
+                checked = item.enabled,
+                onCheckedChange = onEnabledChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                    checkedTrackColor = MaterialTheme.colorScheme.primary,
+                    uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    uncheckedTrackColor = MaterialTheme.colorScheme.outlineVariant,
+                ),
+            )
             IconButton(
                 modifier = with(dragHandleScope) {
                     Modifier.draggableHandle(
@@ -354,18 +419,23 @@ private fun MetaSectionRow(
                 Icon(
                     Icons.Rounded.Menu,
                     contentDescription = stringResource(Res.string.action_reorder),
-                    tint = openPageDetailColor,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
 
+        
         AnimatedVisibility(
             visible = tabLayout && item.enabled && item.key.canBeTabbed,
             enter = expandVertically(),
             exit = shrinkVertically(),
         ) {
-            SettingsChoices(Modifier.padding(top = 8.dp)) {
-                SettingsChoice(
+            FlowRow(
+                modifier = Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                TabGroupChip(
                     label = stringResource(Res.string.settings_meta_none),
                     selected = item.tabGroup == null,
                     onClick = { onTabGroupChange(null) },
@@ -374,7 +444,7 @@ private fun MetaSectionRow(
                     val currentCount = groupCounts[groupId] ?: 0
                     val isSelected = item.tabGroup == groupId
                     val isFull = currentCount >= 3 && !isSelected
-                    SettingsChoice(
+                    TabGroupChip(
                         label = stringResource(Res.string.settings_meta_group_label, groupId),
                         selected = isSelected,
                         enabled = !isFull,
@@ -384,6 +454,30 @@ private fun MetaSectionRow(
             }
         }
     }
+}
+
+@Composable
+private fun TabGroupChip(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        enabled = enabled,
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+            )
+        },
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ),
+    )
 }
 
 private val MetaScreenBackgroundMode.labelRes: StringResource
@@ -406,27 +500,93 @@ private fun MetaEpisodeCardStyleSelector(
     selectedStyle: MetaEpisodeCardStyle,
     onStyleSelected: (MetaEpisodeCardStyle) -> Unit,
 ) {
-    SettingsBlock(isTablet) {
-        MetaChoiceHeading(
-            title = stringResource(Res.string.settings_meta_episode_cards),
-            description = stringResource(Res.string.settings_meta_episode_cards_description),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = if (isTablet) 20.dp else 16.dp, vertical = if (isTablet) 18.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.settings_meta_episode_cards),
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = stringResource(Res.string.settings_meta_episode_cards_description),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 12.dp).selectableGroup(),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             MetaEpisodeCardStyle.entries.forEach { style ->
-                SettingsPictureChoice(
-                    title = stringResource(style.labelRes),
-                    description = stringResource(style.descriptionRes),
-                    selected = selectedStyle == style,
-                    pictureHeight = 112.dp,
-                    onClick = { onStyleSelected(style) },
-                    modifier = Modifier.weight(1f),
-                ) {
-                    MetaEpisodeCardStylePreview(style = style)
+                Box(modifier = Modifier.weight(1f)) {
+                    MetaEpisodeCardStyleOption(
+                        style = style,
+                        selected = selectedStyle == style,
+                        isTablet = isTablet,
+                        onClick = { onStyleSelected(style) },
+                    )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MetaEpisodeCardStyleOption(
+    style: MetaEpisodeCardStyle,
+    selected: Boolean,
+    isTablet: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        shape = RoundedCornerShape(12.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(148.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                MetaEpisodeCardStylePreview(style = style)
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.align(Alignment.TopEnd).size(if (isTablet) 24.dp else 18.dp),
+                    )
+                }
+            }
+            Text(
+                text = stringResource(style.labelRes),
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = stringResource(style.descriptionRes),
+                style = if (isTablet) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -477,85 +637,93 @@ private val MetaScreenSectionKey.descriptionRes: StringResource
 private fun MetaEpisodeCardStylePreview(
     style: MetaEpisodeCardStyle,
 ) {
-    val white = MaterialTheme.nuvio.colors.textPrimary
-    when (style) {
-        MetaEpisodeCardStyle.Horizontal -> {
-            Box(
-                modifier = Modifier
-                    .width(128.dp)
-                    .height(80.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(white.copy(alpha = 0.18f)),
-            ) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 12.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        when (style) {
+            MetaEpisodeCardStyle.Horizontal -> {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(26.dp)
-                        .align(Alignment.BottomCenter)
-                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.36f)),
-                )
-                Box(
-                    modifier = Modifier
-                        .width(42.dp)
-                        .height(7.dp)
-                        .align(Alignment.TopStart)
-                        .padding(start = 6.dp, top = 6.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(white.copy(alpha = 0.26f)),
-                )
-                Box(
-                    modifier = Modifier
-                        .width(72.dp)
-                        .height(6.dp)
-                        .align(Alignment.BottomStart)
-                        .padding(start = 8.dp, bottom = 8.dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(white.copy(alpha = 0.18f)),
-                )
-            }
-        }
-
-        MetaEpisodeCardStyle.List -> {
-            Row(
-                modifier = Modifier
-                    .width(132.dp)
-                    .height(78.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(white.copy(alpha = 0.18f)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(48.dp)
-                        .height(78.dp)
-                        .background(white.copy(alpha = 0.22f)),
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                        .width(128.dp)
+                        .height(80.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)),
                 ) {
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth(0.82f)
-                            .height(8.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(white.copy(alpha = 0.20f)),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(0.52f)
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(white.copy(alpha = 0.16f)),
-                    )
-                    Box(
-                        modifier = Modifier
                             .fillMaxWidth()
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(white.copy(alpha = 0.7f)),
+                            .height(26.dp)
+                            .align(Alignment.BottomCenter)
+                            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.36f)),
                     )
+                    Box(
+                        modifier = Modifier
+                            .width(42.dp)
+                            .height(7.dp)
+                            .align(Alignment.TopStart)
+                            .padding(start = 6.dp, top = 6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.26f)),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(72.dp)
+                            .height(6.dp)
+                            .align(Alignment.BottomStart)
+                            .padding(start = 8.dp, bottom = 8.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f)),
+                    )
+                }
+            }
+
+            MetaEpisodeCardStyle.List -> {
+                Row(
+                    modifier = Modifier
+                        .width(132.dp)
+                        .height(78.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(48.dp)
+                            .height(78.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.82f)
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.20f)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.52f)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                        )
+                    }
                 }
             }
         }

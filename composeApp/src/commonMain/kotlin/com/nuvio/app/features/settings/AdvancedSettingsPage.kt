@@ -2,10 +2,20 @@ package com.nuvio.app.features.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,16 +27,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nuvio.app.core.ui.DialogButton
-import com.nuvio.app.core.ui.DialogButtonStyle
-import com.nuvio.app.core.ui.DialogButtons
-import com.nuvio.app.core.ui.DialogOptions
-import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
-import com.nuvio.app.core.ui.openPageDetailColor
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
@@ -78,7 +83,7 @@ internal fun LazyListScope.advancedSettingsContent(
             title = stringResource(Res.string.settings_advanced_section_startup),
             isTablet = isTablet,
         ) {
-            SettingsGroup {
+            SettingsGroup(isTablet = isTablet) {
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_advanced_remember_last_profile),
                     description = stringResource(Res.string.settings_advanced_remember_last_profile_description),
@@ -102,7 +107,7 @@ internal fun LazyListScope.advancedSettingsContent(
                 title = stringResource(Res.string.settings_advanced_section_diagnostics),
                 isTablet = isTablet,
             ) {
-                SettingsGroup {
+                SettingsGroup(isTablet = isTablet) {
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_advanced_sentry_reports),
                         description = stringResource(Res.string.settings_advanced_sentry_reports_subtitle),
@@ -131,7 +136,7 @@ internal fun LazyListScope.advancedSettingsContent(
             title = stringResource(Res.string.settings_advanced_section_cache),
             isTablet = isTablet,
         ) {
-            SettingsGroup {
+            SettingsGroup(isTablet = isTablet) {
                 val scope = rememberCoroutineScope()
                 var cleared by rememberSaveable { mutableStateOf(false) }
                 SettingsNavigationRow(
@@ -182,19 +187,21 @@ internal fun LazyListScope.advancedSettingsContent(
             title = stringResource(Res.string.settings_advanced_backup),
             isTablet = isTablet,
         ) {
-            SettingsGroup {
+            SettingsGroup(isTablet = isTablet) {
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_advanced_backup_export_file),
                     description = stringResource(Res.string.settings_advanced_backup_description),
                     isTablet = isTablet,
                     onClick = { exportRequest += 1 },
                 )
+                SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_advanced_backup_import_file),
                     description = stringResource(Res.string.settings_advanced_backup_restore),
                     isTablet = isTablet,
                     onClick = { importRequest += 1 },
                 )
+                SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(
                         if (copied) Res.string.settings_advanced_backup_copy_done
@@ -207,6 +214,7 @@ internal fun LazyListScope.advancedSettingsContent(
                         copied = true
                     },
                 )
+                SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_advanced_backup_import),
                     description = stringResource(Res.string.settings_advanced_backup_restore),
@@ -248,6 +256,7 @@ internal fun LazyListScope.advancedSettingsContent(
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun BackupImportDialog(
     importText: String,
     error: String?,
@@ -255,83 +264,164 @@ private fun BackupImportDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    DialogSurface(
-        onDismissRequest = onDismiss,
-        title = stringResource(Res.string.settings_advanced_backup_import_title),
-        message = stringResource(Res.string.settings_advanced_backup_restore),
-    ) {
-        OutlinedTextField(
-            value = importText,
-            onValueChange = onTextChange,
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-            minLines = 6,
-            label = { Text(stringResource(Res.string.settings_advanced_backup_import_hint)) },
-            isError = error != null,
-            colors = settingsTextFieldColors(),
-        )
-        error?.let {
-            Text(
-                text = it.ifBlank { stringResource(Res.string.settings_advanced_backup_invalid) },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.nuvio.colors.danger,
-            )
-        }
-        DialogButtons {
-            DialogButton(text = stringResource(Res.string.action_cancel), onClick = onDismiss)
-            DialogButton(
-                text = stringResource(Res.string.settings_advanced_backup_import_title),
-                onClick = onConfirm,
-                style = DialogButtonStyle.Primary,
-                enabled = importText.isNotBlank(),
-            )
+    val tokens = MaterialTheme.nuvio
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = tokens.colors.surfaceDialog,
+            shape = tokens.shapes.dialog,
+        ) {
+            Column(modifier = Modifier.padding(tokens.spacing.dialogPadding)) {
+                Text(
+                    text = stringResource(Res.string.settings_advanced_backup_import_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = tokens.colors.textPrimary,
+                )
+                Spacer(modifier = Modifier.height(tokens.spacing.controlGap))
+                OutlinedTextField(
+                    value = importText,
+                    onValueChange = onTextChange,
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 6,
+                    label = { Text(stringResource(Res.string.settings_advanced_backup_import_hint)) },
+                    isError = error != null,
+                )
+                error?.let {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = it.ifBlank { stringResource(Res.string.settings_advanced_backup_invalid) },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Spacer(modifier = Modifier.height(NuvioTokens.Space.s18))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    Button(
+                        onClick = onDismiss,
+                        shape = tokens.shapes.button,
+                        colors = ButtonDefaults.buttonColors(containerColor = tokens.colors.surfaceCard),
+                    ) {
+                        Text(stringResource(Res.string.action_cancel), color = tokens.colors.textPrimary)
+                    }
+                    Spacer(modifier = Modifier.width(NuvioTokens.Space.s12))
+                    Button(
+                        onClick = onConfirm,
+                        enabled = importText.isNotBlank(),
+                        shape = tokens.shapes.button,
+                    ) {
+                        Text(stringResource(Res.string.settings_advanced_backup_restore))
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun SentrySettingsDialog(
     enabled: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    DialogSurface(
+    val tokens = MaterialTheme.nuvio
+    BasicAlertDialog(
         onDismissRequest = onDismiss,
-        title = stringResource(
-            if (enabled) Res.string.sentry_disable_dialog_title else Res.string.sentry_enable_dialog_title,
-        ),
-        message = stringResource(
-            if (enabled) Res.string.sentry_disable_dialog_subtitle else Res.string.sentry_enable_dialog_subtitle,
-        ),
     ) {
-        DialogOptions {
-            Column(verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12)) {
-                SentryInfoSection(
-                    title = stringResource(Res.string.sentry_help_title),
-                    body = stringResource(Res.string.sentry_help_body),
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = tokens.colors.surfaceDialog,
+            shape = tokens.shapes.dialog,
+        ) {
+            Column(
+                modifier = Modifier.padding(tokens.spacing.dialogPadding),
+            ) {
+                Text(
+                    text = stringResource(
+                        if (enabled) {
+                            Res.string.sentry_disable_dialog_title
+                        } else {
+                            Res.string.sentry_enable_dialog_title
+                        },
+                    ),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = tokens.colors.textPrimary,
                 )
-                SentryInfoSection(
-                    title = stringResource(Res.string.sentry_sent_title),
-                    body = stringResource(Res.string.sentry_sent_body),
+                Spacer(modifier = Modifier.height(tokens.spacing.controlGap))
+                Text(
+                    text = stringResource(
+                        if (enabled) {
+                            Res.string.sentry_disable_dialog_subtitle
+                        } else {
+                            Res.string.sentry_enable_dialog_subtitle
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = tokens.colors.textMuted,
                 )
-                SentryInfoSection(
-                    title = stringResource(Res.string.sentry_not_sent_title),
-                    body = stringResource(Res.string.sentry_not_sent_body),
-                )
+                Spacer(modifier = Modifier.height(NuvioTokens.Space.s18))
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s12),
+                ) {
+                    SentryInfoSection(
+                        title = stringResource(Res.string.sentry_help_title),
+                        body = stringResource(Res.string.sentry_help_body),
+                    )
+                    SentryInfoSection(
+                        title = stringResource(Res.string.sentry_sent_title),
+                        body = stringResource(Res.string.sentry_sent_body),
+                    )
+                    SentryInfoSection(
+                        title = stringResource(Res.string.sentry_not_sent_title),
+                        body = stringResource(Res.string.sentry_not_sent_body),
+                    )
+                }
+                Spacer(modifier = Modifier.height(NuvioTokens.Space.s18))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    Button(
+                        onClick = onDismiss,
+                        shape = tokens.shapes.button,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.colors.surfaceCard,
+                            contentColor = tokens.colors.textPrimary,
+                        ),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (enabled) {
+                                    Res.string.sentry_keep_enabled
+                                } else {
+                                    Res.string.action_cancel
+                                },
+                            ),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(NuvioTokens.Space.s10))
+                    Button(
+                        onClick = {
+                            onConfirm()
+                            onDismiss()
+                        },
+                        shape = tokens.shapes.button,
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (enabled) {
+                                    Res.string.sentry_turn_off
+                                } else {
+                                    Res.string.sentry_turn_on
+                                },
+                            ),
+                        )
+                    }
+                }
             }
-        }
-        DialogButtons {
-            DialogButton(
-                text = stringResource(if (enabled) Res.string.sentry_keep_enabled else Res.string.action_cancel),
-                onClick = onDismiss,
-            )
-            DialogButton(
-                text = stringResource(if (enabled) Res.string.sentry_turn_off else Res.string.sentry_turn_on),
-                onClick = {
-                    onConfirm()
-                    onDismiss()
-                },
-                style = DialogButtonStyle.Primary,
-            )
         }
     }
 }
@@ -341,19 +431,20 @@ private fun SentryInfoSection(
     title: String,
     body: String,
 ) {
+    val tokens = MaterialTheme.nuvio
     Column(
         verticalArrangement = Arrangement.spacedBy(NuvioTokens.Space.s4),
     ) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.nuvio.colors.textPrimary,
+            color = tokens.colors.textPrimary,
             fontWeight = FontWeight.SemiBold,
         )
         Text(
             text = body,
             style = MaterialTheme.typography.bodyMedium,
-            color = openPageDetailColor,
+            color = tokens.colors.textMuted,
         )
     }
 }

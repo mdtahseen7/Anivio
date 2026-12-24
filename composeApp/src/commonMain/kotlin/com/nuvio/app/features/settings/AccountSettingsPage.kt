@@ -3,12 +3,13 @@ package com.nuvio.app.features.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.CircleShape
-import com.nuvio.app.core.ui.EntryButton
-import com.nuvio.app.core.ui.openPageDetailColor
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.People
 import nuvio.composeapp.generated.resources.settings_profile_customization
 import nuvio.composeapp.generated.resources.settings_profile_customization_description
 import nuvio.composeapp.generated.resources.settings_profile_sharing
@@ -25,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,7 +38,10 @@ import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.core.sync.SyncManager
+import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.NuvioStatusModal
+import com.nuvio.app.core.ui.NuvioSurfaceCard
+import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.anilist.AniListAuthRepository
 import com.nuvio.app.features.anilist.AniListConnectionMode
@@ -53,6 +58,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
+import nuvio.composeapp.generated.resources.compose_settings_page_account
 import nuvio.composeapp.generated.resources.auth_account_deletion_failed
 import nuvio.composeapp.generated.resources.settings_account_delete_account
 import nuvio.composeapp.generated.resources.settings_account_delete_account_description
@@ -79,7 +85,6 @@ import nuvio.composeapp.generated.resources.settings_account_sync_pending_loadin
 import nuvio.composeapp.generated.resources.settings_account_sync_profile_loading
 import nuvio.composeapp.generated.resources.settings_account_sync_sign_in
 import nuvio.composeapp.generated.resources.settings_account_sync_waiting_for_connection
-import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 internal fun LazyListScope.accountSettingsContent(
@@ -87,14 +92,24 @@ internal fun LazyListScope.accountSettingsContent(
     onPageClick: (SettingsPage) -> Unit,
 ) {
     item {
-        AccountSettingsBody(isTablet = isTablet, onPageClick = onPageClick)
+        AccountSettingsBody(isTablet = isTablet)
+    }
+    item {
+        SettingsGroup(isTablet) {
+            SettingsNavigationRow(title = stringResource(Res.string.settings_profile_customization),
+                description = stringResource(Res.string.settings_profile_customization_description),
+                icon = Icons.Rounded.Palette, isTablet = isTablet, onClick = { onPageClick(SettingsPage.ProfileCustomization) })
+            SettingsGroupDivider(isTablet)
+            SettingsNavigationRow(title = stringResource(Res.string.settings_profile_sharing),
+                description = stringResource(Res.string.settings_profile_sharing_description),
+                icon = Icons.Rounded.People, isTablet = isTablet, onClick = { onPageClick(SettingsPage.ProfileSharing) })
+        }
     }
 }
 
 @Composable
 private fun AccountSettingsBody(
     isTablet: Boolean,
-    onPageClick: (SettingsPage) -> Unit,
 ) {
     val authState by AuthRepository.state.collectAsStateWithLifecycle()
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
@@ -118,8 +133,16 @@ private fun AccountSettingsBody(
     val deleteAccountFallbackMessage = stringResource(Res.string.auth_account_deletion_failed)
     val canDeleteAccount = AppFeaturePolicy.accountDeletionEnabled && authState is AuthState.Authenticated
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        SettingsBlock(isTablet, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        NuvioSurfaceCard {
+            Text(
+                text = stringResource(Res.string.compose_settings_page_account),
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(modifier = Modifier.height(14.dp))
+
             when (val state = authState) {
                 is AuthState.Authenticated -> {
                     AccountInfoRow(
@@ -129,19 +152,23 @@ private fun AccountSettingsBody(
                         } else {
                             stringResource(Res.string.settings_account_status_signed_in)
                         },
+                        valueColor = MaterialTheme.colorScheme.primary,
                     )
                     state.email?.takeUnless { state.isAnonymous }?.let { email ->
+                        Spacer(modifier = Modifier.height(8.dp))
                         AccountInfoRow(
                             label = stringResource(Res.string.settings_account_email),
                             value = email,
                         )
                     }
                     profileState.activeProfile?.takeIf { state.isAnonymous && it.name.isNotBlank() }?.let { profile ->
+                        Spacer(modifier = Modifier.height(8.dp))
                         AccountInfoRow(
                             label = stringResource(Res.string.settings_account_profile),
                             value = profile.name,
                         )
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
                     AccountInfoRow(
                         label = stringResource(Res.string.settings_account_linked_services),
                         value = linkedServicesSummary(
@@ -161,53 +188,30 @@ private fun AccountSettingsBody(
                     Text(
                         text = stringResource(Res.string.settings_account_not_signed_in),
                         style = MaterialTheme.typography.bodyLarge,
-                        color = openPageDetailColor,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
         }
 
-        SettingsSection(title = stringResource(Res.string.settings_account_sync), isTablet = isTablet) {
-            SettingsBlock(isTablet, verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                AccountSyncInfo(
-                    userId = (authState as? AuthState.Authenticated)?.takeUnless { it.isAnonymous }?.userId,
-                    profile = profileState.activeProfile,
-                )
-            }
-        }
+        AccountSyncCard(
+            userId = (authState as? AuthState.Authenticated)?.takeUnless { it.isAnonymous }?.userId,
+            profile = profileState.activeProfile,
+        )
 
-        SettingsGroup {
-            SettingsNavigationRow(
-                title = stringResource(Res.string.settings_profile_customization),
-                description = stringResource(Res.string.settings_profile_customization_description),
-                icon = SettingsIcons.Edit,
-                isTablet = isTablet,
-                onClick = { onPageClick(SettingsPage.ProfileCustomization) },
-            )
-            SettingsNavigationRow(
-                title = stringResource(Res.string.settings_profile_sharing),
-                description = stringResource(Res.string.settings_profile_sharing_description),
-                icon = SettingsIcons.Share,
-                isTablet = isTablet,
-                onClick = { onPageClick(SettingsPage.ProfileSharing) },
-            )
-        }
+        NuvioPrimaryButton(
+            text = stringResource(Res.string.settings_account_sign_out),
+            onClick = { showSignOutConfirm = true },
+        )
 
-        SettingsBlock(isTablet, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            EntryButton(
-                text = stringResource(Res.string.settings_account_sign_out),
-                filled = false,
-                onClick = { showSignOutConfirm = true },
+        if (canDeleteAccount) {
+            DeleteAccountCard(
+                errorMessage = deleteErrorMessage,
+                onDeleteClick = {
+                    deleteErrorMessage = null
+                    showDeleteConfirm = true
+                },
             )
-            if (canDeleteAccount) {
-                DeleteAccount(
-                    errorMessage = deleteErrorMessage,
-                    onDeleteClick = {
-                        deleteErrorMessage = null
-                        showDeleteConfirm = true
-                    },
-                )
-            }
         }
     }
 
@@ -256,58 +260,61 @@ private fun AccountSettingsBody(
 }
 
 @Composable
-private fun AccountSyncInfo(
+private fun AccountSyncCard(
     userId: String?,
     profile: NuvioProfile?,
 ) {
-    val uploadQueue by WatchProgressRepository.uploadQueue.collectAsStateWithLifecycle()
-
-    when {
-        userId == null -> SettingsBlockText(null, stringResource(Res.string.settings_account_sync_sign_in))
-        profile == null -> SettingsBlockText(null, stringResource(Res.string.settings_account_sync_profile_loading))
-        else -> {
-            val profileId = profile.profileIndex
-            val sync = profileSyncState(userId, profile)
-            val pendingCount = uploadQueue?.takeIf { it.profileId == profileId }?.pendingCount
-            AccountInfoRow(label = stringResource(Res.string.settings_account_profile), value = profile.name)
-            AccountInfoRow(
-                label = stringResource(Res.string.settings_account_sync_last),
-                value = sync.lastSyncEpochMs?.let { formatAccountSyncTime(it) }
-                    ?: stringResource(Res.string.settings_account_sync_no_completion),
-            )
-            AccountInfoRow(
-                label = stringResource(Res.string.settings_account_sync_pending),
-                value = pendingCount?.toString()
-                    ?: stringResource(Res.string.settings_account_sync_pending_loading),
-            )
-            sync.status?.let { SettingsBlockText(null, stringResource(it)) }
-        }
-    }
-}
-
-internal data class ProfileSyncState(
-    val lastSyncEpochMs: Long?,
-    /** What is going on right now, or what went wrong. Null when there is nothing to say. */
-    val status: StringResource?,
-)
-
-@Composable
-internal fun profileSyncState(userId: String, profile: NuvioProfile): ProfileSyncState {
     val syncingProfileId by SyncManager.syncingProfileId.collectAsStateWithLifecycle()
     val syncReports by SyncManager.profileSyncReports.collectAsStateWithLifecycle()
+    val uploadQueue by WatchProgressRepository.uploadQueue.collectAsStateWithLifecycle()
     val network by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
-    val syncKey = SyncManager.profileSyncKey(userId, profile)
-    val report = syncReports[syncKey]
-    val stored = remember(syncKey) { SyncManager.lastProfileSyncEpochMs(userId, profile) }
-    return ProfileSyncState(
-        lastSyncEpochMs = report?.lastSuccessfulSyncEpochMs ?: stored,
-        status = when {
-            syncingProfileId == profile.profileIndex -> Res.string.settings_account_sync_in_progress
-            network.isOfflineLike -> Res.string.settings_account_sync_waiting_for_connection
-            report?.lastAttemptIncomplete == true -> Res.string.settings_account_sync_incomplete
-            else -> null
-        },
-    )
+
+    NuvioSurfaceCard {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = stringResource(Res.string.settings_account_sync),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            when {
+                userId == null -> Text(stringResource(Res.string.settings_account_sync_sign_in))
+                profile == null -> Text(stringResource(Res.string.settings_account_sync_profile_loading))
+                else -> {
+                    val profileId = profile.profileIndex
+                    val syncKey = SyncManager.profileSyncKey(userId, profile)
+                    val report = syncReports[syncKey]
+                    val lastSync = report?.lastSuccessfulSyncEpochMs ?: remember(syncKey) {
+                        SyncManager.lastProfileSyncEpochMs(userId, profile)
+                    }
+                    val pendingCount = uploadQueue?.takeIf { it.profileId == profileId }?.pendingCount
+                    AccountInfoRow(label = stringResource(Res.string.settings_account_profile), value = profile.name)
+                    AccountInfoRow(
+                        label = stringResource(Res.string.settings_account_sync_last),
+                        value = lastSync?.let { formatAccountSyncTime(it) }
+                            ?: stringResource(Res.string.settings_account_sync_no_completion),
+                    )
+                    AccountInfoRow(
+                        label = stringResource(Res.string.settings_account_sync_pending),
+                        value = pendingCount?.toString()
+                            ?: stringResource(Res.string.settings_account_sync_pending_loading),
+                    )
+                    val status = when {
+                        syncingProfileId == profileId -> Res.string.settings_account_sync_in_progress
+                        network.isOfflineLike -> Res.string.settings_account_sync_waiting_for_connection
+                        report?.lastAttemptIncomplete == true -> Res.string.settings_account_sync_incomplete
+                        else -> null
+                    }
+                    status?.let {
+                        Text(
+                            text = stringResource(it),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -319,38 +326,51 @@ private fun formatAccountSyncTime(epochMs: Long): String {
 }
 
 @Composable
-private fun DeleteAccount(
+private fun DeleteAccountCard(
     errorMessage: String?,
     onDeleteClick: () -> Unit,
 ) {
-    val colors = MaterialTheme.nuvio.colors
-    Button(
-        onClick = onDeleteClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-        shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(containerColor = colors.danger, contentColor = colors.textInverse),
-    ) {
+    val tokens = MaterialTheme.nuvio
+
+    NuvioSurfaceCard {
         Text(
             text = stringResource(Res.string.settings_account_delete_account),
             style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
+            color = tokens.colors.textPrimary,
+            fontWeight = FontWeight.SemiBold,
         )
-    }
-    Text(
-        text = stringResource(Res.string.settings_account_delete_account_description),
-        modifier = Modifier.fillMaxWidth(),
-        style = MaterialTheme.typography.bodyMedium,
-        color = openPageDetailColor,
-        textAlign = TextAlign.Center,
-    )
-    errorMessage?.let { message ->
+        Spacer(modifier = Modifier.height(8.dp))
         Text(
-            text = message,
-            modifier = Modifier.fillMaxWidth(),
+            text = stringResource(Res.string.settings_account_delete_account_description),
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.danger,
-            textAlign = TextAlign.Center,
+            color = tokens.colors.textMuted,
         )
+        errorMessage?.let { message ->
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = tokens.colors.danger,
+            )
+        }
+        Spacer(modifier = Modifier.height(14.dp))
+        Button(
+            onClick = onDeleteClick,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(NuvioTokens.Space.s48 + NuvioTokens.Space.s4),
+            shape = tokens.shapes.button,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = tokens.colors.danger,
+                contentColor = tokens.colors.textInverse,
+            ),
+        ) {
+            Text(
+                text = stringResource(Res.string.settings_account_delete_account),
+                style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
 }
 
@@ -378,25 +398,26 @@ private fun linkedServicesSummary(
 private fun AccountInfoRow(
     label: String,
     value: String,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyLarge,
-            color = openPageDetailColor,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
             text = value,
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.nuvio.colors.textPrimary,
-            fontWeight = FontWeight.SemiBold,
+            color = valueColor,
+            fontWeight = FontWeight.Medium,
             textAlign = TextAlign.End,
-            maxLines = 3,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
     }

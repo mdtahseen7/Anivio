@@ -217,8 +217,7 @@ internal fun MainTabsDestination(
                 // the top-right corner, above whatever tab is showing.
                 if (!isTabletLayout &&
                     selectedTab != AppScreenTab.Search &&
-                    selectedTab != AppScreenTab.Library &&
-                    !(selectedTab == AppScreenTab.Settings && navBarScrollState.settingsShown)
+                    selectedTab != AppScreenTab.Library
                 ) {
                     val homeTopBarEnabled by ThemeSettingsRepository.homeTopBarEnabled.collectAsStateWithLifecycle()
                     val topBarVisibility = navBarScrollState.labelVisibility

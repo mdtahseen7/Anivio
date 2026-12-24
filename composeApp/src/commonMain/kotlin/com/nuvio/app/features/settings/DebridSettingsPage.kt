@@ -1,31 +1,38 @@
 package com.nuvio.app.features.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import com.nuvio.app.core.ui.DialogButton
-import com.nuvio.app.core.ui.DialogButtonStyle
-import com.nuvio.app.core.ui.DialogButtons
-import com.nuvio.app.core.ui.DialogOption
-import com.nuvio.app.core.ui.DialogOptions
-import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,10 +47,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nuvio.app.core.ui.nuvio
-import com.nuvio.app.core.ui.openPageDetailColor
-import com.nuvio.app.core.ui.openPageFrosted
 import com.nuvio.app.features.debrid.DEBRID_PREPARE_INSTANT_PLAYBACK_DEFAULT_LIMIT
 import com.nuvio.app.features.debrid.DebridCredentialValidator
 import com.nuvio.app.features.debrid.DebridDeviceAuthorization
@@ -78,6 +83,7 @@ import kotlinx.serialization.json.Json
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
 import nuvio.composeapp.generated.resources.action_clear
+import nuvio.composeapp.generated.resources.action_delete
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.action_reset
 import nuvio.composeapp.generated.resources.action_save
@@ -126,6 +132,7 @@ import nuvio.composeapp.generated.resources.settings_debrid_section_instant_play
 import nuvio.composeapp.generated.resources.settings_debrid_section_formatting
 import nuvio.composeapp.generated.resources.settings_debrid_section_providers
 import nuvio.composeapp.generated.resources.settings_debrid_section_result_management
+import nuvio.composeapp.generated.resources.settings_debrid_section_title
 import nuvio.composeapp.generated.resources.settings_debrid_max_results
 import nuvio.composeapp.generated.resources.settings_debrid_max_results_desc
 import nuvio.composeapp.generated.resources.settings_debrid_sort_results
@@ -218,42 +225,51 @@ internal fun LazyListScope.debridSettingsContent(
         var showResolverProviderDialog by rememberSaveable { mutableStateOf(false) }
         val resolverProviders = settings.resolverServices.map { it.provider }
         val activeResolverProvider = settings.activeResolverCredential?.provider
-        SettingsGroup {
-            SettingsNote(
-                isTablet = isTablet,
-                text = stringResource(Res.string.settings_debrid_experimental_notice),
-            )
-            SettingsSwitchRow(
-                title = stringResource(Res.string.settings_debrid_cloud_library),
-                description = stringResource(Res.string.settings_debrid_cloud_library_description),
-                checked = settings.canUseCloudLibrary,
-                enabled = settings.hasCloudLibraryProvider,
-                isTablet = isTablet,
-                onCheckedChange = DebridSettingsRepository::setCloudLibraryEnabled,
-            )
-            SettingsSwitchRow(
-                title = stringResource(Res.string.settings_debrid_enable),
-                description = stringResource(Res.string.settings_debrid_enable_description),
-                checked = settings.canResolvePlayableLinks,
-                enabled = settings.hasResolverProvider,
-                isTablet = isTablet,
-                onCheckedChange = DebridSettingsRepository::setLinkResolvingEnabled,
-            )
-            if (settings.canResolvePlayableLinks && resolverProviders.size > 1 && activeResolverProvider != null) {
-                DebridPreferenceRow(
+        SettingsSection(
+            title = stringResource(Res.string.settings_debrid_section_title),
+            isTablet = isTablet,
+        ) {
+            SettingsGroup(isTablet = isTablet) {
+                DebridInfoRow(
                     isTablet = isTablet,
-                    title = stringResource(Res.string.settings_debrid_resolve_with),
-                    description = stringResource(Res.string.settings_debrid_resolve_with_description),
-                    value = activeResolverProvider.displayName,
-                    enabled = true,
-                    onClick = { showResolverProviderDialog = true },
+                    text = stringResource(Res.string.settings_debrid_experimental_notice),
                 )
-            }
-            if (!settings.hasResolverProvider) {
-                SettingsNote(
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_debrid_cloud_library),
+                    description = stringResource(Res.string.settings_debrid_cloud_library_description),
+                    checked = settings.canUseCloudLibrary,
+                    enabled = settings.hasCloudLibraryProvider,
                     isTablet = isTablet,
-                    text = stringResource(Res.string.settings_debrid_add_key_first),
+                    onCheckedChange = DebridSettingsRepository::setCloudLibraryEnabled,
                 )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_debrid_enable),
+                    description = stringResource(Res.string.settings_debrid_enable_description),
+                    checked = settings.canResolvePlayableLinks,
+                    enabled = settings.hasResolverProvider,
+                    isTablet = isTablet,
+                    onCheckedChange = DebridSettingsRepository::setLinkResolvingEnabled,
+                )
+                if (settings.canResolvePlayableLinks && resolverProviders.size > 1 && activeResolverProvider != null) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    DebridPreferenceRow(
+                        isTablet = isTablet,
+                        title = stringResource(Res.string.settings_debrid_resolve_with),
+                        description = stringResource(Res.string.settings_debrid_resolve_with_description),
+                        value = activeResolverProvider.displayName,
+                        enabled = true,
+                        onClick = { showResolverProviderDialog = true },
+                    )
+                }
+                if (!settings.hasResolverProvider) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    DebridInfoRow(
+                        isTablet = isTablet,
+                        text = stringResource(Res.string.settings_debrid_add_key_first),
+                    )
+                }
             }
         }
 
@@ -280,8 +296,11 @@ internal fun LazyListScope.debridSettingsContent(
             title = stringResource(Res.string.settings_debrid_section_providers),
             isTablet = isTablet,
         ) {
-            SettingsGroup {
-                providers.forEach { provider ->
+            SettingsGroup(isTablet = isTablet) {
+                providers.forEachIndexed { index, provider ->
+                    if (index > 0) {
+                        SettingsGroupDivider(isTablet = isTablet)
+                    }
                     DebridPreferenceRow(
                         isTablet = isTablet,
                         title = provider.displayName,
@@ -349,7 +368,7 @@ internal fun LazyListScope.debridSettingsContent(
             title = stringResource(Res.string.settings_debrid_section_instant_playback),
             isTablet = isTablet,
         ) {
-            SettingsGroup {
+            SettingsGroup(isTablet = isTablet) {
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_debrid_prepare_instant_playback),
                     description = stringResource(Res.string.settings_debrid_prepare_instant_playback_description),
@@ -363,6 +382,7 @@ internal fun LazyListScope.debridSettingsContent(
                     },
                 )
                 if (prepareEnabled) {
+                    SettingsGroupDivider(isTablet = isTablet)
                     SettingsNavigationRow(
                         title = stringResource(Res.string.settings_debrid_prepare_stream_count),
                         description = prepareCountLabel(prepareLimit),
@@ -394,7 +414,7 @@ internal fun LazyListScope.debridSettingsContent(
             title = stringResource(Res.string.settings_debrid_section_result_management),
             isTablet = isTablet,
         ) {
-            SettingsGroup {
+            SettingsGroup(isTablet = isTablet) {
                 DebridPreferenceRow(
                     isTablet = isTablet,
                     title = stringResource(Res.string.settings_debrid_max_results),
@@ -403,6 +423,7 @@ internal fun LazyListScope.debridSettingsContent(
                     enabled = settings.canResolvePlayableLinks,
                     onClick = { activeStreamPicker = DebridStreamPicker.MAX_RESULTS },
                 )
+                SettingsGroupDivider(isTablet = isTablet)
                 DebridPreferenceRow(
                     isTablet = isTablet,
                     title = stringResource(Res.string.settings_debrid_sort_results),
@@ -411,6 +432,7 @@ internal fun LazyListScope.debridSettingsContent(
                     enabled = settings.canResolvePlayableLinks,
                     onClick = { activeStreamPicker = DebridStreamPicker.SORT_MODE },
                 )
+                SettingsGroupDivider(isTablet = isTablet)
                 DebridPreferenceRow(
                     isTablet = isTablet,
                     title = stringResource(Res.string.settings_debrid_per_resolution_limit),
@@ -419,6 +441,7 @@ internal fun LazyListScope.debridSettingsContent(
                     enabled = settings.canResolvePlayableLinks,
                     onClick = { activeStreamPicker = DebridStreamPicker.MAX_PER_RESOLUTION },
                 )
+                SettingsGroupDivider(isTablet = isTablet)
                 DebridPreferenceRow(
                     isTablet = isTablet,
                     title = stringResource(Res.string.settings_debrid_per_quality_limit),
@@ -427,6 +450,7 @@ internal fun LazyListScope.debridSettingsContent(
                     enabled = settings.canResolvePlayableLinks,
                     onClick = { activeStreamPicker = DebridStreamPicker.MAX_PER_QUALITY },
                 )
+                SettingsGroupDivider(isTablet = isTablet)
                 DebridPreferenceRow(
                     isTablet = isTablet,
                     title = stringResource(Res.string.settings_debrid_size_range),
@@ -436,6 +460,7 @@ internal fun LazyListScope.debridSettingsContent(
                     onClick = { activeStreamPicker = DebridStreamPicker.SIZE_RANGE },
                 )
                 rows.forEach { row ->
+                    SettingsGroupDivider(isTablet = isTablet)
                     DebridPreferenceRow(
                         isTablet = isTablet,
                         title = row.title,
@@ -465,7 +490,7 @@ internal fun LazyListScope.debridSettingsContent(
             title = stringResource(Res.string.settings_debrid_section_formatting),
             isTablet = isTablet,
         ) {
-            SettingsGroup {
+            SettingsGroup(isTablet = isTablet) {
                 DebridPreferenceRow(
                     isTablet = isTablet,
                     title = stringResource(Res.string.settings_debrid_name_template),
@@ -477,6 +502,7 @@ internal fun LazyListScope.debridSettingsContent(
                     enabled = settings.canResolvePlayableLinks,
                     onClick = { activeTemplateField = DebridTemplateField.NAME },
                 )
+                SettingsGroupDivider(isTablet = isTablet)
                 DebridPreferenceRow(
                     isTablet = isTablet,
                     title = stringResource(Res.string.settings_debrid_description_template),
@@ -488,6 +514,7 @@ internal fun LazyListScope.debridSettingsContent(
                     enabled = settings.canResolvePlayableLinks,
                     onClick = { activeTemplateField = DebridTemplateField.DESCRIPTION },
                 )
+                SettingsGroupDivider(isTablet = isTablet)
                 DebridPreferenceRow(
                     isTablet = isTablet,
                     title = stringResource(Res.string.settings_debrid_formatter_reset_title),
@@ -545,7 +572,9 @@ private fun DebridLearnMoreFooter(
             .padding(top = if (isTablet) 4.dp else 0.dp, bottom = if (isTablet) 10.dp else 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        SettingsPill(stringResource(Res.string.settings_debrid_learn_more), onClick)
+        TextButton(onClick = onClick) {
+            Text(stringResource(Res.string.settings_debrid_learn_more))
+        }
     }
 }
 
@@ -577,6 +606,7 @@ private fun prepareCountLabel(limit: Int): String =
     }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun DebridPrepareCountDialog(
     selectedLimit: Int,
     onLimitSelected: (Int) -> Unit,
@@ -584,25 +614,82 @@ private fun DebridPrepareCountDialog(
 ) {
     val options = listOf(1, 2, 3, 5)
 
-    DialogSurface(onDismissRequest = onDismiss, title = stringResource(Res.string.settings_debrid_prepare_stream_count)) {
-        DialogOptions {
-            options.forEach { limit ->
-                DialogOption(
-                    text = prepareCountLabel(limit),
-                    selected = limit == selectedLimit,
-                    onClick = { onLimitSelected(limit) },
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.settings_debrid_prepare_stream_count),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                )
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    options.forEach { limit ->
+                        val isSelected = limit == selectedLimit
+                        val containerColor = if (isSelected) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onLimitSelected(limit) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = containerColor,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = prepareCountLabel(limit),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Box(
+                                    modifier = Modifier.size(24.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = stringResource(Res.string.settings_debrid_prepare_stream_count_warning),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-        Text(
-            text = stringResource(Res.string.settings_debrid_prepare_stream_count_warning),
-            style = MaterialTheme.typography.bodySmall,
-            color = openPageDetailColor,
-        )
     }
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun DebridTemplateDialog(
     title: String,
     description: String,
@@ -613,28 +700,62 @@ private fun DebridTemplateDialog(
 ) {
     var draft by rememberSaveable(currentValue) { mutableStateOf(currentValue) }
 
-    DialogSurface(onDismissRequest = onDismiss, title = title, message = description) {
-        OutlinedTextField(
-            value = draft,
-            onValueChange = { draft = it },
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false)
-                .heightIn(min = 140.dp, max = 280.dp),
-            minLines = 5,
-            colors = settingsTextFieldColors(),
-        )
-        SettingsPill(label = stringResource(Res.string.action_reset), onClick = { draft = defaultValue })
-        DialogButtons {
-            DialogButton(text = stringResource(Res.string.action_cancel), onClick = onDismiss)
-            DialogButton(
-                text = stringResource(Res.string.action_save),
-                onClick = {
-                    onSave(draft)
-                    onDismiss()
-                },
-                style = DialogButtonStyle.Primary,
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        DebridDialogSurface(title = title) {
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 140.dp, max = 280.dp),
+                minLines = 5,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    disabledContainerColor = MaterialTheme.colorScheme.surface,
+                ),
+            )
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                TextButton(onClick = { draft = defaultValue }) {
+                    Text(
+                        text = stringResource(Res.string.action_reset),
+                        maxLines = 1,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text(
+                            text = stringResource(Res.string.action_cancel),
+                            maxLines = 1,
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            onSave(draft)
+                            onDismiss()
+                        },
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.action_save),
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -648,14 +769,39 @@ private fun DebridPreferenceRow(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    SettingsNavigationRow(
-        title = title,
-        description = description,
-        enabled = enabled,
-        isTablet = isTablet,
-        trailingContent = { SettingsRowValue(value) },
-        onClick = onClick,
-    )
+    val horizontalPadding = if (isTablet) 20.dp else 16.dp
+    val verticalPadding = if (isTablet) 16.dp else 14.dp
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.Medium,
+        )
+    }
 }
 
 @Composable
@@ -916,6 +1062,7 @@ private fun DebridIntChoiceDialog(
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun <T> DebridSingleChoiceDialog(
     title: String,
     selectedValue: T,
@@ -924,23 +1071,31 @@ private fun <T> DebridSingleChoiceDialog(
     onSelected: (T) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    DialogSurface(onDismissRequest = onDismiss, title = title) {
-        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-            items(options) { option ->
-                DialogOption(
-                    text = label(option),
-                    selected = option == selectedValue,
-                    onClick = {
-                        onSelected(option)
-                        onDismiss()
-                    },
-                )
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        DebridDialogSurface(title = title) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(options) { option ->
+                    DebridDialogOptionRow(
+                        text = label(option),
+                        selected = option == selectedValue,
+                        onClick = {
+                            onSelected(option)
+                            onDismiss()
+                        },
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun <T> DebridMultiChoiceDialog(
     title: String,
     selectedValues: List<T>,
@@ -950,39 +1105,52 @@ private fun <T> DebridMultiChoiceDialog(
     onDismiss: () -> Unit,
 ) {
     var draft by remember(selectedValues) { mutableStateOf(selectedValues) }
-    DialogSurface(onDismissRequest = onDismiss, title = title) {
-        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-            items(values) { option ->
-                val selected = option in draft
-                DialogOption(
-                    text = label(option),
-                    selected = selected,
-                    onClick = {
-                        draft = if (selected) {
-                            draft - option
-                        } else {
-                            draft + option
-                        }
-                    },
-                    role = Role.Checkbox,
-                )
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        DebridDialogSurface(title = title) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(values) { option ->
+                    val selected = option in draft
+                    DebridDialogOptionRow(
+                        text = label(option),
+                        selected = selected,
+                        showCheckbox = true,
+                        onClick = {
+                            draft = if (selected) {
+                                draft - option
+                            } else {
+                                draft + option
+                            }
+                        },
+                    )
+                }
             }
-        }
-        DialogButtons {
-            DialogButton(text = stringResource(Res.string.action_clear), onClick = { draft = emptyList() })
-            DialogButton(
-                text = stringResource(Res.string.action_save),
-                onClick = {
-                    onSelected(draft)
-                    onDismiss()
-                },
-                style = DialogButtonStyle.Primary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                TextButton(onClick = { draft = emptyList() }) {
+                    Text(stringResource(Res.string.action_clear))
+                }
+                Button(
+                    onClick = {
+                        onSelected(draft)
+                        onDismiss()
+                    },
+                ) {
+                    Text(stringResource(Res.string.action_save))
+                }
+            }
         }
     }
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun DebridTextListDialog(
     title: String,
     selectedValues: List<String>,
@@ -990,31 +1158,124 @@ private fun DebridTextListDialog(
     onDismiss: () -> Unit,
 ) {
     var value by remember(selectedValues) { mutableStateOf(selectedValues.joinToString("\n")) }
-    DialogSurface(
-        onDismissRequest = onDismiss,
-        title = title,
-        message = stringResource(Res.string.settings_debrid_release_groups_hint),
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        DebridDialogSurface(title = title) {
+            Text(
+                text = stringResource(Res.string.settings_debrid_release_groups_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedTextField(
+                value = value,
+                onValueChange = { value = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 120.dp),
+                minLines = 4,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    disabledContainerColor = MaterialTheme.colorScheme.surface,
+                ),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                TextButton(onClick = { value = "" }) {
+                    Text(stringResource(Res.string.action_clear))
+                }
+                Button(
+                    onClick = {
+                        onSelected(value.split('\n', ',').map { it.trim() }.filter { it.isNotBlank() }.distinct())
+                        onDismiss()
+                    },
+                ) {
+                    Text(stringResource(Res.string.action_save))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DebridDialogSurface(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
     ) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = { value = it },
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+            )
+            content()
+            Spacer(modifier = Modifier.height(2.dp))
+        }
+    }
+}
+
+@Composable
+private fun DebridDialogOptionRow(
+    text: String,
+    selected: Boolean,
+    showCheckbox: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = containerColor,
+    ) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f, fill = false)
-                .heightIn(min = 120.dp),
-            minLines = 4,
-            colors = settingsTextFieldColors(),
-        )
-        DialogButtons {
-            DialogButton(text = stringResource(Res.string.action_clear), onClick = { value = "" })
-            DialogButton(
-                text = stringResource(Res.string.action_save),
-                onClick = {
-                    onSelected(value.split('\n', ',').map { it.trim() }.filter { it.isNotBlank() }.distinct())
-                    onDismiss()
-                },
-                style = DialogButtonStyle.Primary,
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
             )
+            if (showCheckbox) {
+                Checkbox(
+                    checked = selected,
+                    onCheckedChange = { onClick() },
+                )
+            } else {
+                Box(
+                    modifier = Modifier.size(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1182,6 +1443,7 @@ private enum class DebridStreamPicker {
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun DebridDeviceAuthDialog(
     provider: DebridProvider,
     currentValue: String,
@@ -1305,116 +1567,125 @@ private fun DebridDeviceAuthDialog(
         }
     }
 
-    DialogSurface(
-        onDismissRequest = onDismiss,
-        title = stringResource(
-            if (isConnected) Res.string.settings_debrid_disconnect_provider else Res.string.settings_debrid_connect_provider,
-            provider.displayName,
-        ),
-    ) {
-        if (isConnected) {
-            Text(
-                text = stringResource(Res.string.settings_debrid_device_auth_connected, provider.displayName),
-                style = MaterialTheme.typography.bodyMedium,
-                color = openPageDetailColor,
-            )
-        } else if (isStarting) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NuvioLoadingIndicator(modifier = Modifier.size(18.dp))
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        DebridDialogSurface(
+            title = stringResource(
+                if (isConnected) Res.string.settings_debrid_disconnect_provider else Res.string.settings_debrid_connect_provider,
+                provider.displayName,
+            ),
+        ) {
+            if (isConnected) {
                 Text(
-                    text = startingMessage,
+                    text = stringResource(Res.string.settings_debrid_device_auth_connected, provider.displayName),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = openPageDetailColor,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-        } else {
-            session?.let { activeSession ->
-                Text(
-                    text = stringResource(Res.string.settings_debrid_device_auth_instructions),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = openPageDetailColor,
-                )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(MaterialTheme.nuvio.shapes.compactCard)
-                        .background(openPageFrosted)
-                        .clickable {
-                            clipboardManager.setText(AnnotatedString(activeSession.userCode))
-                            statusMessage = codeCopiedMessage
-                        }
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = activeSession.userCode,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.nuvio.colors.textPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = activeSession.friendlyVerificationUrl,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = openPageDetailColor,
-                    )
-                }
-            }
-            statusMessage?.let { message ->
+            } else if (isStarting) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (isPolling) {
-                        NuvioLoadingIndicator(modifier = Modifier.size(16.dp))
-                    }
+                    NuvioLoadingIndicator(modifier = Modifier.size(18.dp))
                     Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (message == failedMessage || message == expiredMessage || message == missingConfigurationMessage) {
-                            MaterialTheme.nuvio.colors.danger
-                        } else {
-                            openPageDetailColor
-                        },
+                        text = startingMessage,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            } else {
+                session?.let { activeSession ->
+                    Text(
+                        text = stringResource(Res.string.settings_debrid_device_auth_instructions),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                clipboardManager.setText(AnnotatedString(activeSession.userCode))
+                                statusMessage = codeCopiedMessage
+                            },
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = activeSession.userCode,
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                text = activeSession.friendlyVerificationUrl,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+                statusMessage?.let { message ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (isPolling) {
+                            NuvioLoadingIndicator(modifier = Modifier.size(16.dp))
+                        }
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (message == failedMessage || message == expiredMessage || message == missingConfigurationMessage) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
             }
-        }
-        DialogButtons {
-            DialogButton(text = stringResource(Res.string.action_cancel), onClick = onDismiss)
-            if (isConnected) {
-                DialogButton(
-                    text = stringResource(Res.string.settings_debrid_disconnect),
-                    onClick = {
-                        clearPendingDeviceAuthorization(provider.id)
-                        onDisconnect()
-                        onDismiss()
-                    },
-                    style = DialogButtonStyle.Destructive,
-                )
-            }
-            if (!isConnected && !isStarting && session == null) {
-                DialogButton(
-                    text = stringResource(Res.string.action_retry),
-                    onClick = {
-                        clearPendingDeviceAuthorization(provider.id)
-                        restartNonce += 1
-                    },
-                    style = DialogButtonStyle.Primary,
-                )
-            }
-            if (!isConnected) session?.let { activeSession ->
-                DialogButton(
-                    text = stringResource(Res.string.settings_debrid_device_auth_open),
-                    onClick = {
-                        runCatching { uriHandler.openUri(activeSession.verificationUrl) }
-                            .onFailure { statusMessage = failedMessage }
-                    },
-                    style = DialogButtonStyle.Primary,
-                    enabled = !isStarting,
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(Res.string.action_cancel))
+                }
+                if (isConnected) {
+                    Button(
+                        onClick = {
+                            clearPendingDeviceAuthorization(provider.id)
+                            onDisconnect()
+                            onDismiss()
+                        },
+                    ) {
+                        Text(stringResource(Res.string.settings_debrid_disconnect))
+                    }
+                }
+                if (!isConnected && !isStarting && session == null) {
+                    TextButton(
+                        onClick = {
+                            clearPendingDeviceAuthorization(provider.id)
+                            restartNonce += 1
+                        },
+                    ) {
+                        Text(stringResource(Res.string.action_retry))
+                    }
+                }
+                if (!isConnected) session?.let { activeSession ->
+                    Button(
+                        onClick = {
+                            runCatching { uriHandler.openUri(activeSession.verificationUrl) }
+                                .onFailure { statusMessage = failedMessage }
+                        },
+                        enabled = !isStarting,
+                    ) {
+                        Text(stringResource(Res.string.settings_debrid_device_auth_open))
+                    }
+                }
             }
         }
     }
@@ -1464,6 +1735,7 @@ private fun String?.toDeviceAuthStatusMessage(fallback: String): String {
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun DebridApiKeyDialog(
     providerId: String,
     title: String,
@@ -1497,41 +1769,66 @@ private fun DebridApiKeyDialog(
         }
     }
 
-    DialogSurface(onDismissRequest = onDismiss, title = title, message = subtitle) {
-        OutlinedTextField(
-            value = draft,
-            onValueChange = {
-                draft = it
-                validationMessage = null
-            },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            placeholder = { Text(placeholder) },
-            colors = settingsTextFieldColors(),
-        )
-        validationMessage?.let { message ->
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        DebridDialogSurface(title = title) {
             Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.nuvio.colors.danger,
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        }
-        SettingsPill(
-            label = stringResource(Res.string.action_clear),
-            onClick = {
-                onSave("")
-                onDismiss()
-            },
-            enabled = !isValidating,
-        )
-        DialogButtons {
-            DialogButton(text = stringResource(Res.string.action_cancel), onClick = onDismiss)
-            DialogButton(
-                text = stringResource(if (isValidating) Res.string.action_saving else Res.string.action_save),
-                onClick = saveAndDismiss,
-                style = DialogButtonStyle.Primary,
-                enabled = normalizedDraft.isNotBlank() && !isValidating,
+            OutlinedTextField(
+                value = draft,
+                onValueChange = {
+                    draft = it
+                    validationMessage = null
+                },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text(placeholder) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.75f),
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f),
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    disabledContainerColor = MaterialTheme.colorScheme.surface,
+                ),
             )
+            validationMessage?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(Res.string.action_cancel))
+                }
+                TextButton(
+                    onClick = {
+                        onSave("")
+                        onDismiss()
+                    },
+                    enabled = !isValidating,
+                ) {
+                    Text(stringResource(Res.string.action_clear))
+                }
+                Button(
+                    onClick = saveAndDismiss,
+                    enabled = normalizedDraft.isNotBlank() && !isValidating,
+                ) {
+                    Text(
+                        if (isValidating) {
+                            stringResource(Res.string.action_saving)
+                        } else {
+                            stringResource(Res.string.action_save)
+                        },
+                    )
+                }
+            }
         }
     }
 }
@@ -1552,3 +1849,18 @@ private fun providerCredentialStatus(
         DebridProviderAuthMethod.DeviceCode -> if (credential.isBlank()) notSetLabel else connectedLabel
         DebridProviderAuthMethod.ApiKey -> maskDebridApiKey(credential, notSetLabel)
     }
+
+@Composable
+private fun DebridInfoRow(
+    isTablet: Boolean,
+    text: String,
+) {
+    Text(
+        text = text,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = if (isTablet) 20.dp else 16.dp, vertical = if (isTablet) 14.dp else 12.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}

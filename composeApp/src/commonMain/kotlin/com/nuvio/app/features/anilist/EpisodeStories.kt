@@ -171,7 +171,7 @@ private fun RowScope.StorySide(label: String, share: Float, onClick: () -> Unit)
 }
 
 @Composable
-internal fun timeAgo(createdAtEpochSec: Long): String {
+private fun timeAgo(createdAtEpochSec: Long): String {
     val minutes = ((EpisodeReleaseDatePlatform.nowEpochMs() / 1000L - createdAtEpochSec) / 60).coerceAtLeast(0).toInt()
     return when {
         minutes < 1 -> stringResource(Res.string.notifications_just_now)
