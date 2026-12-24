@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -25,12 +24,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.ButtonDefaults
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,6 +45,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -56,8 +55,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.openPageDetailColor
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
+import com.nuvio.app.features.details.MangaReaderSettingsRepository
 import com.nuvio.app.features.player.AndroidLibmpvVideoOutput
 import com.nuvio.app.features.player.AndroidPlaybackEngine
 import com.nuvio.app.features.player.AudioLanguageOption
@@ -96,7 +98,6 @@ import com.nuvio.app.isIos
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
@@ -196,23 +197,44 @@ fun calculateSteps(
     return (totalSteps - 1).coerceAtLeast(0)
 }
 
+/** A slider under its name and current value. */
 @Composable
-fun ValueBox(
-    text: String,
-    modifier: Modifier = Modifier
+internal fun SettingsSliderBlock(
+    title: String,
+    valueText: String,
+    isTablet: Boolean,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+    slider: @Composable () -> Unit,
 ) {
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.CenterEnd
-    ) {
-        Text(
-            text = text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
-            fontWeight = FontWeight.SemiBold,
-        )
+    val colors = MaterialTheme.nuvio.colors
+    SettingsBlock(isTablet, modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (description != null) {
+                    Text(text = description, style = MaterialTheme.typography.bodyMedium, color = openPageDetailColor)
+                }
+            }
+            Text(
+                text = valueText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textPrimary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        slider()
     }
 }
 
@@ -227,30 +249,15 @@ internal fun SettingsSliderRow(
     enabled: Boolean = true,
     onValueChange: (Int) -> Unit,
 ) {
-    val horizontalPadding = if (isTablet) 20.dp else 16.dp
     var sliderValue by remember(value) { mutableFloatStateOf(value.toFloat()) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = horizontalPadding, vertical = 10.dp)
-            .alpha(if (enabled) 1f else 0.55f),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    SettingsSliderBlock(
+        title = title,
+        valueText = valueText(sliderValue.roundToInt().coerceIn(valueRange)),
+        isTablet = isTablet,
+        modifier = Modifier.alpha(if (enabled) 1f else 0.55f),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.weight(1f),
-            )
-            ValueBox(text = valueText(sliderValue.roundToInt().coerceIn(valueRange)), modifier = Modifier.wrapContentWidth())
-        }
-        Slider(
+        SettingsSlider(
             value = sliderValue.coerceIn(valueRange.first.toFloat(), valueRange.last.toFloat()),
             onValueChange = { if (enabled) sliderValue = snapToStep(it, step.toFloat()) },
             onValueChangeFinished = {
@@ -259,13 +266,17 @@ internal fun SettingsSliderRow(
             enabled = enabled,
             valueRange = valueRange.first.toFloat()..valueRange.last.toFloat(),
             steps = calculateSteps(valueRange.first.toFloat(), valueRange.last.toFloat(), step.toFloat()),
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-            ),
             modifier = Modifier.fillMaxWidth(),
         )
     }
+}
+
+@Composable
+private fun audioLanguageLabel(language: String): String = when (language) {
+    AudioLanguageOption.DEFAULT -> stringResource(Res.string.settings_playback_option_default)
+    AudioLanguageOption.DEVICE -> stringResource(Res.string.settings_playback_option_device_language)
+    AudioLanguageOption.ORIGINAL -> stringResource(Res.string.settings_playback_option_original)
+    else -> languageLabelForCode(language)
 }
 
 @Composable
@@ -352,143 +363,118 @@ private fun PlaybackSettingsSection(
         PluginsUiState(pluginsEnabled = false)
     }
     val hapticFeedback = LocalHapticFeedback.current
-    val sectionSpacing = if (isTablet) 18.dp else 12.dp
 
     Column(
-        verticalArrangement = Arrangement.spacedBy(sectionSpacing),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (activePage == SettingsPage.PlaybackPlayer) SettingsSection(
-            title = stringResource(Res.string.settings_playback_section_player),
-            isTablet = isTablet,
-        ) {
-            SettingsGroup(isTablet = isTablet) {
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_legacy_layout),
-                    description = stringResource(Res.string.settings_playback_legacy_layout_description),
-                    checked = autoPlayPlayerSettings.useLegacyPlayerLayout,
-                    isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setUseLegacyPlayerLayout,
-                )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(title = "Switch engine on error", description = "Try the other playback engine once if playback fails.", checked = autoPlayPlayerSettings.autoSwitchPlaybackEngineOnError, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setAutoSwitchPlaybackEngineOnError)
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_auto_fallback),
-                    description = stringResource(Res.string.settings_playback_auto_fallback_description),
-                    checked = autoPlayPlayerSettings.autoFallbackToNextSource,
-                    isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setAutoFallbackToNextSource,
-                )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(title = "Detailed loading status", description = "Show engine, server and buffer while opening media.", checked = autoPlayPlayerSettings.showDetailedLoadingStatus, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setShowDetailedLoadingStatus)
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(title = "Pause overlay", description = "Show episode information while playback is paused.", checked = autoPlayPlayerSettings.showPauseOverlay, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setShowPauseOverlay)
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(title = "Chapter markers", description = "Read embedded chapters in ExoPlayer and show a chapter picker.", checked = autoPlayPlayerSettings.exoChaptersEnabled, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setExoChaptersEnabled)
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_title_at_top),
-                    description = stringResource(Res.string.settings_playback_title_at_top_description),
-                    checked = autoPlayPlayerSettings.playerTitleAtTop,
-                    isTablet = isTablet,
-                    enabled = !autoPlayPlayerSettings.useLegacyPlayerLayout,
-                    onCheckedChange = PlayerSettingsRepository::setPlayerTitleAtTop,
-                )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_show_loading_overlay),
-                    description = stringResource(Res.string.settings_playback_show_loading_overlay_description),
-                    checked = showLoadingOverlay,
-                    isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setShowLoadingOverlay,
-                )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_parental_guide),
-                    description = stringResource(Res.string.settings_playback_parental_guide_description),
-                    checked = autoPlayPlayerSettings.showParentalGuide,
-                    isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setShowParentalGuide,
-                )
-                SettingsGroupDivider(isTablet = isTablet)
-                // Player preference picker: Internal / External
+        if (activePage == SettingsPage.PlaybackPlayer) SettingsGroup {
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_legacy_layout),
+                description = stringResource(Res.string.settings_playback_legacy_layout_description),
+                checked = autoPlayPlayerSettings.useLegacyPlayerLayout,
+                isTablet = isTablet,
+                onCheckedChange = PlayerSettingsRepository::setUseLegacyPlayerLayout,
+            )
+            SettingsSwitchRow(title = "Switch engine on error", description = "Try the other playback engine once if playback fails.", checked = autoPlayPlayerSettings.autoSwitchPlaybackEngineOnError, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setAutoSwitchPlaybackEngineOnError)
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_auto_fallback),
+                description = stringResource(Res.string.settings_playback_auto_fallback_description),
+                checked = autoPlayPlayerSettings.autoFallbackToNextSource,
+                isTablet = isTablet,
+                onCheckedChange = PlayerSettingsRepository::setAutoFallbackToNextSource,
+            )
+            SettingsSwitchRow(title = "Detailed loading status", description = "Show engine, server and buffer while opening media.", checked = autoPlayPlayerSettings.showDetailedLoadingStatus, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setShowDetailedLoadingStatus)
+            SettingsSwitchRow(title = "Pause overlay", description = "Show episode information while playback is paused.", checked = autoPlayPlayerSettings.showPauseOverlay, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setShowPauseOverlay)
+            SettingsSwitchRow(title = "Chapter markers", description = "Read embedded chapters in ExoPlayer and show a chapter picker.", checked = autoPlayPlayerSettings.exoChaptersEnabled, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setExoChaptersEnabled)
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_title_at_top),
+                description = stringResource(Res.string.settings_playback_title_at_top_description),
+                checked = autoPlayPlayerSettings.playerTitleAtTop,
+                isTablet = isTablet,
+                enabled = !autoPlayPlayerSettings.useLegacyPlayerLayout,
+                onCheckedChange = PlayerSettingsRepository::setPlayerTitleAtTop,
+            )
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_show_loading_overlay),
+                description = stringResource(Res.string.settings_playback_show_loading_overlay_description),
+                checked = showLoadingOverlay,
+                isTablet = isTablet,
+                onCheckedChange = PlayerSettingsRepository::setShowLoadingOverlay,
+            )
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_parental_guide),
+                description = stringResource(Res.string.settings_playback_parental_guide_description),
+                checked = autoPlayPlayerSettings.showParentalGuide,
+                isTablet = isTablet,
+                onCheckedChange = PlayerSettingsRepository::setShowParentalGuide,
+            )
+            // Player preference picker: Internal / External
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_playback_player_preference),
+                description = if (autoPlayPlayerSettings.externalPlayerEnabled) {
+                    stringResource(Res.string.settings_playback_player_preference_external)
+                } else {
+                    stringResource(Res.string.settings_playback_player_preference_internal)
+                },
+                isTablet = isTablet,
+                onClick = { showExternalPlayerDialog = true },
+            )
+            if (isIos && autoPlayPlayerSettings.externalPlayerEnabled) {
                 SettingsNavigationRow(
-                    title = stringResource(Res.string.settings_playback_player_preference),
-                    description = if (autoPlayPlayerSettings.externalPlayerEnabled) {
-                        stringResource(Res.string.settings_playback_player_preference_external)
-                    } else {
-                        stringResource(Res.string.settings_playback_player_preference_internal)
-                    },
+                    title = stringResource(Res.string.settings_playback_external_player_app),
+                    description = selectedExternalPlayer?.name
+                        ?: if (availableExternalPlayers.isEmpty()) {
+                            stringResource(Res.string.settings_playback_external_player_none_available)
+                        } else {
+                            stringResource(Res.string.settings_playback_not_set)
+                        },
                     isTablet = isTablet,
-                    onClick = { showExternalPlayerDialog = true },
+                    onClick = { showExternalPlayerAppDialog = true },
                 )
-                if (isIos && autoPlayPlayerSettings.externalPlayerEnabled) {
-                    SettingsGroupDivider(isTablet = isTablet)
-                    SettingsNavigationRow(
-                        title = stringResource(Res.string.settings_playback_external_player_app),
-                        description = selectedExternalPlayer?.name
-                            ?: if (availableExternalPlayers.isEmpty()) {
-                                stringResource(Res.string.settings_playback_external_player_none_available)
-                            } else {
-                                stringResource(Res.string.settings_playback_not_set)
-                            },
-                        isTablet = isTablet,
-                        onClick = { showExternalPlayerAppDialog = true },
-                    )
-                }
-                if (!isIos && autoPlayPlayerSettings.externalPlayerEnabled) {
-                    SettingsGroupDivider(isTablet = isTablet)
-                    SettingsSwitchRow(
-                        title = stringResource(Res.string.settings_playback_external_player_forward_subtitles),
-                        description = stringResource(Res.string.settings_playback_external_player_forward_subtitles_description),
-                        checked = autoPlayPlayerSettings.externalPlayerForwardSubtitles,
-                        isTablet = isTablet,
-                        onCheckedChange = PlayerSettingsRepository::setExternalPlayerForwardSubtitles,
-                    )
-                    SettingsGroupDivider(isTablet = isTablet)
-                    SettingsSwitchRow(
-                        title = stringResource(Res.string.settings_playback_external_player_send_skip_segments),
-                        description = stringResource(Res.string.settings_playback_external_player_send_skip_segments_description),
-                        checked = autoPlayPlayerSettings.externalPlayerSendSkipSegments,
-                        isTablet = isTablet,
-                        onCheckedChange = PlayerSettingsRepository::setExternalPlayerSendSkipSegments,
-                    )
-                }
-                SettingsGroupDivider(isTablet = isTablet)
+            }
+            if (!isIos && autoPlayPlayerSettings.externalPlayerEnabled) {
                 SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_touch_gestures),
-                    description = stringResource(Res.string.settings_playback_touch_gestures_description),
-                    checked = touchGesturesEnabled,
-                    enabled = !autoPlayPlayerSettings.externalPlayerEnabled,
+                    title = stringResource(Res.string.settings_playback_external_player_forward_subtitles),
+                    description = stringResource(Res.string.settings_playback_external_player_forward_subtitles_description),
+                    checked = autoPlayPlayerSettings.externalPlayerForwardSubtitles,
                     isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setTouchGesturesEnabled,
+                    onCheckedChange = PlayerSettingsRepository::setExternalPlayerForwardSubtitles,
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_hold_to_speed),
-                    description = stringResource(Res.string.settings_playback_hold_to_speed_description),
-                    checked = holdToSpeedEnabled,
-                    enabled = !autoPlayPlayerSettings.externalPlayerEnabled,
+                    title = stringResource(Res.string.settings_playback_external_player_send_skip_segments),
+                    description = stringResource(Res.string.settings_playback_external_player_send_skip_segments_description),
+                    checked = autoPlayPlayerSettings.externalPlayerSendSkipSegments,
                     isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setHoldToSpeedEnabled,
+                    onCheckedChange = PlayerSettingsRepository::setExternalPlayerSendSkipSegments,
                 )
-                if (holdToSpeedEnabled && !autoPlayPlayerSettings.externalPlayerEnabled) {
-                    SettingsGroupDivider(isTablet = isTablet)
-                    SettingsNavigationRow(
-                        title = stringResource(Res.string.settings_playback_hold_speed),
-                        description = formatPlaybackSpeedLabel(holdToSpeedValue),
-                        isTablet = isTablet,
-                        onClick = { showHoldToSpeedValueDialog = true },
-                    )
-                }
+            }
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_touch_gestures),
+                description = stringResource(Res.string.settings_playback_touch_gestures_description),
+                checked = touchGesturesEnabled,
+                enabled = !autoPlayPlayerSettings.externalPlayerEnabled,
+                isTablet = isTablet,
+                onCheckedChange = PlayerSettingsRepository::setTouchGesturesEnabled,
+            )
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_hold_to_speed),
+                description = stringResource(Res.string.settings_playback_hold_to_speed_description),
+                checked = holdToSpeedEnabled,
+                enabled = !autoPlayPlayerSettings.externalPlayerEnabled,
+                isTablet = isTablet,
+                onCheckedChange = PlayerSettingsRepository::setHoldToSpeedEnabled,
+            )
+            if (holdToSpeedEnabled && !autoPlayPlayerSettings.externalPlayerEnabled) {
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_playback_hold_speed),
+                    description = formatPlaybackSpeedLabel(holdToSpeedValue),
+                    isTablet = isTablet,
+                    onClick = { showHoldToSpeedValueDialog = true },
+                )
             }
         }
 
-        if (activePage == SettingsPage.PlaybackLanguages) AudioPlaybackSettings(isTablet, autoPlayPlayerSettings)
-        if (activePage == SettingsPage.PlaybackLanguages) SettingsSection(
-            title = stringResource(Res.string.settings_playback_section_subtitle_audio),
-            isTablet = isTablet,
-        ) {
+        if (activePage == SettingsPage.PlaybackLanguages) {
             // Subtitle/Audio settings enable/disable logic:
             // Internal: everything enabled
             // External + forwarding enabled: subtitle language pickers enabled, other subtitle options disabled
@@ -500,20 +486,14 @@ private fun PlaybackSettingsSection(
             val subtitleLanguageEnabled = !isExternalPlayer || isForwardingSubtitles
             val otherSubtitleOptionsEnabled = !isExternalPlayer
 
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_playback_preferred_audio_language),
-                    description = when (preferredAudioLanguage) {
-                        AudioLanguageOption.DEFAULT -> stringResource(Res.string.settings_playback_option_default)
-                        AudioLanguageOption.DEVICE -> stringResource(Res.string.settings_playback_option_device_language)
-                        AudioLanguageOption.ORIGINAL -> stringResource(Res.string.settings_playback_option_original)
-                        else -> languageLabelForCode(preferredAudioLanguage)
-                    },
+                    description = audioLanguageLabel(preferredAudioLanguage),
                     enabled = audioLanguageEnabled,
                     isTablet = isTablet,
                     onClick = { showPreferredAudioDialog = true },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_playback_secondary_audio_language),
                     description = languageLabelForCode(secondaryPreferredAudioLanguage),
@@ -521,20 +501,13 @@ private fun PlaybackSettingsSection(
                     isTablet = isTablet,
                     onClick = { showSecondaryAudioDialog = true },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_playback_preferred_subtitle_language),
-                    description = when (preferredSubtitleLanguage) {
-                        SubtitleLanguageOption.NONE -> stringResource(Res.string.settings_playback_option_none)
-                        SubtitleLanguageOption.DEVICE -> stringResource(Res.string.settings_playback_option_device_language)
-                        SubtitleLanguageOption.FORCED -> stringResource(Res.string.settings_playback_option_forced)
-                        else -> languageLabelForCode(preferredSubtitleLanguage)
-                    },
+                    description = subtitleLanguageLabel(preferredSubtitleLanguage),
                     enabled = subtitleLanguageEnabled,
                     isTablet = isTablet,
                     onClick = { showPreferredSubtitleDialog = true },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_playback_secondary_subtitle_language),
                     description = languageLabelForCode(secondaryPreferredSubtitleLanguage),
@@ -542,7 +515,6 @@ private fun PlaybackSettingsSection(
                     isTablet = isTablet,
                     onClick = { showSecondarySubtitleDialog = true },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_playback_subtitle_strip_sdh),
                     description = stringResource(Res.string.settings_playback_subtitle_strip_sdh_description),
@@ -555,7 +527,6 @@ private fun PlaybackSettingsSection(
                         )
                     },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_playback_subtitle_use_forced),
                     description = stringResource(Res.string.settings_playback_subtitle_use_forced_description),
@@ -568,7 +539,6 @@ private fun PlaybackSettingsSection(
                         )
                     },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_playback_subtitle_show_preferred_only),
                     description = stringResource(Res.string.settings_playback_subtitle_show_preferred_only_description),
@@ -582,435 +552,366 @@ private fun PlaybackSettingsSection(
                     },
                 )
             }
+            AudioPlaybackSettings(isTablet, autoPlayPlayerSettings)
         }
 
-        if (activePage == SettingsPage.PlaybackSubtitles) SettingsSection(
-            title = stringResource(Res.string.settings_playback_section_subtitle_rendering),
-            isTablet = isTablet,
-        ) {
+        if (activePage == SettingsPage.PlaybackSubtitles) SettingsGroup {
             val subtitleRenderingEnabled = !autoPlayPlayerSettings.externalPlayerEnabled
             val subtitleStyle = autoPlayPlayerSettings.subtitleStyle
-            SubtitleStylePreview(
-                style = subtitleStyle,
-                modifier = Modifier.fillMaxWidth(),
+            SettingsBlock(isTablet) {
+                SubtitleStylePreview(
+                    style = subtitleStyle,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_playback_subtitle_font),
+                description = subtitleFontFamilyLabel(subtitleStyle.fontFamily),
+                enabled = subtitleRenderingEnabled,
+                isTablet = isTablet,
+                onClick = { showSubtitleFontFamilyDialog = true },
             )
-            Spacer(modifier = Modifier.height(12.dp))
-            SettingsGroup(isTablet = isTablet) {
+            SettingsSliderRow(
+                title = stringResource(Res.string.settings_playback_subtitle_size),
+                value = subtitleStyle.fontSizeSp,
+                valueText = { stringResource(Res.string.compose_player_font_size_value, it) },
+                valueRange = subtitleFontSizeRangeSp,
+                step = 2,
+                isTablet = isTablet,
+                enabled = subtitleRenderingEnabled,
+                onValueChange = { value ->
+                    PlayerSettingsRepository.setSubtitleStyle(subtitleStyle.copy(fontSizeSp = value))
+                },
+            )
+            SettingsSliderRow(
+                title = stringResource(Res.string.settings_playback_subtitle_vertical_offset),
+                value = subtitleStyle.bottomOffset,
+                valueText = { it.toString() },
+                valueRange = 0..200,
+                step = 5,
+                isTablet = isTablet,
+                enabled = subtitleRenderingEnabled,
+                onValueChange = { value ->
+                    PlayerSettingsRepository.setSubtitleStyle(subtitleStyle.copy(bottomOffset = value))
+                },
+            )
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_subtitle_bold),
+                description = stringResource(Res.string.settings_playback_subtitle_bold_description),
+                checked = subtitleStyle.bold,
+                enabled = subtitleRenderingEnabled,
+                isTablet = isTablet,
+                onCheckedChange = { enabled ->
+                    PlayerSettingsRepository.setSubtitleStyle(subtitleStyle.copy(bold = enabled))
+                },
+            )
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_playback_subtitle_text_color),
+                description = subtitleColorLabel(subtitleStyle.textColor),
+                enabled = subtitleRenderingEnabled,
+                isTablet = isTablet,
+                onClick = { showSubtitleTextColorDialog = true },
+            )
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_playback_subtitle_background_color),
+                description = subtitleColorLabel(subtitleStyle.backgroundColor),
+                enabled = subtitleRenderingEnabled,
+                isTablet = isTablet,
+                onClick = { showSubtitleBackgroundColorDialog = true },
+            )
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_subtitle_outline),
+                description = stringResource(Res.string.settings_playback_subtitle_outline_description),
+                checked = subtitleStyle.outlineEnabled,
+                enabled = subtitleRenderingEnabled,
+                isTablet = isTablet,
+                onCheckedChange = { enabled ->
+                    PlayerSettingsRepository.setSubtitleStyle(subtitleStyle.copy(outlineEnabled = enabled))
+                },
+            )
+            if (subtitleStyle.outlineEnabled) {
                 SettingsNavigationRow(
-                    title = stringResource(Res.string.settings_playback_subtitle_font),
-                    description = subtitleFontFamilyLabel(subtitleStyle.fontFamily),
+                    title = stringResource(Res.string.settings_playback_subtitle_outline_color),
+                    description = subtitleColorLabel(subtitleStyle.outlineColor),
                     enabled = subtitleRenderingEnabled,
                     isTablet = isTablet,
-                    onClick = { showSubtitleFontFamilyDialog = true },
+                    onClick = { showSubtitleOutlineColorDialog = true },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSliderRow(
-                    title = stringResource(Res.string.settings_playback_subtitle_size),
-                    value = subtitleStyle.fontSizeSp,
-                    valueText = { stringResource(Res.string.compose_player_font_size_value, it) },
-                    valueRange = subtitleFontSizeRangeSp,
-                    step = 2,
-                    isTablet = isTablet,
-                    enabled = subtitleRenderingEnabled,
-                    onValueChange = { value ->
-                        PlayerSettingsRepository.setSubtitleStyle(subtitleStyle.copy(fontSizeSp = value))
-                    },
-                )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSliderRow(
-                    title = stringResource(Res.string.settings_playback_subtitle_vertical_offset),
-                    value = subtitleStyle.bottomOffset,
-                    valueText = { it.toString() },
-                    valueRange = 0..200,
-                    step = 5,
-                    isTablet = isTablet,
-                    enabled = subtitleRenderingEnabled,
-                    onValueChange = { value ->
-                        PlayerSettingsRepository.setSubtitleStyle(subtitleStyle.copy(bottomOffset = value))
-                    },
-                )
-                SettingsGroupDivider(isTablet = isTablet)
+            }
+            val showLibassSettings = !isIos && androidPlaybackEngine != AndroidPlaybackEngine.Libmpv
+            if (showLibassSettings) {
                 SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_subtitle_bold),
-                    description = stringResource(Res.string.settings_playback_subtitle_bold_description),
-                    checked = subtitleStyle.bold,
+                    title = stringResource(Res.string.settings_playback_enable_libass),
+                    description = stringResource(Res.string.settings_playback_enable_libass_description),
+                    checked = useLibass,
                     enabled = subtitleRenderingEnabled,
                     isTablet = isTablet,
-                    onCheckedChange = { enabled ->
-                        PlayerSettingsRepository.setSubtitleStyle(subtitleStyle.copy(bold = enabled))
-                    },
+                    onCheckedChange = PlayerSettingsRepository::setUseLibass,
                 )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsNavigationRow(
-                    title = stringResource(Res.string.settings_playback_subtitle_text_color),
-                    description = subtitleColorLabel(subtitleStyle.textColor),
-                    enabled = subtitleRenderingEnabled,
-                    isTablet = isTablet,
-                    onClick = { showSubtitleTextColorDialog = true },
-                )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsNavigationRow(
-                    title = stringResource(Res.string.settings_playback_subtitle_background_color),
-                    description = subtitleColorLabel(subtitleStyle.backgroundColor),
-                    enabled = subtitleRenderingEnabled,
-                    isTablet = isTablet,
-                    onClick = { showSubtitleBackgroundColorDialog = true },
-                )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_subtitle_outline),
-                    description = stringResource(Res.string.settings_playback_subtitle_outline_description),
-                    checked = subtitleStyle.outlineEnabled,
-                    enabled = subtitleRenderingEnabled,
-                    isTablet = isTablet,
-                    onCheckedChange = { enabled ->
-                        PlayerSettingsRepository.setSubtitleStyle(subtitleStyle.copy(outlineEnabled = enabled))
-                    },
-                )
-                if (subtitleStyle.outlineEnabled) {
-                    SettingsGroupDivider(isTablet = isTablet)
+                if (useLibass) {
                     SettingsNavigationRow(
-                        title = stringResource(Res.string.settings_playback_subtitle_outline_color),
-                        description = subtitleColorLabel(subtitleStyle.outlineColor),
+                        title = stringResource(Res.string.settings_playback_render_scale),
+                        description = libassRenderScaleLabel(libassRenderScale),
                         enabled = subtitleRenderingEnabled,
                         isTablet = isTablet,
-                        onClick = { showSubtitleOutlineColorDialog = true },
+                        onClick = { showLibassRenderScaleDialog = true },
                     )
-                }
-                val showLibassSettings = !isIos && androidPlaybackEngine != AndroidPlaybackEngine.Libmpv
-                if (showLibassSettings) {
-                    SettingsGroupDivider(isTablet = isTablet)
-                    SettingsSwitchRow(
-                        title = stringResource(Res.string.settings_playback_enable_libass),
-                        description = stringResource(Res.string.settings_playback_enable_libass_description),
-                        checked = useLibass,
-                        enabled = subtitleRenderingEnabled,
-                        isTablet = isTablet,
-                        onCheckedChange = PlayerSettingsRepository::setUseLibass,
-                    )
-                    if (useLibass) {
-                        SettingsGroupDivider(isTablet = isTablet)
-                        SettingsNavigationRow(
-                            title = stringResource(Res.string.settings_playback_render_scale),
-                            description = libassRenderScaleLabel(libassRenderScale),
-                            enabled = subtitleRenderingEnabled,
-                            isTablet = isTablet,
-                            onClick = { showLibassRenderScaleDialog = true },
-                        )
-                    }
                 }
             }
             TextButton(
                 onClick = { PlayerSettingsRepository.setSubtitleStyle(SubtitleStyleState.DEFAULT) },
                 enabled = subtitleRenderingEnabled,
+                modifier = Modifier.padding(start = settingsRowPadding(isTablet) - 12.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.nuvio.colors.textPrimary),
             ) {
                 Text(text = stringResource(Res.string.compose_player_reset_defaults))
             }
         }
 
-        if (P2pSettingsRepository.isVisible) {
-            if (activePage == SettingsPage.PlaybackP2p) SettingsSection(
-                title = stringResource(Res.string.settings_playback_section_p2p),
+        if (P2pSettingsRepository.isVisible && activePage == SettingsPage.PlaybackP2p) SettingsGroup {
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_p2p_title),
+                description = stringResource(Res.string.settings_p2p_subtitle),
+                checked = p2pSettings.p2pEnabled,
+                isTablet = isTablet,
+                onCheckedChange = { enabled ->
+                    if (enabled && !p2pSettings.p2pEnabled) {
+                        showP2pConsentDialog = true
+                    } else {
+                        P2pSettingsRepository.setP2pEnabled(enabled)
+                    }
+                },
+            )
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_p2p_hide_stats_title),
+                description = stringResource(Res.string.settings_p2p_hide_stats_subtitle),
+                checked = p2pSettings.hideTorrentStats,
+                isTablet = isTablet,
+                onCheckedChange = P2pSettingsRepository::setHideTorrentStats,
+            )
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_p2p_profile_title),
+                description = p2pProfileLabel(p2pSettings.torrentProfile),
+                isTablet = isTablet,
+                onClick = { showP2pProfileDialog = true },
+            )
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_p2p_cache_size_title),
+                description = p2pCacheSizeLabel(p2pSettings.cacheSize),
+                isTablet = isTablet,
+                onClick = { showP2pCacheSizeDialog = true },
+            )
+            val cacheClearAvailable = p2pStreamingState !is P2pStreamingState.Connecting &&
+                p2pStreamingState !is P2pStreamingState.Streaming &&
+                !p2pCacheState.isClearing
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_p2p_clear_cache_title),
+                description = when {
+                    p2pCacheState.isClearing ->
+                        stringResource(Res.string.settings_p2p_clear_cache_clearing)
+                    !cacheClearAvailable ->
+                        stringResource(Res.string.settings_p2p_clear_cache_playback_active)
+                    p2pCacheClearFailed ->
+                        stringResource(Res.string.settings_p2p_clear_cache_failed)
+                    p2pCacheClearResult != null -> stringResource(
+                        Res.string.settings_p2p_clear_cache_done,
+                        formatP2pCacheBytes(p2pCacheClearResult!!.reclaimedBytes),
+                    )
+                    !p2pCacheState.hasMeasurement ->
+                        stringResource(Res.string.settings_p2p_clear_cache_usage_pending)
+                    else -> stringResource(
+                        Res.string.settings_p2p_clear_cache_usage,
+                        formatP2pCacheBytes(p2pCacheState.usedBytes),
+                    )
+                },
+                enabled = cacheClearAvailable,
+                isTablet = isTablet,
+                onClick = {
+                    p2pCacheClearResult = null
+                    p2pCacheClearFailed = false
+                    coroutineScope.launch {
+                        runCatching { P2pStreamingEngine.clearCache() }
+                            .onSuccess { p2pCacheClearResult = it }
+                            .onFailure { p2pCacheClearFailed = true }
+                    }
+                },
+            )
+        }
+
+        if (activePage == SettingsPage.PlaybackStreams) SettingsGroup {
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_reuse_last_link),
+                description = stringResource(Res.string.settings_playback_reuse_last_link_description),
+                checked = streamReuseLastLinkEnabled,
+                isTablet = isTablet,
+                onCheckedChange = PlayerSettingsRepository::setStreamReuseLastLinkEnabled,
+            )
+            if (streamReuseLastLinkEnabled) {
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_playback_last_link_cache_duration),
+                    description = formatReuseCacheDuration(streamReuseLastLinkCacheHours),
+                    isTablet = isTablet,
+                    onClick = { showReuseCacheDurationDialog = true },
+                )
+            }
+        }
+
+        if (activePage == SettingsPage.PlaybackAutoPlay) SettingsGroup {
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_playback_stream_selection_mode),
+                description = stringResource(autoPlayPlayerSettings.streamAutoPlayMode.labelRes),
+                isTablet = isTablet,
+                onClick = { showAutoPlayModeDialog = true },
+            )
+            if (autoPlayPlayerSettings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH) {
+                val notSetLabel = stringResource(Res.string.settings_playback_not_set)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_playback_regex_pattern),
+                    description = autoPlayPlayerSettings.streamAutoPlayRegex.ifBlank { notSetLabel },
+                    isTablet = isTablet,
+                    onClick = { showAutoPlayRegexDialog = true },
+                )
+            }
+            val timeoutSec = autoPlayPlayerSettings.streamAutoPlayTimeoutSeconds
+            val timeoutLabel = when (timeoutSec) {
+                0 -> stringResource(Res.string.settings_playback_timeout_instant)
+                Int.MAX_VALUE -> stringResource(Res.string.settings_playback_timeout_unlimited)
+                else -> stringResource(Res.string.settings_playback_timeout_seconds, timeoutSec)
+            }
+            SettingsSliderBlock(
+                title = stringResource(Res.string.settings_playback_stream_timeout),
+                description = stringResource(Res.string.settings_playback_stream_timeout_description),
+                valueText = timeoutLabel,
                 isTablet = isTablet,
             ) {
-                SettingsGroup(isTablet = isTablet) {
-                    SettingsSwitchRow(
-                        title = stringResource(Res.string.settings_p2p_title),
-                        description = stringResource(Res.string.settings_p2p_subtitle),
-                        checked = p2pSettings.p2pEnabled,
-                        isTablet = isTablet,
-                        onCheckedChange = { enabled ->
-                            if (enabled && !p2pSettings.p2pEnabled) {
-                                showP2pConsentDialog = true
-                            } else {
-                                P2pSettingsRepository.setP2pEnabled(enabled)
-                            }
-                        },
-                    )
-                    SettingsGroupDivider(isTablet = isTablet)
-                    SettingsSwitchRow(
-                        title = stringResource(Res.string.settings_p2p_hide_stats_title),
-                        description = stringResource(Res.string.settings_p2p_hide_stats_subtitle),
-                        checked = p2pSettings.hideTorrentStats,
-                        isTablet = isTablet,
-                        onCheckedChange = P2pSettingsRepository::setHideTorrentStats,
-                    )
-                    SettingsGroupDivider(isTablet = isTablet)
-                    SettingsNavigationRow(
-                        title = stringResource(Res.string.settings_p2p_profile_title),
-                        description = p2pProfileLabel(p2pSettings.torrentProfile),
-                        isTablet = isTablet,
-                        onClick = { showP2pProfileDialog = true },
-                    )
-                    SettingsGroupDivider(isTablet = isTablet)
-                    SettingsNavigationRow(
-                        title = stringResource(Res.string.settings_p2p_cache_size_title),
-                        description = p2pCacheSizeLabel(p2pSettings.cacheSize),
-                        isTablet = isTablet,
-                        onClick = { showP2pCacheSizeDialog = true },
-                    )
-                    SettingsGroupDivider(isTablet = isTablet)
-                    val cacheClearAvailable = p2pStreamingState !is P2pStreamingState.Connecting &&
-                        p2pStreamingState !is P2pStreamingState.Streaming &&
-                        !p2pCacheState.isClearing
-                    SettingsNavigationRow(
-                        title = stringResource(Res.string.settings_p2p_clear_cache_title),
-                        description = when {
-                            p2pCacheState.isClearing ->
-                                stringResource(Res.string.settings_p2p_clear_cache_clearing)
-                            !cacheClearAvailable ->
-                                stringResource(Res.string.settings_p2p_clear_cache_playback_active)
-                            p2pCacheClearFailed ->
-                                stringResource(Res.string.settings_p2p_clear_cache_failed)
-                            p2pCacheClearResult != null -> stringResource(
-                                Res.string.settings_p2p_clear_cache_done,
-                                formatP2pCacheBytes(p2pCacheClearResult!!.reclaimedBytes),
-                            )
-                            !p2pCacheState.hasMeasurement ->
-                                stringResource(Res.string.settings_p2p_clear_cache_usage_pending)
-                            else -> stringResource(
-                                Res.string.settings_p2p_clear_cache_usage,
-                                formatP2pCacheBytes(p2pCacheState.usedBytes),
-                            )
-                        },
-                        enabled = cacheClearAvailable,
-                        isTablet = isTablet,
-                        onClick = {
-                            p2pCacheClearResult = null
-                            p2pCacheClearFailed = false
-                            coroutineScope.launch {
-                                runCatching { P2pStreamingEngine.clearCache() }
-                                    .onSuccess { p2pCacheClearResult = it }
-                                    .onFailure { p2pCacheClearFailed = true }
-                            }
-                        },
-                    )
-                }
-            }
-        }
+                val timeoutIndex = STREAM_AUTO_PLAY_TIMEOUT_VALUES.indexOf(timeoutSec)
+                    .coerceAtLeast(0)
+                val maxIndex = (STREAM_AUTO_PLAY_TIMEOUT_VALUES.size - 1).toFloat()
+                var sliderValue by remember(timeoutIndex) { mutableFloatStateOf(timeoutIndex.toFloat()) }
+                var lastHapticStep by remember(timeoutIndex) { mutableStateOf(timeoutIndex.toFloat()) }
+                SettingsSlider(
+                    value = sliderValue,
+                    onValueChange = {
+                        val snapped = snapToStep(it, 1f)
+                        sliderValue = snapped
 
-        if (activePage == SettingsPage.PlaybackStreams) SettingsSection(
-            title = stringResource(Res.string.settings_playback_section_stream_selection),
-            isTablet = isTablet,
-        ) {
-            SettingsGroup(isTablet = isTablet) {
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_reuse_last_link),
-                    description = stringResource(Res.string.settings_playback_reuse_last_link_description),
-                    checked = streamReuseLastLinkEnabled,
-                    isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setStreamReuseLastLinkEnabled,
-                )
-                if (streamReuseLastLinkEnabled) {
-                    SettingsGroupDivider(isTablet = isTablet)
-                    SettingsNavigationRow(
-                        title = stringResource(Res.string.settings_playback_last_link_cache_duration),
-                        description = formatReuseCacheDuration(streamReuseLastLinkCacheHours),
-                        isTablet = isTablet,
-                        onClick = { showReuseCacheDurationDialog = true },
-                    )
-                }
-            }
-        }
-
-        if (activePage == SettingsPage.PlaybackAutoPlay) SettingsSection(
-            title = stringResource(Res.string.settings_playback_section_stream_auto_play),
-            isTablet = isTablet,
-        ) {
-            SettingsGroup(isTablet = isTablet) {
-                SettingsNavigationRow(
-                    title = stringResource(Res.string.settings_playback_stream_selection_mode),
-                    description = stringResource(autoPlayPlayerSettings.streamAutoPlayMode.labelRes),
-                    isTablet = isTablet,
-                    onClick = { showAutoPlayModeDialog = true },
-                )
-                if (autoPlayPlayerSettings.streamAutoPlayMode == StreamAutoPlayMode.REGEX_MATCH) {
-                    SettingsGroupDivider(isTablet = isTablet)
-                    val notSetLabel = stringResource(Res.string.settings_playback_not_set)
-                    SettingsNavigationRow(
-                        title = stringResource(Res.string.settings_playback_regex_pattern),
-                        description = autoPlayPlayerSettings.streamAutoPlayRegex.ifBlank { notSetLabel },
-                        isTablet = isTablet,
-                        onClick = { showAutoPlayRegexDialog = true },
-                    )
-                }
-                SettingsGroupDivider(isTablet = isTablet)
-                val timeoutSec = autoPlayPlayerSettings.streamAutoPlayTimeoutSeconds
-                val timeoutLabel = when (timeoutSec) {
-                    0 -> stringResource(Res.string.settings_playback_timeout_instant)
-                    Int.MAX_VALUE -> stringResource(Res.string.settings_playback_timeout_unlimited)
-                    else -> stringResource(Res.string.settings_playback_timeout_seconds, timeoutSec)
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = if (isTablet) 18.dp else 16.dp, vertical = 10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text(
-                                text = stringResource(Res.string.settings_playback_stream_timeout),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = stringResource(Res.string.settings_playback_stream_timeout_description),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        if (snapped != lastHapticStep) {
+                            lastHapticStep = snapped
+                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
-                        ValueBox(text = timeoutLabel, modifier = Modifier.wrapContentWidth())
-                    }
-                    val timeoutIndex = STREAM_AUTO_PLAY_TIMEOUT_VALUES.indexOf(timeoutSec)
-                        .coerceAtLeast(0)
-                    val maxIndex = (STREAM_AUTO_PLAY_TIMEOUT_VALUES.size - 1).toFloat()
-                    var sliderValue by remember(timeoutIndex) { mutableFloatStateOf(timeoutIndex.toFloat()) }
-                    var lastHapticStep by remember(timeoutIndex) { mutableStateOf(timeoutIndex.toFloat()) }
-                    Slider(
-                        value = sliderValue,
-                        onValueChange = {
-                            val snapped = snapToStep(it, 1f)
-                            sliderValue = snapped
-
-                            if (snapped != lastHapticStep) {
-                                lastHapticStep = snapped
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                        },
-                        onValueChangeFinished = {
-                            val index = sliderValue.toInt().coerceIn(0, STREAM_AUTO_PLAY_TIMEOUT_VALUES.size - 1)
-                            PlayerSettingsRepository.setStreamAutoPlayTimeoutSeconds(STREAM_AUTO_PLAY_TIMEOUT_VALUES[index])
-                        },
-                        valueRange = 0f..maxIndex,
-                        steps = calculateSteps(0f, maxIndex, 1f),
-                        colors = SliderDefaults.colors(
-                            thumbColor = MaterialTheme.colorScheme.primary,
-                            activeTrackColor = MaterialTheme.colorScheme.primary,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsNavigationRow(
-                    title = stringResource(Res.string.settings_playback_source_scope),
-                    description = stringResource(autoPlayPlayerSettings.streamAutoPlaySource.labelRes(pluginsEnabled)),
-                    isTablet = isTablet,
-                    onClick = { showAutoPlaySourceDialog = true },
+                    },
+                    onValueChangeFinished = {
+                        val index = sliderValue.toInt().coerceIn(0, STREAM_AUTO_PLAY_TIMEOUT_VALUES.size - 1)
+                        PlayerSettingsRepository.setStreamAutoPlayTimeoutSeconds(STREAM_AUTO_PLAY_TIMEOUT_VALUES[index])
+                    },
+                    valueRange = 0f..maxIndex,
+                    steps = calculateSteps(0f, maxIndex, 1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                if (autoPlayPlayerSettings.streamAutoPlaySource != StreamAutoPlaySource.ENABLED_PLUGINS_ONLY) {
-                    SettingsGroupDivider(isTablet = isTablet)
-                    val addonSubtitle = if (autoPlayPlayerSettings.streamAutoPlaySelectedAddons.isEmpty()) {
-                        stringResource(Res.string.settings_playback_all_addons)
-                    } else {
-                        stringResource(
-                            Res.string.settings_playback_selected_count,
-                            autoPlayPlayerSettings.streamAutoPlaySelectedAddons.size,
-                        )
-                    }
-                    SettingsNavigationRow(
-                        title = stringResource(Res.string.settings_playback_allowed_addons),
-                        description = addonSubtitle,
-                        isTablet = isTablet,
-                        onClick = { showAutoPlayAddonSelectionDialog = true },
+            }
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_playback_source_scope),
+                description = stringResource(autoPlayPlayerSettings.streamAutoPlaySource.labelRes(pluginsEnabled)),
+                isTablet = isTablet,
+                onClick = { showAutoPlaySourceDialog = true },
+            )
+            if (autoPlayPlayerSettings.streamAutoPlaySource != StreamAutoPlaySource.ENABLED_PLUGINS_ONLY) {
+                val addonSubtitle = if (autoPlayPlayerSettings.streamAutoPlaySelectedAddons.isEmpty()) {
+                    stringResource(Res.string.settings_playback_all_addons)
+                } else {
+                    stringResource(
+                        Res.string.settings_playback_selected_count,
+                        autoPlayPlayerSettings.streamAutoPlaySelectedAddons.size,
                     )
                 }
-                if (pluginsEnabled && autoPlayPlayerSettings.streamAutoPlaySource != StreamAutoPlaySource.INSTALLED_ADDONS_ONLY) {
-                    SettingsGroupDivider(isTablet = isTablet)
-                    val pluginSubtitle = if (autoPlayPlayerSettings.streamAutoPlaySelectedPlugins.isEmpty()) {
-                        stringResource(Res.string.settings_playback_all_plugins)
-                    } else {
-                        stringResource(
-                            Res.string.settings_playback_selected_count,
-                            autoPlayPlayerSettings.streamAutoPlaySelectedPlugins.size,
-                        )
-                    }
-                    SettingsNavigationRow(
-                        title = stringResource(Res.string.settings_playback_allowed_plugins),
-                        description = pluginSubtitle,
-                        isTablet = isTablet,
-                        onClick = { showAutoPlayPluginSelectionDialog = true },
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_playback_allowed_addons),
+                    description = addonSubtitle,
+                    isTablet = isTablet,
+                    onClick = { showAutoPlayAddonSelectionDialog = true },
+                )
+            }
+            if (pluginsEnabled && autoPlayPlayerSettings.streamAutoPlaySource != StreamAutoPlaySource.INSTALLED_ADDONS_ONLY) {
+                val pluginSubtitle = if (autoPlayPlayerSettings.streamAutoPlaySelectedPlugins.isEmpty()) {
+                    stringResource(Res.string.settings_playback_all_plugins)
+                } else {
+                    stringResource(
+                        Res.string.settings_playback_selected_count,
+                        autoPlayPlayerSettings.streamAutoPlaySelectedPlugins.size,
                     )
                 }
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_playback_allowed_plugins),
+                    description = pluginSubtitle,
+                    isTablet = isTablet,
+                    onClick = { showAutoPlayPluginSelectionDialog = true },
+                )
             }
         }
 
         if (!isIos && activePage == SettingsPage.PlaybackVideo) {
             val decoderEnabled = !autoPlayPlayerSettings.externalPlayerEnabled
             val exoOptionsEnabled = decoderEnabled && androidPlaybackEngine != AndroidPlaybackEngine.Libmpv
-            VideoEnhancementSettings(isTablet, autoPlayPlayerSettings.videoEnhancement, exoOptionsEnabled)
             val libmpvOptionsVisible = androidPlaybackEngine != AndroidPlaybackEngine.ExoPlayer
             val libmpvOptionsEnabled = decoderEnabled && libmpvOptionsVisible
-            if (activePage == SettingsPage.PlaybackVideo) SettingsSection(
-                title = stringResource(Res.string.settings_playback_section_decoder),
-                isTablet = isTablet,
-            ) {
-                SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_playback_engine),
+                    description = androidPlaybackEngine.label,
+                    enabled = decoderEnabled,
+                    isTablet = isTablet,
+                    onClick = { showPlaybackEngineDialog = true },
+                )
+                if (libmpvOptionsVisible) {
                     SettingsNavigationRow(
-                        title = stringResource(Res.string.settings_playback_engine),
-                        description = androidPlaybackEngine.label,
-                        enabled = decoderEnabled,
+                        title = stringResource(Res.string.settings_playback_libmpv_video_output),
+                        description = androidLibmpvVideoOutput.label,
+                        enabled = libmpvOptionsEnabled,
                         isTablet = isTablet,
-                        onClick = { showPlaybackEngineDialog = true },
+                        onClick = { showLibmpvVideoOutputDialog = true },
                     )
-                    if (libmpvOptionsVisible) {
-                        SettingsGroupDivider(isTablet = isTablet)
-                        SettingsNavigationRow(
-                            title = stringResource(Res.string.settings_playback_libmpv_video_output),
-                            description = androidLibmpvVideoOutput.label,
-                            enabled = libmpvOptionsEnabled,
-                            isTablet = isTablet,
-                            onClick = { showLibmpvVideoOutputDialog = true },
-                        )
-                        SettingsGroupDivider(isTablet = isTablet)
-                        SettingsSwitchRow(
-                            title = stringResource(Res.string.settings_playback_libmpv_hardware_decoding),
-                            description = stringResource(Res.string.settings_playback_libmpv_hardware_decoding_description),
-                            checked = androidLibmpvHardwareDecodingEnabled,
-                            enabled = libmpvOptionsEnabled,
-                            isTablet = isTablet,
-                            onCheckedChange = PlayerSettingsRepository::setAndroidLibmpvHardwareDecodingEnabled,
-                        )
-                        SettingsGroupDivider(isTablet = isTablet)
-                        SettingsSwitchRow(
-                            title = stringResource(Res.string.settings_playback_libmpv_yuv420p),
-                            description = stringResource(Res.string.settings_playback_libmpv_yuv420p_description),
-                            checked = androidLibmpvYuv420pEnabled,
-                            enabled = libmpvOptionsEnabled,
-                            isTablet = isTablet,
-                            onCheckedChange = PlayerSettingsRepository::setAndroidLibmpvYuv420pEnabled,
-                        )
-                    }
-                    SettingsGroupDivider(isTablet = isTablet)
-                    SettingsNavigationRow(
-                        title = stringResource(Res.string.settings_playback_decoder_priority),
-                        description = decoderPriorityLabel(decoderPriority),
-                        enabled = exoOptionsEnabled,
-                        isTablet = isTablet,
-                        onClick = { showDecoderPriorityDialog = true },
-                    )
-                    SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
-                        title = stringResource(Res.string.settings_playback_map_dv7_to_hevc),
-                        description = stringResource(Res.string.settings_playback_map_dv7_to_hevc_description),
-                        checked = mapDV7ToHevc,
-                        enabled = exoOptionsEnabled,
+                        title = stringResource(Res.string.settings_playback_libmpv_hardware_decoding),
+                        description = stringResource(Res.string.settings_playback_libmpv_hardware_decoding_description),
+                        checked = androidLibmpvHardwareDecodingEnabled,
+                        enabled = libmpvOptionsEnabled,
                         isTablet = isTablet,
-                        onCheckedChange = PlayerSettingsRepository::setMapDV7ToHevc,
+                        onCheckedChange = PlayerSettingsRepository::setAndroidLibmpvHardwareDecodingEnabled,
                     )
-                    SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
-                        title = stringResource(Res.string.settings_playback_tunneled_playback),
-                        description = stringResource(Res.string.settings_playback_tunneled_playback_description),
-                        checked = tunnelingEnabled,
-                        enabled = exoOptionsEnabled,
+                        title = stringResource(Res.string.settings_playback_libmpv_yuv420p),
+                        description = stringResource(Res.string.settings_playback_libmpv_yuv420p_description),
+                        checked = androidLibmpvYuv420pEnabled,
+                        enabled = libmpvOptionsEnabled,
                         isTablet = isTablet,
-                        onCheckedChange = PlayerSettingsRepository::setTunnelingEnabled,
+                        onCheckedChange = PlayerSettingsRepository::setAndroidLibmpvYuv420pEnabled,
                     )
                 }
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_playback_decoder_priority),
+                    description = decoderPriorityLabel(decoderPriority),
+                    enabled = exoOptionsEnabled,
+                    isTablet = isTablet,
+                    onClick = { showDecoderPriorityDialog = true },
+                )
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_playback_map_dv7_to_hevc),
+                    description = stringResource(Res.string.settings_playback_map_dv7_to_hevc_description),
+                    checked = mapDV7ToHevc,
+                    enabled = exoOptionsEnabled,
+                    isTablet = isTablet,
+                    onCheckedChange = PlayerSettingsRepository::setMapDV7ToHevc,
+                )
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_playback_tunneled_playback),
+                    description = stringResource(Res.string.settings_playback_tunneled_playback_description),
+                    checked = tunnelingEnabled,
+                    enabled = exoOptionsEnabled,
+                    isTablet = isTablet,
+                    onCheckedChange = PlayerSettingsRepository::setTunnelingEnabled,
+                )
             }
+            VideoEnhancementSettings(isTablet, autoPlayPlayerSettings.videoEnhancement, exoOptionsEnabled)
         }
 
         if (!isIos && activePage == SettingsPage.PlaybackBuffer) {
@@ -1022,7 +923,7 @@ private fun PlaybackSettingsSection(
                 title = stringResource(Res.string.settings_playback_ios_audio_output_section),
                 isTablet = isTablet,
             ) {
-                SettingsGroup(isTablet = isTablet) {
+                SettingsGroup {
                     SettingsNavigationRow(
                         title = stringResource(Res.string.settings_playback_ios_audio_output),
                         description = autoPlayPlayerSettings.iosAudioOutputMode.label,
@@ -1036,14 +937,13 @@ private fun PlaybackSettingsSection(
                 title = stringResource(Res.string.settings_playback_ios_video_output),
                 isTablet = isTablet,
             ) {
-                SettingsGroup(isTablet = isTablet) {
+                SettingsGroup {
                     SettingsNavigationRow(
                         title = stringResource(Res.string.settings_playback_ios_hardware_decoder),
                         description = autoPlayPlayerSettings.iosHardwareDecoderMode.localizedLabel(),
                         isTablet = isTablet,
                         onClick = { showIosHardwareDecoderDialog = true },
                     )
-                    SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_playback_ios_extended_dynamic_range),
                         description = stringResource(Res.string.settings_playback_ios_extended_dynamic_range_desc),
@@ -1051,7 +951,6 @@ private fun PlaybackSettingsSection(
                         isTablet = isTablet,
                         onCheckedChange = PlayerSettingsRepository::setIosExtendedDynamicRangeEnabled,
                     )
-                    SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_playback_ios_display_color_hint),
                         description = stringResource(Res.string.settings_playback_ios_display_color_hint_desc),
@@ -1059,14 +958,12 @@ private fun PlaybackSettingsSection(
                         isTablet = isTablet,
                         onCheckedChange = PlayerSettingsRepository::setIosTargetColorspaceHintEnabled,
                     )
-                    SettingsGroupDivider(isTablet = isTablet)
                     SettingsNavigationRow(
                         title = stringResource(Res.string.settings_playback_ios_target_primaries),
                         description = autoPlayPlayerSettings.iosTargetPrimaries.label,
                         isTablet = isTablet,
                         onClick = { showIosTargetPrimariesDialog = true },
                     )
-                    SettingsGroupDivider(isTablet = isTablet)
                     SettingsNavigationRow(
                         title = stringResource(Res.string.settings_playback_ios_target_transfer),
                         description = autoPlayPlayerSettings.iosTargetTransfer.label,
@@ -1077,327 +974,253 @@ private fun PlaybackSettingsSection(
             }
         }
 
-        if (activePage == SettingsPage.PlaybackSkip) SettingsSection(
-            title = stringResource(Res.string.settings_playback_section_skip_segments),
-            isTablet = isTablet,
-        ) {
-            SettingsGroup(isTablet = isTablet) {
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_skip_intro_outro_recap),
-                    description = stringResource(Res.string.settings_playback_skip_intro_outro_recap_description),
-                    checked = autoPlayPlayerSettings.skipIntroEnabled,
-                    isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setSkipIntroEnabled,
-                )
-                SettingsGroupDivider(isTablet = isTablet)
-                var showTheIntroDbApiKeyDialog by remember { mutableStateOf(false) }
-                val theIntroDbNotSetLabel = stringResource(Res.string.settings_playback_not_set)
-                SettingsNavigationRow(
-                    title = stringResource(Res.string.settings_playback_theintrodb_api_key),
-                    description = autoPlayPlayerSettings.theIntroDbApiKey.ifBlank { theIntroDbNotSetLabel },
-                    isTablet = isTablet,
-                    onClick = { showTheIntroDbApiKeyDialog = true },
-                )
-                if (showTheIntroDbApiKeyDialog) {
-                    TheIntroDbApiKeyDialog(
-                        initialValue = autoPlayPlayerSettings.theIntroDbApiKey,
-                        onSave = {
-                            PlayerSettingsRepository.setTheIntroDbApiKey(it)
-                            showTheIntroDbApiKeyDialog = false
-                        },
-                        onDismiss = { showTheIntroDbApiKeyDialog = false },
-                    )
-                }
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_anime_skip),
-                    description = stringResource(Res.string.settings_playback_anime_skip_description),
-                    checked = autoPlayPlayerSettings.animeSkipEnabled,
-                    isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setAnimeSkipEnabled,
-                )
-                if (autoPlayPlayerSettings.animeSkipEnabled) {
-                    SettingsGroupDivider(isTablet = isTablet)
-                    var showAnimeSkipClientIdDialog by remember { mutableStateOf(false) }
-                    val notSetLabel = stringResource(Res.string.settings_playback_not_set)
-                    SettingsNavigationRow(
-                        title = stringResource(Res.string.settings_playback_anime_skip_client_id),
-                        description = autoPlayPlayerSettings.animeSkipClientId.ifBlank { notSetLabel },
-                        isTablet = isTablet,
-                        onClick = { showAnimeSkipClientIdDialog = true },
-                    )
-                    if (showAnimeSkipClientIdDialog) {
-                        AnimeSkipClientIdDialog(
-                            initialValue = autoPlayPlayerSettings.animeSkipClientId,
-                            onSave = {
-                                PlayerSettingsRepository.setAnimeSkipClientId(it)
-                                showAnimeSkipClientIdDialog = false
-                            },
-                            onDismiss = { showAnimeSkipClientIdDialog = false },
-                        )
-                    }
-                }
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_intro_submit_enabled),
-                    description = stringResource(Res.string.settings_playback_intro_submit_enabled_description),
-                    checked = autoPlayPlayerSettings.introSubmitEnabled,
-                    isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setIntroSubmitEnabled,
-                )
-                if (autoPlayPlayerSettings.introSubmitEnabled) {
-                    SettingsGroupDivider(isTablet = isTablet)
-                    var showIntroDbApiKeyDialog by remember { mutableStateOf(false) }
-                    val notSetLabel = stringResource(Res.string.settings_playback_not_set)
-                    SettingsNavigationRow(
-                        title = stringResource(Res.string.settings_playback_introdb_api_key),
-                        description = autoPlayPlayerSettings.introDbApiKey.ifBlank { notSetLabel },
-                        isTablet = isTablet,
-                        onClick = { showIntroDbApiKeyDialog = true },
-                    )
-                    if (showIntroDbApiKeyDialog) {
-                        IntroDbApiKeyDialog(
-                            initialValue = autoPlayPlayerSettings.introDbApiKey,
-                            onSave = {
-                                PlayerSettingsRepository.setIntroDbApiKey(it)
-                                showIntroDbApiKeyDialog = false
-                            },
-                            onDismiss = { showIntroDbApiKeyDialog = false },
-                        )
-                    }
-                }
-                SettingsGroupDivider(isTablet = isTablet)
-                var showSeekForwardDialog by remember { mutableStateOf(false) }
-                SettingsNavigationRow(
-                    title = stringResource(Res.string.settings_playback_seek_forward_seconds),
-                    description = stringResource(Res.string.settings_playback_seek_forward_seconds_value),
-                    isTablet = isTablet,
-                    trailingContent = {
-                        Text(
-                            text = "+${autoPlayPlayerSettings.seekForwardSeconds}s",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+        if (activePage == SettingsPage.PlaybackSkip) SettingsGroup {
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_skip_intro_outro_recap),
+                description = stringResource(Res.string.settings_playback_skip_intro_outro_recap_description),
+                checked = autoPlayPlayerSettings.skipIntroEnabled,
+                isTablet = isTablet,
+                onCheckedChange = PlayerSettingsRepository::setSkipIntroEnabled,
+            )
+            var showTheIntroDbApiKeyDialog by remember { mutableStateOf(false) }
+            val theIntroDbNotSetLabel = stringResource(Res.string.settings_playback_not_set)
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_playback_theintrodb_api_key),
+                description = autoPlayPlayerSettings.theIntroDbApiKey.ifBlank { theIntroDbNotSetLabel },
+                isTablet = isTablet,
+                onClick = { showTheIntroDbApiKeyDialog = true },
+            )
+            if (showTheIntroDbApiKeyDialog) {
+                TheIntroDbApiKeyDialog(
+                    initialValue = autoPlayPlayerSettings.theIntroDbApiKey,
+                    onSave = {
+                        PlayerSettingsRepository.setTheIntroDbApiKey(it)
+                        showTheIntroDbApiKeyDialog = false
                     },
-                    onClick = { showSeekForwardDialog = true },
+                    onDismiss = { showTheIntroDbApiKeyDialog = false },
                 )
-                if (showSeekForwardDialog) {
-                    SeekForwardSecondsDialog(
-                        selectedSeconds = autoPlayPlayerSettings.seekForwardSeconds,
-                        onSecondsSelected = { seconds ->
-                            PlayerSettingsRepository.setSeekForwardSeconds(seconds)
-                            showSeekForwardDialog = false
+            }
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_anime_skip),
+                description = stringResource(Res.string.settings_playback_anime_skip_description),
+                checked = autoPlayPlayerSettings.animeSkipEnabled,
+                isTablet = isTablet,
+                onCheckedChange = PlayerSettingsRepository::setAnimeSkipEnabled,
+            )
+            if (autoPlayPlayerSettings.animeSkipEnabled) {
+                var showAnimeSkipClientIdDialog by remember { mutableStateOf(false) }
+                val notSetLabel = stringResource(Res.string.settings_playback_not_set)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_playback_anime_skip_client_id),
+                    description = autoPlayPlayerSettings.animeSkipClientId.ifBlank { notSetLabel },
+                    isTablet = isTablet,
+                    onClick = { showAnimeSkipClientIdDialog = true },
+                )
+                if (showAnimeSkipClientIdDialog) {
+                    AnimeSkipClientIdDialog(
+                        initialValue = autoPlayPlayerSettings.animeSkipClientId,
+                        onSave = {
+                            PlayerSettingsRepository.setAnimeSkipClientId(it)
+                            showAnimeSkipClientIdDialog = false
                         },
-                        onDismiss = { showSeekForwardDialog = false },
+                        onDismiss = { showAnimeSkipClientIdDialog = false },
                     )
                 }
             }
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_intro_submit_enabled),
+                description = stringResource(Res.string.settings_playback_intro_submit_enabled_description),
+                checked = autoPlayPlayerSettings.introSubmitEnabled,
+                isTablet = isTablet,
+                onCheckedChange = PlayerSettingsRepository::setIntroSubmitEnabled,
+            )
+            if (autoPlayPlayerSettings.introSubmitEnabled) {
+                var showIntroDbApiKeyDialog by remember { mutableStateOf(false) }
+                val notSetLabel = stringResource(Res.string.settings_playback_not_set)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.settings_playback_introdb_api_key),
+                    description = autoPlayPlayerSettings.introDbApiKey.ifBlank { notSetLabel },
+                    isTablet = isTablet,
+                    onClick = { showIntroDbApiKeyDialog = true },
+                )
+                if (showIntroDbApiKeyDialog) {
+                    IntroDbApiKeyDialog(
+                        initialValue = autoPlayPlayerSettings.introDbApiKey,
+                        onSave = {
+                            PlayerSettingsRepository.setIntroDbApiKey(it)
+                            showIntroDbApiKeyDialog = false
+                        },
+                        onDismiss = { showIntroDbApiKeyDialog = false },
+                    )
+                }
+            }
+            var showSeekForwardDialog by remember { mutableStateOf(false) }
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_playback_seek_forward_seconds),
+                description = stringResource(
+                    Res.string.settings_playback_seek_forward_seconds_value,
+                    autoPlayPlayerSettings.seekForwardSeconds,
+                ),
+                isTablet = isTablet,
+                onClick = { showSeekForwardDialog = true },
+            )
+            if (showSeekForwardDialog) {
+                SeekForwardSecondsDialog(
+                    selectedSeconds = autoPlayPlayerSettings.seekForwardSeconds,
+                    onSecondsSelected = { seconds ->
+                        PlayerSettingsRepository.setSeekForwardSeconds(seconds)
+                        showSeekForwardDialog = false
+                    },
+                    onDismiss = { showSeekForwardDialog = false },
+                )
+            }
         }
 
-        if (activePage == SettingsPage.PlaybackUpNext) SettingsSection(
-            title = stringResource(Res.string.settings_playback_section_next_episode),
-            isTablet = isTablet,
-        ) {
-            SettingsGroup(isTablet = isTablet) {
-                SettingsSwitchRow(title = "Preload next episode sources", description = "Fetch sources before the current episode ends, using the autoplay server preference.", checked = autoPlayPlayerSettings.preloadNextEpisode, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setPreloadNextEpisode)
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(title = "Make current server default", description = "Remember the server you play. If unavailable, open source selection instead of switching servers.", checked = autoPlayPlayerSettings.preferSameServer, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setPreferSameServer)
-                if (autoPlayPlayerSettings.defaultServerKey.isNotBlank()) {
-                    SettingsNavigationRow(title = "Clear default server", description = autoPlayPlayerSettings.defaultServerKey.substringAfter("|"), isTablet = isTablet, onClick = { PlayerSettingsRepository.setDefaultServerKey("") })
-                }
-                SettingsGroupDivider(isTablet = isTablet)
+        if (activePage == SettingsPage.PlaybackUpNext) SettingsGroup {
+            SettingsSwitchRow(title = "Preload next episode sources", description = "Fetch sources before the current episode ends, using the autoplay server preference.", checked = autoPlayPlayerSettings.preloadNextEpisode, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setPreloadNextEpisode)
+            SettingsSwitchRow(title = "Make current server default", description = "Remember the server you play. If unavailable, open source selection instead of switching servers.", checked = autoPlayPlayerSettings.preferSameServer, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setPreferSameServer)
+            if (autoPlayPlayerSettings.defaultServerKey.isNotBlank()) {
+                SettingsNavigationRow(title = "Clear default server", description = autoPlayPlayerSettings.defaultServerKey.substringAfter("|"), isTablet = isTablet, onClick = { PlayerSettingsRepository.setDefaultServerKey("") })
+            }
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_auto_play_next_episode),
+                description = stringResource(Res.string.settings_playback_auto_play_next_episode_description),
+                checked = autoPlayPlayerSettings.streamAutoPlayNextEpisodeEnabled,
+                isTablet = isTablet,
+                onCheckedChange = PlayerSettingsRepository::setStreamAutoPlayNextEpisodeEnabled,
+            )
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_skip_filler_episodes),
+                description = stringResource(Res.string.settings_playback_skip_filler_episodes_description),
+                checked = autoPlayPlayerSettings.skipFillerEpisodes,
+                isTablet = isTablet,
+                onCheckedChange = PlayerSettingsRepository::setSkipFillerEpisodes,
+            )
+            if (autoPlayPlayerSettings.streamAutoPlayNextEpisodeEnabled) {
                 SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_auto_play_next_episode),
-                    description = stringResource(Res.string.settings_playback_auto_play_next_episode_description),
-                    checked = autoPlayPlayerSettings.streamAutoPlayNextEpisodeEnabled,
+                    title = stringResource(Res.string.settings_playback_still_watching),
+                    description = stringResource(Res.string.settings_playback_still_watching_description),
+                    checked = autoPlayPlayerSettings.stillWatchingEnabled,
                     isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setStreamAutoPlayNextEpisodeEnabled,
+                    onCheckedChange = PlayerSettingsRepository::setStillWatchingEnabled,
                 )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_skip_filler_episodes),
-                    description = stringResource(Res.string.settings_playback_skip_filler_episodes_description),
-                    checked = autoPlayPlayerSettings.skipFillerEpisodes,
-                    isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setSkipFillerEpisodes,
-                )
-                if (autoPlayPlayerSettings.streamAutoPlayNextEpisodeEnabled) {
-                    SettingsGroupDivider(isTablet = isTablet)
-                    SettingsSwitchRow(
-                        title = stringResource(Res.string.settings_playback_still_watching),
-                        description = stringResource(Res.string.settings_playback_still_watching_description),
-                        checked = autoPlayPlayerSettings.stillWatchingEnabled,
+                if (autoPlayPlayerSettings.stillWatchingEnabled) {
+                    SettingsSliderBlock(
+                        title = stringResource(Res.string.settings_playback_still_watching_threshold),
+                        valueText = autoPlayPlayerSettings.stillWatchingEpisodeThreshold.toString(),
                         isTablet = isTablet,
-                        onCheckedChange = PlayerSettingsRepository::setStillWatchingEnabled,
-                    )
-                    if (autoPlayPlayerSettings.stillWatchingEnabled) {
-                        Text(stringResource(Res.string.settings_playback_still_watching_threshold) +
-                            ": ${autoPlayPlayerSettings.stillWatchingEpisodeThreshold}",
-                            modifier = Modifier.padding(horizontal = 16.dp))
-                        Slider(
+                    ) {
+                        SettingsSlider(
                             value = autoPlayPlayerSettings.stillWatchingEpisodeThreshold.toFloat(),
                             onValueChange = { PlayerSettingsRepository.setStillWatchingEpisodeThreshold(it.toInt()) },
                             valueRange = 2f..6f,
                             steps = 3,
-                            modifier = Modifier.padding(horizontal = 16.dp),
                         )
                     }
                 }
-                if (autoPlayPlayerSettings.streamAutoPlayNextEpisodeEnabled &&
-                    autoPlayPlayerSettings.streamAutoPlayMode == StreamAutoPlayMode.MANUAL) {
-                    SettingsGroupDivider(isTablet = isTablet)
-                    SettingsSwitchRow(
-                        title = stringResource(Res.string.settings_playback_auto_play_next_episode_fallback),
-                        description = stringResource(Res.string.settings_playback_auto_play_next_episode_fallback_description),
-                        checked = autoPlayPlayerSettings.streamAutoPlayNextEpisodeFallbackEnabled,
-                        isTablet = isTablet,
-                        onCheckedChange = PlayerSettingsRepository::setStreamAutoPlayNextEpisodeFallbackEnabled,
-                    )
-                }
-                SettingsGroupDivider(isTablet = isTablet)
+            }
+            if (autoPlayPlayerSettings.streamAutoPlayNextEpisodeEnabled &&
+                autoPlayPlayerSettings.streamAutoPlayMode == StreamAutoPlayMode.MANUAL) {
                 SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_prefer_binge_group),
-                    description = stringResource(Res.string.settings_playback_prefer_binge_group_description),
-                    checked = autoPlayPlayerSettings.streamAutoPlayPreferBingeGroup,
+                    title = stringResource(Res.string.settings_playback_auto_play_next_episode_fallback),
+                    description = stringResource(Res.string.settings_playback_auto_play_next_episode_fallback_description),
+                    checked = autoPlayPlayerSettings.streamAutoPlayNextEpisodeFallbackEnabled,
                     isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setStreamAutoPlayPreferBingeGroup,
+                    onCheckedChange = PlayerSettingsRepository::setStreamAutoPlayNextEpisodeFallbackEnabled,
                 )
-                if (autoPlayPlayerSettings.streamAutoPlayPreferBingeGroup) {
-                    SettingsGroupDivider(isTablet = isTablet)
-                    SettingsSwitchRow(
-                        title = stringResource(Res.string.settings_playback_reuse_binge_group),
-                        description = stringResource(Res.string.settings_playback_reuse_binge_group_description),
-                        checked = autoPlayPlayerSettings.streamAutoPlayReuseBingeGroup,
+            }
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_playback_prefer_binge_group),
+                description = stringResource(Res.string.settings_playback_prefer_binge_group_description),
+                checked = autoPlayPlayerSettings.streamAutoPlayPreferBingeGroup,
+                isTablet = isTablet,
+                onCheckedChange = PlayerSettingsRepository::setStreamAutoPlayPreferBingeGroup,
+            )
+            if (autoPlayPlayerSettings.streamAutoPlayPreferBingeGroup) {
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_playback_reuse_binge_group),
+                    description = stringResource(Res.string.settings_playback_reuse_binge_group_description),
+                    checked = autoPlayPlayerSettings.streamAutoPlayReuseBingeGroup,
+                    isTablet = isTablet,
+                    onCheckedChange = PlayerSettingsRepository::setStreamAutoPlayReuseBingeGroup,
+                )
+            }
+            var showThresholdModeDialog by remember { mutableStateOf(false) }
+            SettingsNavigationRow(
+                title = stringResource(Res.string.settings_playback_threshold_mode),
+                description = stringResource(autoPlayPlayerSettings.nextEpisodeThresholdMode.labelRes),
+                isTablet = isTablet,
+                onClick = { showThresholdModeDialog = true },
+            )
+            if (showThresholdModeDialog) {
+                NextEpisodeThresholdModeDialog(
+                    selected = autoPlayPlayerSettings.nextEpisodeThresholdMode,
+                    onSelect = {
+                        PlayerSettingsRepository.setNextEpisodeThresholdMode(it)
+                        showThresholdModeDialog = false
+                    },
+                    onDismiss = { showThresholdModeDialog = false },
+                )
+            }
+            when (autoPlayPlayerSettings.nextEpisodeThresholdMode) {
+                com.nuvio.app.features.player.skip.NextEpisodeThresholdMode.PERCENTAGE -> {
+                    val thresholdPercent = autoPlayPlayerSettings.nextEpisodeThresholdPercent
+                    SettingsSliderBlock(
+                        title = stringResource(Res.string.settings_playback_threshold_percentage),
+                        description = stringResource(Res.string.settings_playback_threshold_percentage_description),
+                        valueText = stringResource(Res.string.settings_playback_threshold_percentage_value, formatStep(thresholdPercent)),
                         isTablet = isTablet,
-                        onCheckedChange = PlayerSettingsRepository::setStreamAutoPlayReuseBingeGroup,
-                    )
-                }
-                SettingsGroupDivider(isTablet = isTablet)
-                var showThresholdModeDialog by remember { mutableStateOf(false) }
-                SettingsNavigationRow(
-                    title = stringResource(Res.string.settings_playback_threshold_mode),
-                    description = stringResource(autoPlayPlayerSettings.nextEpisodeThresholdMode.labelRes),
-                    isTablet = isTablet,
-                    onClick = { showThresholdModeDialog = true },
-                )
-                if (showThresholdModeDialog) {
-                    NextEpisodeThresholdModeDialog(
-                        selected = autoPlayPlayerSettings.nextEpisodeThresholdMode,
-                        onSelect = {
-                            PlayerSettingsRepository.setNextEpisodeThresholdMode(it)
-                            showThresholdModeDialog = false
-                        },
-                        onDismiss = { showThresholdModeDialog = false },
-                    )
-                }
-                SettingsGroupDivider(isTablet = isTablet)
-                when (autoPlayPlayerSettings.nextEpisodeThresholdMode) {
-                    com.nuvio.app.features.player.skip.NextEpisodeThresholdMode.PERCENTAGE -> {
-                        val thresholdPercent = autoPlayPlayerSettings.nextEpisodeThresholdPercent
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = if (isTablet) 18.dp else 16.dp, vertical = 10.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                    Text(
-                                        text = stringResource(Res.string.settings_playback_threshold_percentage),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = stringResource(Res.string.settings_playback_threshold_percentage_description),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                ValueBox(text = stringResource(
-                                    Res.string.settings_playback_threshold_percentage_value,
-                                    formatStep(thresholdPercent)), modifier = Modifier.wrapContentWidth())
-                            }
-                            var sliderValue by remember(thresholdPercent) { mutableFloatStateOf(thresholdPercent) }
-                            var lastHapticPercent by remember(thresholdPercent) { mutableStateOf(thresholdPercent) }
-                            Slider(
-                                value = sliderValue,
-                                onValueChange = {
-                                    val snapped = snapToStep(it, 0.5f)
-                                    sliderValue = snapped
+                    ) {
+                        var sliderValue by remember(thresholdPercent) { mutableFloatStateOf(thresholdPercent) }
+                        var lastHapticPercent by remember(thresholdPercent) { mutableStateOf(thresholdPercent) }
+                        SettingsSlider(
+                            value = sliderValue,
+                            onValueChange = {
+                                val snapped = snapToStep(it, 0.5f)
+                                sliderValue = snapped
 
-                                    if (snapped != lastHapticPercent) {
-                                        lastHapticPercent = snapped
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                },
-                                onValueChangeFinished = {
-                                    PlayerSettingsRepository.setNextEpisodeThresholdPercent(sliderValue)
-                                },
-                                valueRange = 97f..100f,
-                                steps = calculateSteps(97f, 100f, 0.5f),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = MaterialTheme.colorScheme.primary,
-                                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                                if (snapped != lastHapticPercent) {
+                                    lastHapticPercent = snapped
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            },
+                            onValueChangeFinished = {
+                                PlayerSettingsRepository.setNextEpisodeThresholdPercent(sliderValue)
+                            },
+                            valueRange = 97f..100f,
+                            steps = calculateSteps(97f, 100f, 0.5f),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
-                    com.nuvio.app.features.player.skip.NextEpisodeThresholdMode.MINUTES_BEFORE_END -> {
-                        val thresholdMinutes = autoPlayPlayerSettings.nextEpisodeThresholdMinutesBeforeEnd
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = if (isTablet) 18.dp else 16.dp, vertical = 10.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                    Text(
-                                        text = stringResource(Res.string.settings_playback_minutes_before_end),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = stringResource(Res.string.settings_playback_minutes_before_end_description),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                ValueBox(text = stringResource(
-                                        Res.string.settings_playback_minutes_value,
-                                        formatStep(thresholdMinutes)), modifier = Modifier.wrapContentWidth())
-                            }
-                            var sliderValue by remember(thresholdMinutes) { mutableFloatStateOf(thresholdMinutes) }
-                            var lastHapticMin by remember(thresholdMinutes) { mutableStateOf(thresholdMinutes) }
-                            Slider(
-                                value = sliderValue,
-                                onValueChange = {
-                                    val snapped = snapToStep(it, 0.5f)
-                                    sliderValue = snapped
+                }
+                com.nuvio.app.features.player.skip.NextEpisodeThresholdMode.MINUTES_BEFORE_END -> {
+                    val thresholdMinutes = autoPlayPlayerSettings.nextEpisodeThresholdMinutesBeforeEnd
+                    SettingsSliderBlock(
+                        title = stringResource(Res.string.settings_playback_minutes_before_end),
+                        description = stringResource(Res.string.settings_playback_minutes_before_end_description),
+                        valueText = stringResource(Res.string.settings_playback_minutes_value, formatStep(thresholdMinutes)),
+                        isTablet = isTablet,
+                    ) {
+                        var sliderValue by remember(thresholdMinutes) { mutableFloatStateOf(thresholdMinutes) }
+                        var lastHapticMin by remember(thresholdMinutes) { mutableStateOf(thresholdMinutes) }
+                        SettingsSlider(
+                            value = sliderValue,
+                            onValueChange = {
+                                val snapped = snapToStep(it, 0.5f)
+                                sliderValue = snapped
 
-                                    if (snapped != lastHapticMin) {
-                                        lastHapticMin = snapped
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                },
-                                onValueChangeFinished = {
-                                    PlayerSettingsRepository.setNextEpisodeThresholdMinutesBeforeEnd(sliderValue)
-                                },
-                                valueRange = 0f..3.5f,
-                                steps = calculateSteps(0f, 3.5f, 0.5f),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = MaterialTheme.colorScheme.primary,
-                                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        }
+                                if (snapped != lastHapticMin) {
+                                    lastHapticMin = snapped
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            },
+                            onValueChangeFinished = {
+                                PlayerSettingsRepository.setNextEpisodeThresholdMinutesBeforeEnd(sliderValue)
+                            },
+                            valueRange = 0f..3.5f,
+                            steps = calculateSteps(0f, 3.5f, 0.5f),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
@@ -3822,41 +3645,159 @@ internal fun LazyListScope.playbackSettingsHubContent(
     isTablet: Boolean,
     onPageClick: (SettingsPage) -> Unit,
 ) {
-    val pages = listOfNotNull(
-        SettingsPage.PlaybackPlayer,
-        SettingsPage.PlaybackStreams,
-        SettingsPage.PlaybackAutoPlay,
-        SettingsPage.PlaybackUpNext,
-        SettingsPage.PlaybackSkip,
-        SettingsPage.PlaybackLanguages,
-        SettingsPage.PlaybackSubtitles,
-        SettingsPage.PlaybackVideo,
-        SettingsPage.PlaybackBuffer.takeUnless { isIos },
-        SettingsPage.Reader,
-    ) + if (P2pSettingsRepository.isVisible) listOf(SettingsPage.PlaybackP2p) else emptyList()
-    item {
-        SettingsGroup(isTablet = isTablet) {
-            pages.forEachIndexed { index, target ->
-                if (index > 0) SettingsGroupDivider(isTablet = isTablet)
-                SettingsNavigationRow(
-                    title = stringResource(target.titleRes),
-                    description = stringResource(when (target) {
-                        SettingsPage.PlaybackPlayer -> Res.string.settings_playback_page_player_description
-                        SettingsPage.PlaybackStreams -> Res.string.settings_playback_page_stream_selection_description
-                        SettingsPage.PlaybackAutoPlay -> Res.string.settings_playback_page_stream_selection_description
-                        SettingsPage.PlaybackUpNext -> Res.string.settings_playback_page_up_next_description
-                        SettingsPage.PlaybackSkip -> Res.string.settings_playback_page_skip_description
-                        SettingsPage.PlaybackLanguages -> Res.string.settings_playback_page_audio_description
-                        SettingsPage.PlaybackSubtitles -> Res.string.settings_playback_page_subtitles_description
-                        SettingsPage.PlaybackVideo -> Res.string.settings_playback_page_video_description
-                        SettingsPage.PlaybackBuffer -> Res.string.settings_playback_page_buffer_description
-                        SettingsPage.Reader -> Res.string.compose_settings_root_reader_description
-                        else -> Res.string.settings_playback_page_p2p_description
-                    }),
-                    isTablet = isTablet,
-                    onClick = { onPageClick(target) },
-                )
+    item(key = "playback-player") {
+        SettingsSection(stringResource(Res.string.settings_playback_section_player), isTablet) {
+            PlaybackHubRow(SettingsPage.PlaybackPlayer, playerSummary(), SettingsIcons.Screen, isTablet, onPageClick)
+            PlaybackHubRow(SettingsPage.PlaybackVideo, videoSummary(), SettingsIcons.Film, isTablet, onPageClick)
+            if (!isIos) PlaybackHubRow(SettingsPage.PlaybackBuffer, bufferSummary(), SettingsIcons.Buffer, isTablet, onPageClick)
+        }
+    }
+    item(key = "playback-subtitles") {
+        SettingsSection(stringResource(Res.string.compose_player_subtitles), isTablet) {
+            PlaybackHubRow(SettingsPage.PlaybackLanguages, languagesSummary(), SettingsIcons.Audio, isTablet, onPageClick)
+            PlaybackHubRow(SettingsPage.PlaybackSubtitles, subtitleStyleSummary(), SettingsIcons.Subtitles, isTablet, onPageClick)
+        }
+    }
+    item(key = "playback-streams") {
+        SettingsSection(stringResource(Res.string.compose_settings_page_streams), isTablet) {
+            PlaybackHubRow(SettingsPage.PlaybackStreams, reuseLinkSummary(), SettingsIcons.Streams, isTablet, onPageClick)
+            PlaybackHubRow(SettingsPage.PlaybackAutoPlay, streamAutoPlaySummary(), SettingsIcons.AutoPlay, isTablet, onPageClick)
+        }
+    }
+    item(key = "playback-watching") {
+        SettingsSection(stringResource(Res.string.settings_group_while_watching), isTablet) {
+            PlaybackHubRow(SettingsPage.PlaybackUpNext, nextEpisodeSummary(), SettingsIcons.UpNext, isTablet, onPageClick)
+            PlaybackHubRow(SettingsPage.PlaybackSkip, skipSummary(), SettingsIcons.Skip, isTablet, onPageClick)
+        }
+    }
+    item(key = "playback-more") {
+        SettingsSection(stringResource(Res.string.settings_group_more), isTablet) {
+            PlaybackHubRow(SettingsPage.Reader, readerSummary(), SettingsIcons.Book, isTablet, onPageClick)
+            if (P2pSettingsRepository.isVisible) {
+                PlaybackHubRow(SettingsPage.PlaybackP2p, p2pSummary(), SettingsIcons.Share, isTablet, onPageClick)
             }
         }
     }
+}
+
+@Composable
+private fun PlaybackHubRow(
+    page: SettingsPage,
+    description: String,
+    icon: ImageVector,
+    isTablet: Boolean,
+    onPageClick: (SettingsPage) -> Unit,
+) {
+    SettingsNavigationRow(
+        title = stringResource(page.titleRes),
+        description = description,
+        icon = icon,
+        isTablet = isTablet,
+        onClick = { onPageClick(page) },
+    )
+}
+
+// What each playback page is set to, in a few words. A page whose settings don't apply right now says what it is for.
+
+@Composable
+private fun playerSummary(): String {
+    val settings by PlayerSettingsRepository.uiState.collectAsStateWithLifecycle()
+    return stringResource(
+        if (settings.externalPlayerEnabled) Res.string.settings_summary_external_player else Res.string.settings_playback_page_player_description,
+    )
+}
+
+@Composable
+private fun videoSummary(): String {
+    val settings by PlayerSettingsRepository.uiState.collectAsStateWithLifecycle()
+    return if (isIos || settings.externalPlayerEnabled) {
+        stringResource(Res.string.settings_playback_page_video_description)
+    } else {
+        stringResource(Res.string.settings_summary_engine, settings.androidPlaybackEngine.label)
+    }
+}
+
+@Composable
+private fun bufferSummary(): String {
+    val settings by PlayerSettingsRepository.uiState.collectAsStateWithLifecycle()
+    return stringResource(
+        when {
+            settings.externalPlayerEnabled || settings.androidPlaybackEngine == AndroidPlaybackEngine.Libmpv ->
+                Res.string.settings_playback_page_buffer_description
+            settings.vodCacheEnabled -> Res.string.settings_summary_disk_cache_on
+            else -> Res.string.settings_summary_disk_cache_off
+        },
+    )
+}
+
+@Composable
+private fun languagesSummary(): String {
+    val settings by PlayerSettingsRepository.uiState.collectAsStateWithLifecycle()
+    if (settings.externalPlayerEnabled) return stringResource(Res.string.settings_playback_page_audio_description)
+    return stringResource(
+        Res.string.settings_summary_audio_subtitles,
+        audioLanguageLabel(settings.preferredAudioLanguage),
+        subtitleLanguageLabel(settings.preferredSubtitleLanguage),
+    )
+}
+
+@Composable
+private fun subtitleStyleSummary(): String {
+    val settings by PlayerSettingsRepository.uiState.collectAsStateWithLifecycle()
+    if (settings.externalPlayerEnabled) return stringResource(Res.string.settings_playback_page_subtitles_description)
+    val style = settings.subtitleStyle
+    return listOfNotNull(
+        style.fontFamily.takeIf { it != SubtitleFontFamily.Default }?.let { subtitleFontFamilyLabel(it) },
+        stringResource(Res.string.compose_player_font_size_value, style.fontSizeSp),
+        if (style.bold) stringResource(Res.string.settings_playback_subtitle_bold) else null,
+        if (style.outlineEnabled) stringResource(Res.string.settings_playback_subtitle_outline) else null,
+    ).joinToString()
+}
+
+@Composable
+private fun reuseLinkSummary(): String {
+    val settings by PlayerSettingsRepository.uiState.collectAsStateWithLifecycle()
+    return stringResource(
+        if (settings.streamReuseLastLinkEnabled) Res.string.settings_summary_reuses_link else Res.string.settings_summary_reuses_no_link,
+    )
+}
+
+@Composable
+private fun streamAutoPlaySummary(): String {
+    val settings by PlayerSettingsRepository.uiState.collectAsStateWithLifecycle()
+    return stringResource(settings.streamAutoPlayMode.labelRes)
+}
+
+@Composable
+private fun nextEpisodeSummary(): String {
+    val settings by PlayerSettingsRepository.uiState.collectAsStateWithLifecycle()
+    return stringResource(
+        if (settings.streamAutoPlayNextEpisodeEnabled) Res.string.settings_summary_autoplay_on else Res.string.settings_summary_autoplay_off,
+    )
+}
+
+@Composable
+private fun skipSummary(): String {
+    val settings by PlayerSettingsRepository.uiState.collectAsStateWithLifecycle()
+    return stringResource(
+        if (settings.skipIntroEnabled) Res.string.settings_summary_skip_intro_on else Res.string.settings_summary_skip_intro_off,
+    )
+}
+
+@Composable
+private fun readerSummary(): String {
+    val settings by remember {
+        MangaReaderSettingsRepository.ensureLoaded()
+        MangaReaderSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    return stringResource(settings.readingMode.readerModeText.titleRes)
+}
+
+@Composable
+private fun p2pSummary(): String {
+    val settings by remember {
+        P2pSettingsRepository.ensureLoaded()
+        P2pSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    return stringResource(if (settings.p2pEnabled) Res.string.compose_action_on else Res.string.compose_action_off)
 }

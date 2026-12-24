@@ -95,7 +95,7 @@ internal fun LazyListScope.appearanceSettingsContent(
             title = stringResource(Res.string.settings_appearance_section_theme),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 AppearanceThemePicker(
                     isTablet = isTablet,
                     selectedTheme = selectedTheme,
@@ -115,7 +115,7 @@ internal fun LazyListScope.appearanceSettingsContent(
             title = stringResource(Res.string.settings_appearance_section_display),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_appearance_amoled_black),
                     description = stringResource(Res.string.settings_appearance_amoled_description),
@@ -124,7 +124,6 @@ internal fun LazyListScope.appearanceSettingsContent(
                     onCheckedChange = onAmoledToggle,
                 )
                 if (liquidGlassNativeTabBarSupported) {
-                    SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_appearance_liquid_glass),
                         description = stringResource(Res.string.settings_appearance_liquid_glass_description),
@@ -133,7 +132,6 @@ internal fun LazyListScope.appearanceSettingsContent(
                         onCheckedChange = onLiquidGlassNativeTabBarToggle,
                     )
                 }
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_appearance_app_icon),
                     description = stringResource(appIconState.selected.labelResource),
@@ -151,7 +149,6 @@ internal fun LazyListScope.appearanceSettingsContent(
                         showAppIconPicker = true
                     },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_appearance_app_language),
                     description = stringResource(selectedAppLanguage.labelRes),
@@ -159,7 +156,6 @@ internal fun LazyListScope.appearanceSettingsContent(
                     onClick = { showLanguageSheet = true },
                 )
                 if (navBarStyleAvailable) {
-                    SettingsGroupDivider(isTablet = isTablet)
                     SettingsNavigationRow(
                         title = stringResource(Res.string.settings_appearance_nav_bar_style),
                         description = if (floatingNavigationGlowSupported && effectiveNavBarStyle != NavBarStyle.CLASSIC) {
@@ -218,16 +214,18 @@ internal fun LazyListScope.appearanceSettingsContent(
     item {
         var showNavigation by remember { mutableStateOf(false) }
         val glowEnabled by ThemeSettingsRepository.navBarGlowEnabled.collectAsStateWithLifecycle()
-        SettingsGroup(isTablet = isTablet) {
+        SettingsGroup {
             if (!isIos) SettingsNavigationRow(
                 title = stringResource(Res.string.settings_appearance_nav_bar_style),
                 description = stringResource(selectedNavBarStyle.labelRes),
+                icon = SettingsIcons.NavigationBar,
                 isTablet = isTablet,
                 onClick = { showNavigation = true },
             )
             if (liquidGlassNativeTabBarSupported) SettingsSwitchRow(
                 title = stringResource(Res.string.settings_appearance_liquid_glass),
                 description = stringResource(Res.string.settings_appearance_liquid_glass_description),
+                icon = SettingsIcons.Appearance,
                 checked = liquidGlassNativeTabBarEnabled, isTablet = isTablet,
                 onCheckedChange = onLiquidGlassNativeTabBarToggle,
             )
@@ -244,31 +242,32 @@ internal fun LazyListScope.appearanceSettingsContent(
             title = stringResource(Res.string.settings_appearance_section_home),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 SettingsNavigationRow(
                     title = stringResource(Res.string.compose_settings_page_homescreen),
                     description = stringResource(Res.string.settings_content_discovery_homescreen_description),
+                    icon = SettingsIcons.Home,
                     isTablet = isTablet,
                     onClick = onHomescreenClick,
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(Res.string.collections_header),
                     description = stringResource(Res.string.settings_content_discovery_collections_description),
+                    icon = SettingsIcons.Collections,
                     isTablet = isTablet,
                     onClick = onCollectionsClick,
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(Res.string.compose_settings_page_continue_watching),
                     description = stringResource(Res.string.settings_appearance_continue_watching_description),
+                    icon = SettingsIcons.History,
                     isTablet = isTablet,
                     onClick = onContinueWatchingClick,
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(Res.string.compose_settings_page_poster_customization),
                     description = stringResource(Res.string.settings_appearance_poster_customization_description),
+                    icon = SettingsIcons.Card,
                     isTablet = isTablet,
                     onClick = onPosterCustomizationClick,
                 )
@@ -280,10 +279,11 @@ internal fun LazyListScope.appearanceSettingsContent(
             title = stringResource(Res.string.settings_appearance_section_streams),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 SettingsNavigationRow(
                     title = stringResource(Res.string.compose_settings_page_streams),
                     description = stringResource(Res.string.compose_settings_root_streams_description),
+                    icon = SettingsIcons.Streams,
                     isTablet = isTablet,
                     onClick = onStreamsClick,
                 )
@@ -295,10 +295,11 @@ internal fun LazyListScope.appearanceSettingsContent(
             title = stringResource(Res.string.settings_appearance_section_detail_page),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 SettingsNavigationRow(
                     title = stringResource(Res.string.compose_settings_page_meta_screen),
                     description = stringResource(Res.string.settings_content_discovery_meta_screen_description),
+                    icon = SettingsIcons.DetailPage,
                     isTablet = isTablet,
                     onClick = onMetaScreenClick,
                 )

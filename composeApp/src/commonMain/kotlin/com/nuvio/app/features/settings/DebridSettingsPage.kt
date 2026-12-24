@@ -12,21 +12,18 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -47,7 +44,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.debrid.DEBRID_PREPARE_INSTANT_PLAYBACK_DEFAULT_LIMIT
 import com.nuvio.app.features.debrid.DebridCredentialValidator
@@ -83,7 +79,6 @@ import kotlinx.serialization.json.Json
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
 import nuvio.composeapp.generated.resources.action_clear
-import nuvio.composeapp.generated.resources.action_delete
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.action_reset
 import nuvio.composeapp.generated.resources.action_save
@@ -132,7 +127,6 @@ import nuvio.composeapp.generated.resources.settings_debrid_section_instant_play
 import nuvio.composeapp.generated.resources.settings_debrid_section_formatting
 import nuvio.composeapp.generated.resources.settings_debrid_section_providers
 import nuvio.composeapp.generated.resources.settings_debrid_section_result_management
-import nuvio.composeapp.generated.resources.settings_debrid_section_title
 import nuvio.composeapp.generated.resources.settings_debrid_max_results
 import nuvio.composeapp.generated.resources.settings_debrid_max_results_desc
 import nuvio.composeapp.generated.resources.settings_debrid_sort_results
@@ -225,51 +219,42 @@ internal fun LazyListScope.debridSettingsContent(
         var showResolverProviderDialog by rememberSaveable { mutableStateOf(false) }
         val resolverProviders = settings.resolverServices.map { it.provider }
         val activeResolverProvider = settings.activeResolverCredential?.provider
-        SettingsSection(
-            title = stringResource(Res.string.settings_debrid_section_title),
-            isTablet = isTablet,
-        ) {
-            SettingsGroup(isTablet = isTablet) {
-                DebridInfoRow(
+        SettingsGroup {
+            SettingsNote(
+                isTablet = isTablet,
+                text = stringResource(Res.string.settings_debrid_experimental_notice),
+            )
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_debrid_cloud_library),
+                description = stringResource(Res.string.settings_debrid_cloud_library_description),
+                checked = settings.canUseCloudLibrary,
+                enabled = settings.hasCloudLibraryProvider,
+                isTablet = isTablet,
+                onCheckedChange = DebridSettingsRepository::setCloudLibraryEnabled,
+            )
+            SettingsSwitchRow(
+                title = stringResource(Res.string.settings_debrid_enable),
+                description = stringResource(Res.string.settings_debrid_enable_description),
+                checked = settings.canResolvePlayableLinks,
+                enabled = settings.hasResolverProvider,
+                isTablet = isTablet,
+                onCheckedChange = DebridSettingsRepository::setLinkResolvingEnabled,
+            )
+            if (settings.canResolvePlayableLinks && resolverProviders.size > 1 && activeResolverProvider != null) {
+                DebridPreferenceRow(
                     isTablet = isTablet,
-                    text = stringResource(Res.string.settings_debrid_experimental_notice),
+                    title = stringResource(Res.string.settings_debrid_resolve_with),
+                    description = stringResource(Res.string.settings_debrid_resolve_with_description),
+                    value = activeResolverProvider.displayName,
+                    enabled = true,
+                    onClick = { showResolverProviderDialog = true },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_debrid_cloud_library),
-                    description = stringResource(Res.string.settings_debrid_cloud_library_description),
-                    checked = settings.canUseCloudLibrary,
-                    enabled = settings.hasCloudLibraryProvider,
+            }
+            if (!settings.hasResolverProvider) {
+                SettingsNote(
                     isTablet = isTablet,
-                    onCheckedChange = DebridSettingsRepository::setCloudLibraryEnabled,
+                    text = stringResource(Res.string.settings_debrid_add_key_first),
                 )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_debrid_enable),
-                    description = stringResource(Res.string.settings_debrid_enable_description),
-                    checked = settings.canResolvePlayableLinks,
-                    enabled = settings.hasResolverProvider,
-                    isTablet = isTablet,
-                    onCheckedChange = DebridSettingsRepository::setLinkResolvingEnabled,
-                )
-                if (settings.canResolvePlayableLinks && resolverProviders.size > 1 && activeResolverProvider != null) {
-                    SettingsGroupDivider(isTablet = isTablet)
-                    DebridPreferenceRow(
-                        isTablet = isTablet,
-                        title = stringResource(Res.string.settings_debrid_resolve_with),
-                        description = stringResource(Res.string.settings_debrid_resolve_with_description),
-                        value = activeResolverProvider.displayName,
-                        enabled = true,
-                        onClick = { showResolverProviderDialog = true },
-                    )
-                }
-                if (!settings.hasResolverProvider) {
-                    SettingsGroupDivider(isTablet = isTablet)
-                    DebridInfoRow(
-                        isTablet = isTablet,
-                        text = stringResource(Res.string.settings_debrid_add_key_first),
-                    )
-                }
             }
         }
 
@@ -296,11 +281,8 @@ internal fun LazyListScope.debridSettingsContent(
             title = stringResource(Res.string.settings_debrid_section_providers),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
-                providers.forEachIndexed { index, provider ->
-                    if (index > 0) {
-                        SettingsGroupDivider(isTablet = isTablet)
-                    }
+            SettingsGroup {
+                providers.forEach { provider ->
                     DebridPreferenceRow(
                         isTablet = isTablet,
                         title = provider.displayName,
@@ -368,7 +350,7 @@ internal fun LazyListScope.debridSettingsContent(
             title = stringResource(Res.string.settings_debrid_section_instant_playback),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_debrid_prepare_instant_playback),
                     description = stringResource(Res.string.settings_debrid_prepare_instant_playback_description),
@@ -382,7 +364,6 @@ internal fun LazyListScope.debridSettingsContent(
                     },
                 )
                 if (prepareEnabled) {
-                    SettingsGroupDivider(isTablet = isTablet)
                     SettingsNavigationRow(
                         title = stringResource(Res.string.settings_debrid_prepare_stream_count),
                         description = prepareCountLabel(prepareLimit),
@@ -414,7 +395,7 @@ internal fun LazyListScope.debridSettingsContent(
             title = stringResource(Res.string.settings_debrid_section_result_management),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 DebridPreferenceRow(
                     isTablet = isTablet,
                     title = stringResource(Res.string.settings_debrid_max_results),
@@ -423,7 +404,6 @@ internal fun LazyListScope.debridSettingsContent(
                     enabled = settings.canResolvePlayableLinks,
                     onClick = { activeStreamPicker = DebridStreamPicker.MAX_RESULTS },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 DebridPreferenceRow(
                     isTablet = isTablet,
                     title = stringResource(Res.string.settings_debrid_sort_results),
@@ -432,7 +412,6 @@ internal fun LazyListScope.debridSettingsContent(
                     enabled = settings.canResolvePlayableLinks,
                     onClick = { activeStreamPicker = DebridStreamPicker.SORT_MODE },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 DebridPreferenceRow(
                     isTablet = isTablet,
                     title = stringResource(Res.string.settings_debrid_per_resolution_limit),
@@ -441,7 +420,6 @@ internal fun LazyListScope.debridSettingsContent(
                     enabled = settings.canResolvePlayableLinks,
                     onClick = { activeStreamPicker = DebridStreamPicker.MAX_PER_RESOLUTION },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 DebridPreferenceRow(
                     isTablet = isTablet,
                     title = stringResource(Res.string.settings_debrid_per_quality_limit),
@@ -450,7 +428,6 @@ internal fun LazyListScope.debridSettingsContent(
                     enabled = settings.canResolvePlayableLinks,
                     onClick = { activeStreamPicker = DebridStreamPicker.MAX_PER_QUALITY },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 DebridPreferenceRow(
                     isTablet = isTablet,
                     title = stringResource(Res.string.settings_debrid_size_range),
@@ -460,7 +437,6 @@ internal fun LazyListScope.debridSettingsContent(
                     onClick = { activeStreamPicker = DebridStreamPicker.SIZE_RANGE },
                 )
                 rows.forEach { row ->
-                    SettingsGroupDivider(isTablet = isTablet)
                     DebridPreferenceRow(
                         isTablet = isTablet,
                         title = row.title,
@@ -490,7 +466,7 @@ internal fun LazyListScope.debridSettingsContent(
             title = stringResource(Res.string.settings_debrid_section_formatting),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 DebridPreferenceRow(
                     isTablet = isTablet,
                     title = stringResource(Res.string.settings_debrid_name_template),
@@ -502,7 +478,6 @@ internal fun LazyListScope.debridSettingsContent(
                     enabled = settings.canResolvePlayableLinks,
                     onClick = { activeTemplateField = DebridTemplateField.NAME },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 DebridPreferenceRow(
                     isTablet = isTablet,
                     title = stringResource(Res.string.settings_debrid_description_template),
@@ -514,7 +489,6 @@ internal fun LazyListScope.debridSettingsContent(
                     enabled = settings.canResolvePlayableLinks,
                     onClick = { activeTemplateField = DebridTemplateField.DESCRIPTION },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 DebridPreferenceRow(
                     isTablet = isTablet,
                     title = stringResource(Res.string.settings_debrid_formatter_reset_title),
@@ -572,9 +546,7 @@ private fun DebridLearnMoreFooter(
             .padding(top = if (isTablet) 4.dp else 0.dp, bottom = if (isTablet) 10.dp else 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        TextButton(onClick = onClick) {
-            Text(stringResource(Res.string.settings_debrid_learn_more))
-        }
+        SettingsPill(stringResource(Res.string.settings_debrid_learn_more), onClick)
     }
 }
 
@@ -769,39 +741,14 @@ private fun DebridPreferenceRow(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val horizontalPadding = if (isTablet) 20.dp else 16.dp
-    val verticalPadding = if (isTablet) 16.dp else 14.dp
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Medium,
-            )
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.Medium,
-        )
-    }
+    SettingsNavigationRow(
+        title = title,
+        description = description,
+        enabled = enabled,
+        isTablet = isTablet,
+        trailingContent = { SettingsRowValue(value) },
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -1849,18 +1796,3 @@ private fun providerCredentialStatus(
         DebridProviderAuthMethod.DeviceCode -> if (credential.isBlank()) notSetLabel else connectedLabel
         DebridProviderAuthMethod.ApiKey -> maskDebridApiKey(credential, notSetLabel)
     }
-
-@Composable
-private fun DebridInfoRow(
-    isTablet: Boolean,
-    text: String,
-) {
-    Text(
-        text = text,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = if (isTablet) 20.dp else 16.dp, vertical = if (isTablet) 14.dp else 12.dp),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}

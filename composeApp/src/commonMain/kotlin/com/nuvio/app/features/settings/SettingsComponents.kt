@@ -1,59 +1,82 @@
 package com.nuvio.app.features.settings
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioTokens
-import com.nuvio.app.core.ui.NuvioActionLabel
-import com.nuvio.app.core.ui.NuvioBackButton
-import com.nuvio.app.core.ui.NuvioSectionLabel
+import com.nuvio.app.core.ui.OpenPageHeader
+import com.nuvio.app.core.ui.fadeUnderHeader
 import com.nuvio.app.core.ui.nuvio
-import com.nuvio.app.core.ui.nuvioConsumePointerEvents
+import com.nuvio.app.core.ui.nuvioSafeBottomPadding
+import com.nuvio.app.core.ui.nuvioTypeScale
+import com.nuvio.app.core.ui.openPageDetailColor
+import com.nuvio.app.core.ui.openPageFrosted
 import com.nuvio.app.features.home.HomeCatalogSettingsItem
+import com.nuvio.app.features.membership.ProfileBackgroundRepository
+import com.nuvio.app.features.profile.ProfilePageBackdrop
+import com.nuvio.app.features.profiles.ProfileBackgroundAppearanceRepository
+import com.nuvio.app.features.profiles.ProfileRepository
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_back
 import nuvio.composeapp.generated.resources.settings_homescreen_collection_with_addon
 import nuvio.composeapp.generated.resources.settings_homescreen_display_name
 import nuvio.composeapp.generated.resources.settings_homescreen_hero_source
@@ -66,47 +89,36 @@ import nuvio.composeapp.generated.resources.settings_homescreen_visible
 import org.jetbrains.compose.resources.stringResource
 import sh.calvin.reorderable.ReorderableCollectionItemScope
 
-@Composable
-private fun SettingsCard(
-    isTablet: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val tokens = MaterialTheme.nuvio
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = tokens.colors.surface,
-        shape = tokens.shapes.card,
-        border = BorderStroke(
-            tokens.borders.hairline,
-            tokens.colors.borderSubtle,
-        ),
-    ) {
-        Column(content = content)
-    }
-}
+/** Space beside a row's own content. The page adds [SettingsPageEdge] outside it. */
+internal fun settingsRowPadding(isTablet: Boolean): Dp = if (isTablet) 20.dp else 16.dp
 
+/** Outside the rows, so that a row's touch ripple reaches further than its text. */
+internal val SettingsPageEdge = 4.dp
+
+private val SettingsIconSize = 24.dp
+private val SettingsIconGap = 20.dp
+
+/** Rows that belong together. They sit straight on the page, without a box around them. */
 @Composable
 internal fun SettingsGroup(
-    isTablet: Boolean,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    SettingsCard(
-        isTablet = isTablet,
-        modifier = modifier,
-    ) {
-        Column(content = content)
-    }
+    Column(modifier.fillMaxWidth(), content = content)
 }
 
+/** Something on a settings page that isn't a row, lined up with the rows around it. */
 @Composable
-internal fun SettingsGroupDivider(isTablet: Boolean) {
-    val tokens = MaterialTheme.nuvio
-    HorizontalDivider(
-        modifier = Modifier.padding(start = if (isTablet) NuvioTokens.Space.s80 - NuvioTokens.Space.s2 else NuvioTokens.Space.s64 + NuvioTokens.Space.s2),
-        thickness = tokens.borders.hairline,
-        color = tokens.colors.borderSubtle,
+internal fun SettingsBlock(
+    isTablet: Boolean,
+    modifier: Modifier = Modifier,
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier.fillMaxWidth().padding(horizontal = settingsRowPadding(isTablet), vertical = 8.dp),
+        verticalArrangement = verticalArrangement,
+        content = content,
     )
 }
 
@@ -115,39 +127,30 @@ internal fun TabletPageHeader(
     title: String,
     showBack: Boolean,
     onBack: () -> Unit,
+    actions: (@Composable RowScope.() -> Unit)? = null,
 ) {
-    val tokens = MaterialTheme.nuvio
-    Box(
-        modifier = Modifier.fillMaxWidth(),
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .nuvioConsumePointerEvents(),
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(tokens.spacing.listGap),
-        ) {
-            if (showBack) {
-                NuvioBackButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .size(36.dp),
-                    shape = tokens.shapes.compactCard,
-                    containerColor = tokens.colors.surface,
-                    contentColor = tokens.colors.textPrimary,
-                    buttonSize = NuvioTokens.Space.s36,
-                    iconSize = tokens.icons.md,
+        if (showBack) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(Res.string.action_back),
+                    tint = MaterialTheme.nuvio.colors.textPrimary,
                 )
             }
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineLarge,
-                color = tokens.colors.textPrimary,
-                fontWeight = FontWeight.SemiBold,
-            )
+        }
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f).padding(start = if (showBack) 4.dp else settingsRowPadding(isTablet = true)),
+            style = MaterialTheme.typography.headlineLarge,
+            color = MaterialTheme.nuvio.colors.textPrimary,
+            fontWeight = FontWeight.Bold,
+        )
+        if (actions != null) {
+            Row(Modifier.clip(CircleShape).background(openPageFrosted).padding(horizontal = 4.dp), content = actions)
         }
     }
 }
@@ -159,39 +162,19 @@ internal fun SettingsSidebarItem(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val tokens = MaterialTheme.nuvio
-    val primary = tokens.colors.accent
-    val background = if (selected) primary.copy(alpha = tokens.opacity.hover) else Color.Transparent
-    val iconChip = if (selected) primary.copy(alpha = tokens.opacity.selected) else Color.Transparent
-    val contentColor = if (selected) tokens.colors.textPrimary else tokens.colors.textMuted
-
+    val contentColor = if (selected) MaterialTheme.nuvio.colors.textPrimary else openPageDetailColor
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = tokens.spacing.listGap, vertical = NuvioTokens.Space.s2)
-            .background(background, RoundedCornerShape(NuvioTokens.Space.s10))
-            .clickable(onClick = onClick)
-            .padding(horizontal = tokens.spacing.screenHorizontal, vertical = tokens.spacing.listGap),
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .clip(CircleShape)
+            .background(if (selected) openPageFrosted else Color.Transparent)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Surface(
-            modifier = Modifier.size(tokens.icons.xl),
-            color = iconChip,
-            shape = RoundedCornerShape(NuvioTokens.Radius.md),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (selected) primary else contentColor,
-                )
-            }
-        }
-        Spacer(modifier = Modifier.width(tokens.spacing.listGap))
+        Icon(icon, contentDescription = null, modifier = Modifier.size(SettingsIconSize), tint = contentColor)
+        Spacer(Modifier.width(SettingsIconGap))
         Text(
             text = label,
             style = MaterialTheme.typography.bodyLarge,
@@ -208,23 +191,28 @@ internal fun SettingsSection(
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val tokens = MaterialTheme.nuvio
     Column {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = NuvioTokens.Radius.card),
+                .padding(horizontal = settingsRowPadding(isTablet)),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            NuvioSectionLabel(text = title)
+            Text(
+                title,
+                modifier = Modifier.weight(1f, fill = false).semantics { heading() },
+                style = MaterialTheme.nuvioTypeScale.bodySm,
+                fontWeight = FontWeight.SemiBold,
+                color = openPageDetailColor,
+            )
             Row(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
                 content = actions,
             )
         }
-        Spacer(modifier = Modifier.height(if (isTablet) tokens.spacing.listGap else NuvioTokens.Space.s10))
+        Spacer(modifier = Modifier.height(4.dp))
         content()
     }
 }
@@ -234,82 +222,20 @@ internal fun SettingsNavigationRow(
     title: String,
     description: String?,
     icon: ImageVector? = null,
-    iconPainter: Painter? = null,
     enabled: Boolean = true,
     isTablet: Boolean,
     trailingContent: (@Composable RowScope.() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    val tokens = MaterialTheme.nuvio
-    val iconSize = if (isTablet) 42.dp else 36.dp
-    val verticalPadding = if (isTablet) 16.dp else 14.dp
-    val horizontalPadding = if (isTablet) 20.dp else 16.dp
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = horizontalPadding, vertical = verticalPadding)
-            .alpha(if (enabled) NuvioTokens.Opacity.visible else tokens.opacity.medium),
-        horizontalArrangement = Arrangement.Start,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 12.dp)
-                .widthIn(max = if (isTablet) 560.dp else Dp.Unspecified),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (icon != null || iconPainter != null) {
-                Surface(
-                    modifier = Modifier.size(iconSize),
-                    color = tokens.colors.textPrimary.copy(alpha = 0.10f),
-                    shape = tokens.shapes.compactCard,
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (iconPainter != null) {
-                            androidx.compose.foundation.Image(
-                                painter = iconPainter,
-                                contentDescription = null,
-                                modifier = Modifier.size(if (isTablet) 28.dp else 24.dp),
-                                contentScale = ContentScale.Fit,
-                            )
-                        } else if (icon != null) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = tokens.colors.textPrimary,
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.width(if (isTablet) 16.dp else 14.dp))
-            }
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = tokens.colors.textPrimary,
-                    fontWeight = FontWeight.Medium,
-                )
-                if (!description.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = tokens.colors.textMuted,
-                        modifier = Modifier.alpha(0.92f),
-                    )
-                }
-            }
-        }
-        trailingContent?.invoke(this)
-    }
+    SettingsRow(
+        title = title,
+        description = description,
+        icon = icon,
+        enabled = enabled,
+        isTablet = isTablet,
+        modifier = Modifier.clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        trailingContent = trailingContent,
+    )
 }
 
 @Composable
@@ -322,68 +248,189 @@ internal fun SettingsSwitchRow(
     isTablet: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    val tokens = MaterialTheme.nuvio
-    val verticalPadding = if (isTablet) 16.dp else 14.dp
-    val horizontalPadding = if (isTablet) 20.dp else 16.dp
+    SettingsRow(
+        title = title,
+        description = description,
+        icon = icon,
+        enabled = enabled,
+        isTablet = isTablet,
+        modifier = Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange),
+        trailingContent = { SettingsSwitch(checked = checked, onCheckedChange = null, enabled = enabled) },
+    )
+}
 
+@Composable
+private fun SettingsRow(
+    title: String,
+    description: String?,
+    icon: ImageVector?,
+    enabled: Boolean,
+    isTablet: Boolean,
+    modifier: Modifier,
+    trailingContent: (@Composable RowScope.() -> Unit)?,
+) {
+    val tokens = MaterialTheme.nuvio
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(enabled = enabled) { onCheckedChange(!checked) }
-            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-        horizontalArrangement = Arrangement.Start,
+            .clip(tokens.shapes.compactCard)
+            .then(modifier)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = settingsRowPadding(isTablet), vertical = if (isTablet) 11.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) {
-            Surface(
-                modifier = Modifier.size(if (isTablet) 42.dp else 36.dp),
-                color = tokens.colors.accent.copy(alpha = tokens.opacity.pressed),
-                shape = tokens.shapes.compactCard,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = if (checked) tokens.colors.accent else tokens.colors.textPrimary,
-                        modifier = Modifier.size(24.dp),
-                    )
+        Row(
+            Modifier.weight(1f).alpha(if (enabled) NuvioTokens.Opacity.visible else tokens.opacity.medium),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                Icon(icon, contentDescription = null, modifier = Modifier.size(SettingsIconSize), tint = tokens.colors.textPrimary)
+                Spacer(Modifier.width(SettingsIconGap))
+            }
+            Column(Modifier.widthIn(max = if (isTablet) 560.dp else Dp.Unspecified)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = tokens.colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (!description.isNullOrBlank()) {
+                    Text(text = description, style = MaterialTheme.typography.bodyMedium, color = openPageDetailColor)
                 }
             }
-            Spacer(modifier = Modifier.width(if (isTablet) 16.dp else 14.dp))
         }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 12.dp)
-                .widthIn(max = if (isTablet) 560.dp else Dp.Unspecified)
-                .alpha(if (enabled) NuvioTokens.Opacity.visible else tokens.opacity.medium),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = tokens.colors.textPrimary,
-                fontWeight = FontWeight.Medium,
-            )
-            if (!description.isNullOrBlank()) {
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.colors.textMuted,
+        if (trailingContent != null) {
+            Spacer(Modifier.width(16.dp))
+            trailingContent()
+        }
+    }
+}
+
+/** White on the blurred banner whatever the theme's accent is, so it always stands out. */
+@Composable
+internal fun SettingsSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, enabled: Boolean = true) {
+    val colors = MaterialTheme.nuvio.colors
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        enabled = enabled,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = colors.background,
+            checkedTrackColor = colors.textPrimary,
+            checkedBorderColor = Color.Transparent,
+            uncheckedThumbColor = colors.textPrimary,
+            uncheckedTrackColor = colors.textPrimary.copy(alpha = 0.26f),
+            uncheckedBorderColor = Color.Transparent,
+        ),
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SettingsSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    steps: Int = 0,
+    onValueChangeFinished: (() -> Unit)? = null,
+) {
+    val white = MaterialTheme.nuvio.colors.textPrimary
+    val colors = SliderDefaults.colors(
+        activeTrackColor = white,
+        inactiveTrackColor = white.copy(alpha = 0.22f),
+        disabledActiveTrackColor = white,
+        disabledInactiveTrackColor = white.copy(alpha = 0.22f),
+        activeTickColor = Color.Transparent,
+        inactiveTickColor = Color.Transparent,
+        disabledActiveTickColor = Color.Transparent,
+        disabledInactiveTickColor = Color.Transparent,
+    )
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth(),
+        enabled = enabled,
+        valueRange = valueRange,
+        steps = steps,
+        onValueChangeFinished = onValueChangeFinished,
+        thumb = { Box(Modifier.size(22.dp).clip(CircleShape).background(white)) },
+        track = { state ->
+            SliderDefaults.Track(state, Modifier.height(5.dp), enabled = enabled, colors = colors, drawStopIndicator = null, thumbTrackGapSize = 0.dp)
+        },
+    )
+}
+
+/** Frosted instead of filled, so the page's artwork still shows through a field. */
+@Composable
+internal fun settingsTextFieldColors(): TextFieldColors {
+    val colors = MaterialTheme.nuvio.colors
+    return OutlinedTextFieldDefaults.colors(
+        focusedTextColor = colors.textPrimary,
+        unfocusedTextColor = colors.textPrimary,
+        focusedContainerColor = openPageFrosted,
+        unfocusedContainerColor = openPageFrosted,
+        disabledContainerColor = openPageFrosted,
+        errorContainerColor = openPageFrosted,
+        focusedBorderColor = colors.textPrimary.copy(alpha = 0.72f),
+        unfocusedBorderColor = Color.Transparent,
+        disabledBorderColor = Color.Transparent,
+        focusedLabelColor = colors.textPrimary,
+        unfocusedLabelColor = openPageDetailColor,
+        focusedPlaceholderColor = openPageDetailColor,
+        unfocusedPlaceholderColor = openPageDetailColor,
+        focusedTrailingIconColor = openPageDetailColor,
+        unfocusedTrailingIconColor = openPageDetailColor,
+        cursorColor = colors.textPrimary,
+    )
+}
+
+/** The blurred profile banner behind every settings page. */
+@Composable
+internal fun SettingsBackdrop() {
+    val profile = ProfileRepository.state.collectAsStateWithLifecycle().value.activeProfile
+    LaunchedEffect(Unit) { ProfileBackgroundRepository.ensureLoaded() }
+    LaunchedEffect(profile?.profileIndex) {
+        profile?.profileIndex?.let(ProfileBackgroundAppearanceRepository::ensureLoaded)
+    }
+    ProfilePageBackdrop()
+}
+
+/** The rows of a settings page under a [header] that stays in place. The page's caller draws the backdrop. */
+@Composable
+internal fun SettingsPageList(
+    listState: LazyListState,
+    header: @Composable ColumnScope.() -> Unit,
+    content: LazyListScope.() -> Unit,
+) {
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.nuvio.colors.textPrimary) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.align(Alignment.TopCenter).widthIn(max = 720.dp).fillMaxSize()) {
+                header()
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().fadeUnderHeader(listState),
+                    contentPadding = PaddingValues(
+                        start = SettingsPageEdge, end = SettingsPageEdge, top = 12.dp, bottom = nuvioSafeBottomPadding(24.dp),
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    content = content,
                 )
             }
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            enabled = enabled,
-            modifier = Modifier.padding(start = 4.dp),
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = tokens.colors.onAccent,
-                checkedTrackColor = tokens.colors.accent,
-                uncheckedThumbColor = tokens.colors.textMuted,
-                uncheckedTrackColor = tokens.colors.borderDefault,
-            ),
+    }
+}
+
+/** A settings page that opens on its own rather than inside [SettingsScreen]. */
+@Composable
+internal fun SettingsFullScreenPage(title: String, onBack: () -> Unit, content: LazyListScope.() -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        SettingsBackdrop()
+        SettingsPageList(
+            listState = rememberLazyListState(),
+            header = { OpenPageHeader(title = title, onBack = onBack, titleMaxLines = 2) },
+            content = content,
         )
     }
 }
@@ -400,8 +447,8 @@ internal fun HomescreenCatalogRow(
     onPinnedDragAttempt: () -> Unit = {},
 ) {
     val tokens = MaterialTheme.nuvio
-    val horizontalPadding = if (isTablet) 20.dp else 16.dp
-    val verticalPadding = if (isTablet) 18.dp else 16.dp
+    val horizontalPadding = settingsRowPadding(isTablet)
+    val verticalPadding = 10.dp
     val hapticFeedback = LocalHapticFeedback.current
 
     Column(
@@ -438,7 +485,7 @@ internal fun HomescreenCatalogRow(
                         item.addonName
                     },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.colors.textMuted,
+                    color = openPageDetailColor,
                 )
                 Text(
                     text = buildString {
@@ -466,23 +513,14 @@ internal fun HomescreenCatalogRow(
                         }
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = tokens.colors.textMuted,
+                    color = openPageDetailColor,
                 )
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Switch(
-                    checked = item.enabled,
-                    onCheckedChange = onEnabledChange,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = tokens.colors.onAccent,
-                        checkedTrackColor = tokens.colors.accent,
-                        uncheckedThumbColor = tokens.colors.textMuted,
-                        uncheckedTrackColor = tokens.colors.borderDefault,
-                    ),
-                )
+                SettingsSwitch(checked = item.enabled, onCheckedChange = onEnabledChange)
                 if (item.isPinnedToTop) {
                     IconButton(
                         onClick = onPinnedDragAttempt,
@@ -490,7 +528,7 @@ internal fun HomescreenCatalogRow(
                         Icon(
                             imageVector = Icons.Rounded.Lock,
                             contentDescription = stringResource(Res.string.settings_homescreen_pinned),
-                            tint = tokens.colors.textMuted.copy(alpha = tokens.opacity.medium),
+                            tint = openPageDetailColor.copy(alpha = tokens.opacity.medium),
                         )
                     }
                 } else {
@@ -510,7 +548,7 @@ internal fun HomescreenCatalogRow(
                         Icon(
                             imageVector = Icons.Rounded.Menu,
                             contentDescription = stringResource(Res.string.settings_homescreen_reorder),
-                            tint = tokens.colors.textMuted,
+                            tint = openPageDetailColor,
                         )
                     }
                 }
@@ -521,20 +559,15 @@ internal fun HomescreenCatalogRow(
             Column(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                OutlinedTextField(
+                TextField(
                     value = item.customTitle,
                     onValueChange = onTitleChange,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     label = { Text(stringResource(Res.string.settings_homescreen_display_name)) },
                     placeholder = { Text(item.defaultTitle) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = tokens.colors.borderFocus.copy(alpha = tokens.opacity.strong),
-                        unfocusedBorderColor = tokens.colors.borderDefault.copy(alpha = tokens.opacity.medium),
-                        focusedContainerColor = tokens.colors.surface,
-                        unfocusedContainerColor = tokens.colors.surface,
-                        disabledContainerColor = tokens.colors.surface,
-                    ),
+                    shape = tokens.shapes.compactCard,
+                    colors = settingsTextFieldColors(),
                 )
             }
         }

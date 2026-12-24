@@ -19,7 +19,7 @@ import org.jetbrains.compose.resources.stringResource
 internal fun VideoEnhancementSettings(isTablet: Boolean, selected: VideoEnhancement, enabled: Boolean) {
     var show by remember { mutableStateOf(false) }
     SettingsSection(title = stringResource(Res.string.enhancement_title), isTablet = isTablet) {
-        SettingsGroup(isTablet = isTablet) {
+        SettingsGroup {
             SettingsNavigationRow(title = stringResource(Res.string.enhancement_mode),
                 description = stringResource(if (enabled) selected.label else Res.string.enhancement_unavailable),
                 isTablet = isTablet, enabled = enabled, onClick = { show = true })

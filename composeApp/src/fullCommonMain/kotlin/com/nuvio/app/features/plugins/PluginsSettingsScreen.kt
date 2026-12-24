@@ -1,12 +1,10 @@
 package com.nuvio.app.features.plugins
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,25 +12,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,30 +37,35 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.EntryButton
 import com.nuvio.app.core.ui.NuvioIconActionButton
-import com.nuvio.app.core.ui.NuvioInfoBadge
-import com.nuvio.app.core.ui.NuvioInputField
-import com.nuvio.app.core.ui.NuvioPrimaryButton
-import com.nuvio.app.core.ui.NuvioSectionLabel
-import com.nuvio.app.core.ui.NuvioSurfaceCard
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.nuvioTypeScale
+import com.nuvio.app.core.ui.openPageDetailColor
 import com.nuvio.app.features.plugins.runtime.PluginRuntime
+import com.nuvio.app.features.settings.SettingsBlock
+import com.nuvio.app.features.settings.SettingsChoice
+import com.nuvio.app.features.settings.SettingsChoices
+import com.nuvio.app.features.settings.SettingsDraggableSurface
+import com.nuvio.app.features.settings.SettingsGroup
+import com.nuvio.app.features.settings.SettingsIcons
+import com.nuvio.app.features.settings.SettingsSection
+import com.nuvio.app.features.settings.SettingsSwitch
+import com.nuvio.app.features.settings.SettingsSwitchRow
+import com.nuvio.app.features.settings.SettingsTextAction
+import com.nuvio.app.features.settings.settingsRowPadding
+import com.nuvio.app.features.settings.settingsTextFieldColors
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
-import nuvio.composeapp.generated.resources.plugins_badge_disabled
-import nuvio.composeapp.generated.resources.plugins_badge_enabled
 import nuvio.composeapp.generated.resources.plugins_badge_providers
 import nuvio.composeapp.generated.resources.plugins_badge_refreshing
-import nuvio.composeapp.generated.resources.plugins_badge_repos
 import nuvio.composeapp.generated.resources.plugins_button_install_repo
 import nuvio.composeapp.generated.resources.plugins_button_installing
 import nuvio.composeapp.generated.resources.plugins_button_test_provider
-import nuvio.composeapp.generated.resources.plugins_button_testing
-import nuvio.composeapp.generated.resources.plugins_cd_delete_repo
-import nuvio.composeapp.generated.resources.plugins_cd_refresh_repo
 import nuvio.composeapp.generated.resources.plugins_empty_providers
 import nuvio.composeapp.generated.resources.plugins_enable_globally_desc
 import nuvio.composeapp.generated.resources.plugins_enable_globally_title
@@ -89,10 +83,6 @@ import nuvio.composeapp.generated.resources.plugins_provider_not_installed
 import nuvio.composeapp.generated.resources.plugins_provider_version
 import nuvio.composeapp.generated.resources.plugins_repo_fallback_label
 import nuvio.composeapp.generated.resources.plugins_repo_version
-import nuvio.composeapp.generated.resources.plugins_section_add_repo
-import nuvio.composeapp.generated.resources.plugins_section_installed_repos
-import nuvio.composeapp.generated.resources.plugins_section_overview
-import nuvio.composeapp.generated.resources.plugins_section_providers
 import nuvio.composeapp.generated.resources.plugins_test_error_title
 import nuvio.composeapp.generated.resources.plugins_test_failed
 import nuvio.composeapp.generated.resources.plugins_test_results_count
@@ -101,7 +91,6 @@ import sh.calvin.reorderable.ReorderableColumn
 
 private enum class PluginContentFilter { ALL, ANIME, TORRENTS, HENTAI, MANGA }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PluginsSettingsPageContent(
     modifier: Modifier = Modifier,
@@ -178,318 +167,253 @@ fun PluginsSettingsPageContent(
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        NuvioSurfaceCard {
+        SettingsGroup {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = settingsRowPadding(isTablet = false), end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Providers", style = MaterialTheme.typography.titleLarge)
-                    Text(
-                        "${sortedScrapers.size} providers · ${sortedRepos.size} repositories",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                RowText(
+                    title = "Providers",
+                    detail = "${sortedScrapers.size} providers · ${sortedRepos.size} repositories",
+                    modifier = Modifier.weight(1f),
+                )
+                if (sortedRepos.isNotEmpty()) {
+                    NuvioIconActionButton(
+                        icon = SettingsIcons.Update,
+                        contentDescription = "Update all plugins",
+                        onClick = { PluginRepository.refreshAll() },
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (sortedRepos.isNotEmpty()) {
-                        NuvioIconActionButton(
-                            icon = Icons.Rounded.Refresh,
-                            contentDescription = "Update all plugins",
-                            tint = MaterialTheme.colorScheme.primary,
-                            onClick = { PluginRepository.refreshAll() },
-                        )
-                    }
-                    NuvioIconActionButton(
-                        icon = Icons.Rounded.Settings,
-                        contentDescription = "Plugin settings",
-                        tint = MaterialTheme.colorScheme.primary,
-                        onClick = { showPluginSettings = !showPluginSettings },
-                    )
-                    NuvioIconActionButton(
-                        icon = Icons.Rounded.Link,
-                        contentDescription = "Plugin manifest URL",
-                        tint = MaterialTheme.colorScheme.primary,
-                        onClick = { showManifestUrl = !showManifestUrl },
-                    )
-                }
+                NuvioIconActionButton(
+                    icon = SettingsIcons.Advanced,
+                    contentDescription = "Plugin settings",
+                    onClick = { showPluginSettings = !showPluginSettings },
+                )
+                NuvioIconActionButton(
+                    icon = SettingsIcons.Link,
+                    contentDescription = "Plugin manifest URL",
+                    onClick = { showManifestUrl = !showManifestUrl },
+                )
             }
             if (showPluginSettings) {
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Spacer(modifier = Modifier.height(12.dp))
-                PluginToggleRow(
+                SettingsSwitchRow(
                     title = stringResource(Res.string.plugins_enable_globally_title),
                     description = stringResource(Res.string.plugins_enable_globally_desc),
                     checked = uiState.pluginsEnabled,
+                    isTablet = false,
                     onCheckedChange = PluginRepository::setPluginsEnabled,
                 )
-                Spacer(modifier = Modifier.height(10.dp))
-                PluginToggleRow(
+                SettingsSwitchRow(
                     title = stringResource(Res.string.plugins_group_by_repo_title),
                     description = stringResource(Res.string.plugins_group_by_repo_desc),
                     checked = uiState.groupStreamsByRepository,
+                    isTablet = false,
                     onCheckedChange = PluginRepository::setGroupStreamsByRepository,
                 )
             }
             if (showManifestUrl) {
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Spacer(modifier = Modifier.height(12.dp))
-                NuvioInputField(
-                    value = repositoryUrl,
-                    onValueChange = { repositoryUrl = it; message = null },
-                    placeholder = stringResource(Res.string.plugins_input_manifest_placeholder),
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                NuvioPrimaryButton(
-                    text = if (isAdding) stringResource(Res.string.plugins_button_installing)
-                    else stringResource(Res.string.plugins_button_install_repo),
-                    enabled = repositoryUrl.isNotBlank() && !isAdding && installingOfficial == null,
-                    onClick = {
-                        val requested = repositoryUrl.trim()
-                        if (requested.isBlank()) {
-                            message = enterRepoUrlError
-                            return@NuvioPrimaryButton
-                        }
-                        isAdding = true
-                        message = null
-                        coroutineScope.launch {
-                            when (val result = PluginRepository.addRepository(requested)) {
-                                is AddPluginRepositoryResult.Success -> {
-                                    repositoryUrl = ""
-                                    message = installedTemplate.replace("%1\$s", result.repository.name)
-                                }
-                                is AddPluginRepositoryResult.Error -> message = result.message
+                SettingsBlock(isTablet = false, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = repositoryUrl,
+                        onValueChange = { repositoryUrl = it; message = null },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        shape = MaterialTheme.nuvio.shapes.compactCard,
+                        placeholder = { Text(stringResource(Res.string.plugins_input_manifest_placeholder)) },
+                        colors = settingsTextFieldColors(),
+                    )
+                    EntryButton(
+                        text = if (isAdding) stringResource(Res.string.plugins_button_installing)
+                        else stringResource(Res.string.plugins_button_install_repo),
+                        enabled = repositoryUrl.isNotBlank() && !isAdding && installingOfficial == null,
+                        onClick = {
+                            val requested = repositoryUrl.trim()
+                            if (requested.isBlank()) {
+                                message = enterRepoUrlError
+                                return@EntryButton
                             }
-                            isAdding = false
-                        }
-                    },
-                )
-                message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                            isAdding = true
+                            message = null
+                            coroutineScope.launch {
+                                when (val result = PluginRepository.addRepository(requested)) {
+                                    is AddPluginRepositoryResult.Success -> {
+                                        repositoryUrl = ""
+                                        message = installedTemplate.replace("%1\$s", result.repository.name)
+                                    }
+                                    is AddPluginRepositoryResult.Error -> message = result.message
+                                }
+                                isAdding = false
+                            }
+                        },
+                    )
+                    message?.let { DetailText(it) }
+                }
             }
         }
 
-        NuvioSectionLabel("Official repositories")
-        OfficialPluginRepository.entries.forEach { entry ->
-            val installed = officialRepos[entry]
-            OfficialRepositoryCard(
-                repository = entry,
-                installed = installed,
-                onRefresh = { url -> PluginRepository.refreshRepository(url, pushAfterRefresh = true) },
-                onRemove = { url -> PluginRepository.removeRepository(url) },
-                actionLabel = when {
-                    installingOfficial == entry -> "Installing…"
-                    installed != null -> "Installed"
-                    else -> "Install"
-                },
-                busy = installingOfficial == entry,
-                enabled = installingOfficial == null && !isAdding,
-                onAction = if (installed != null) null else {
-                    {
-                        installingOfficial = entry
-                        officialMessage = null
-                        coroutineScope.launch {
-                            try {
-                                officialMessage = when (val result = PluginRepository.addRepository(entry.manifestUrl)) {
-                                    is AddPluginRepositoryResult.Success -> "Repository installed. Enable the providers you want to use below."
-                                    is AddPluginRepositoryResult.Error -> result.message
+        SettingsSection(title = "Official repositories", isTablet = false) {
+            OfficialPluginRepository.entries.forEach { entry ->
+                val installed = officialRepos[entry]
+                OfficialRepositoryCard(
+                    repository = entry,
+                    installed = installed,
+                    onRefresh = { url -> PluginRepository.refreshRepository(url, pushAfterRefresh = true) },
+                    onRemove = { url -> PluginRepository.removeRepository(url) },
+                    actionLabel = when {
+                        installingOfficial == entry -> "Installing…"
+                        installed != null -> "Installed"
+                        else -> "Install"
+                    },
+                    busy = installingOfficial == entry,
+                    enabled = installingOfficial == null && !isAdding,
+                    onAction = if (installed != null) null else {
+                        {
+                            installingOfficial = entry
+                            officialMessage = null
+                            coroutineScope.launch {
+                                try {
+                                    officialMessage = when (val result = PluginRepository.addRepository(entry.manifestUrl)) {
+                                        is AddPluginRepositoryResult.Success -> "Repository installed. Enable the providers you want to use below."
+                                        is AddPluginRepositoryResult.Error -> result.message
+                                    }
+                                } finally {
+                                    installingOfficial = null
                                 }
-                            } finally {
-                                installingOfficial = null
                             }
                         }
-                    }
-                },
-            )
-        }
-        officialMessage?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
+                )
+            }
+            officialMessage?.let { SettingsBlock(isTablet = false) { DetailText(it) } }
         }
 
         if (otherRepos.isNotEmpty()) {
-            NuvioSectionLabel("Other repositories")
-            otherRepos.forEach { repo ->
-                NuvioSurfaceCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Top,
+            SettingsSection(title = "Other repositories", isTablet = false) {
+                otherRepos.forEach { repo ->
+                    RepositoryRow(
+                        title = repo.name,
+                        details = listOfNotNull(
+                            repo.version?.let { stringResource(Res.string.plugins_repo_version, it) },
+                            stringResource(Res.string.plugins_badge_providers, repo.scraperCount),
+                            if (repo.isRefreshing) stringResource(Res.string.plugins_badge_refreshing) else null,
+                        ).joinToString(" · "),
+                        official = officialPluginRepositoryFor(repo.manifestUrl) != null,
+                        errorMessage = repo.errorMessage,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = repo.name,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            repo.version?.let { version ->
-                                Text(
-                                    text = stringResource(Res.string.plugins_repo_version, version),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            NuvioIconActionButton(
-                                icon = Icons.Rounded.Refresh,
-                                contentDescription = stringResource(Res.string.plugins_cd_refresh_repo),
-                                tint = MaterialTheme.colorScheme.primary,
-                                onClick = { PluginRepository.refreshRepository(repo.manifestUrl, pushAfterRefresh = true) },
-                            )
-                            NuvioIconActionButton(
-                                icon = Icons.Rounded.Delete,
-                                contentDescription = stringResource(Res.string.plugins_cd_delete_repo),
-                                tint = MaterialTheme.colorScheme.error,
-                                onClick = { PluginRepository.removeRepository(repo.manifestUrl) },
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(14.dp))
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        if (officialPluginRepositoryFor(repo.manifestUrl) != null) {
-                            OfficialRepositoryBadge()
-                        }
-                        NuvioInfoBadge(text = stringResource(Res.string.plugins_badge_providers, repo.scraperCount))
-                        if (repo.isRefreshing) {
-                            NuvioInfoBadge(text = stringResource(Res.string.plugins_badge_refreshing))
-                        }
-                    }
-                    repo.errorMessage?.let { errorMessage ->
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = errorMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.error,
+                        RepositoryActions(
+                            onRefresh = { PluginRepository.refreshRepository(repo.manifestUrl, pushAfterRefresh = true) },
+                            onRemove = { PluginRepository.removeRepository(repo.manifestUrl) },
                         )
                     }
                 }
             }
         }
 
-        NuvioSectionLabel("Providers")
-        NuvioSurfaceCard {
-            Text(
-                text = "Choose the providers Anivio can use to find streams and chapters.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        ProviderFilterChips(
-            selected = providerFilter,
-            onSelected = { providerFilter = it },
-        )
-        if (sortedScrapers.isEmpty()) {
-            NuvioSurfaceCard {
-                Text(
-                    text = stringResource(Res.string.plugins_empty_providers),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        SettingsSection(title = "Providers", isTablet = false) {
+            SettingsBlock(isTablet = false, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                DetailText("Choose the providers Anivio can use to find streams and chapters.")
+                ProviderFilterChoices(
+                    selected = providerFilter,
+                    onSelected = { providerFilter = it },
                 )
+                if (sortedScrapers.isEmpty()) {
+                    DetailText(stringResource(Res.string.plugins_empty_providers))
+                }
             }
-        } else {
-            scrapersByRepo.forEach { (repoUrl, scrapers) ->
-                val repositoryName = repositoryNameByUrl[repoUrl]
-                    ?: repoUrl.fallbackRepositoryLabel(repoFallbackLabel)
-                NuvioSurfaceCard {
+        }
+        scrapersByRepo.forEach { (repoUrl, scrapers) ->
+            val repositoryName = repositoryNameByUrl[repoUrl]
+                ?: repoUrl.fallbackRepositoryLabel(repoFallbackLabel)
+            SettingsGroup {
+                Row(
+                    modifier = Modifier.padding(horizontal = settingsRowPadding(isTablet = false)),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         text = repositoryName,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.nuvio.colors.textPrimary,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (officialPluginRepositoryFor(repoUrl) != null) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        OfficialRepositoryBadge()
+                    if (officialPluginRepositoryFor(repoUrl) != null) OfficialRepositoryBadge()
+                }
+                val groups = if (scrapers.all { it.manga }) listOf(null to scrapers) else scrapers.inGroups()
+                groups.forEachIndexed { index, (group, members) ->
+                    val closed = group == ProviderGroup.Hentai && !adultConfirmed && members.none { it.enabled }
+                    if (group != null) {
+                        Spacer(modifier = Modifier.height(if (index > 0) 16.dp else 8.dp))
+                        ProviderGroupHeader(group, members, closed, onShow = { askAge = true })
                     }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    val groups = if (scrapers.all { it.manga }) listOf(null to scrapers) else scrapers.inGroups()
-                    groups.forEachIndexed { index, (group, members) ->
-                        val closed = group == ProviderGroup.Hentai && !adultConfirmed && members.none { it.enabled }
-                        if (group != null) {
-                            if (index > 0) Spacer(modifier = Modifier.height(20.dp))
-                            ProviderGroupHeader(group, members, closed, onShow = { askAge = true })
-                            if (!closed) Spacer(modifier = Modifier.height(10.dp))
-                        }
-                        if (closed) return@forEachIndexed
-                        key(group) {
-                            ReorderableColumn(
-                                list = members,
-                                onSettle = { from, to ->
-                                    if (from != to) {
-                                        PluginRepository.moveScraperTo(members[from].id, members[to].id)
-                                    }
-                                },
-                                onMove = {
-                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                },
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) { _, scraper, isDragging ->
-                                key(scraper.id) {
-                                    ReorderableItem {
-                                        val elevation by animateDpAsState(if (isDragging) 6.dp else 0.dp)
-                                        Surface(
-                                            color = MaterialTheme.nuvio.colors.surface,
-                                            shadowElevation = elevation,
-                                            shape = RoundedCornerShape(12.dp),
-                                        ) {
-                                            ProviderRow(
-                                                modifier = Modifier.longPressDraggableHandle(
-                                                    onDragStarted = {
-                                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    },
-                                                ),
-                                                scraper = scraper,
-                                                results = testResults[scraper.id],
-                                                detailsExpanded = expandedScraperId == scraper.id,
-                                                onToggleDetails = {
-                                                    if (!isDragging) {
-                                                        expandedScraperId = if (expandedScraperId == scraper.id) null else scraper.id
-                                                    }
+                    if (closed) return@forEachIndexed
+                    key(group) {
+                        ReorderableColumn(
+                            list = members,
+                            onSettle = { from, to ->
+                                if (from != to) {
+                                    PluginRepository.moveScraperTo(members[from].id, members[to].id)
+                                }
+                            },
+                            onMove = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            },
+                        ) { _, scraper, isDragging ->
+                            key(scraper.id) {
+                                ReorderableItem {
+                                    SettingsDraggableSurface(isDragging) {
+                                        ProviderRow(
+                                            modifier = Modifier.longPressDraggableHandle(
+                                                onDragStarted = {
+                                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 },
-                                                isTesting = testingScraperId == scraper.id,
-                                                testEnabled = !scraper.manga && scraper.enabled && scraper.code.isNotBlank(),
-                                                onTest = {
-                                                    testingScraperId = scraper.id
+                                            ),
+                                            scraper = scraper,
+                                            results = testResults[scraper.id],
+                                            detailsExpanded = expandedScraperId == scraper.id,
+                                            onToggleDetails = {
+                                                if (!isDragging) {
+                                                    expandedScraperId = if (expandedScraperId == scraper.id) null else scraper.id
+                                                }
+                                            },
+                                            isTesting = testingScraperId == scraper.id,
+                                            testEnabled = !scraper.manga && scraper.enabled && scraper.code.isNotBlank(),
+                                            onTest = {
+                                                testingScraperId = scraper.id
+                                                coroutineScope.launch {
+                                                    PluginRepository.testScraper(scraper.id)
+                                                        .onSuccess { testResults[scraper.id] = it }
+                                                        .onFailure { error ->
+                                                            testResults[scraper.id] = listOf(
+                                                                PluginRuntimeResult(
+                                                                    title = testErrorTitle,
+                                                                    name = error.message ?: testFailedDefault,
+                                                                    url = "about:error",
+                                                                ),
+                                                            )
+                                                        }
+                                                    testingScraperId = null
+                                                }
+                                            },
+                                            onToggle = { PluginRepository.toggleScraper(scraper.id, it) },
+                                            onConfigure = if (scraper.hasSettings && scraper.enabled && scraper.code.isNotBlank()) {
+                                                {
                                                     coroutineScope.launch {
-                                                        PluginRepository.testScraper(scraper.id)
-                                                            .onSuccess { testResults[scraper.id] = it }
-                                                            .onFailure { error ->
-                                                                testResults[scraper.id] = listOf(
-                                                                    PluginRuntimeResult(
-                                                                        title = testErrorTitle,
-                                                                        name = error.message ?: testFailedDefault,
-                                                                        url = "about:error",
-                                                                    ),
-                                                                )
-                                                            }
-                                                        testingScraperId = null
-                                                    }
-                                                },
-                                                onToggle = { PluginRepository.toggleScraper(scraper.id, it) },
-                                                onConfigure = if (scraper.hasSettings && scraper.enabled && scraper.code.isNotBlank()) {
-                                                    {
-                                                        coroutineScope.launch {
-                                                            val layout = PluginRuntime.getPluginSettingsLayout(scraper.code, scraper.id)
-                                                            if (layout != null) {
-                                                                configuringScraper = scraper
-                                                                configuringLayout = layout
-                                                            }
+                                                        val layout = PluginRuntime.getPluginSettingsLayout(scraper.code, scraper.id)
+                                                        if (layout != null) {
+                                                            configuringScraper = scraper
+                                                            configuringLayout = layout
                                                         }
                                                     }
-                                                } else null,
-                                            )
-                                        }
+                                                }
+                                            } else null,
+                                        )
                                     }
                                 }
                             }
@@ -519,13 +443,23 @@ fun PluginsSettingsPageContent(
 }
 
 @Composable
+private fun DetailText(text: String, modifier: Modifier = Modifier) {
+    Text(text = text, modifier = modifier, style = MaterialTheme.typography.bodyMedium, color = openPageDetailColor)
+}
+
+@Composable
 private fun ProviderGroupHeader(group: ProviderGroup, providers: List<PluginScraper>, closed: Boolean, onShow: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = settingsRowPadding(isTablet = false)),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(group.title, style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = group.title,
+            style = MaterialTheme.nuvioTypeScale.bodySm,
+            color = MaterialTheme.nuvio.colors.textPrimary,
+            fontWeight = FontWeight.SemiBold,
+        )
         Text(
             text = buildString {
                 if (group == ProviderGroup.Hentai) append("18+, ")
@@ -533,63 +467,26 @@ private fun ProviderGroupHeader(group: ProviderGroup, providers: List<PluginScra
                 append(if (on == 0) "all off" else "$on on")
             },
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.nuvioTypeScale.bodySm,
+            color = openPageDetailColor,
         )
-        if (closed) TextButton(onClick = onShow) { Text("Show") }
+        if (closed) SettingsTextAction("Show", onClick = onShow)
     }
 }
 
 @Composable
-private fun ProviderFilterChips(
+private fun ProviderFilterChoices(
     selected: PluginContentFilter,
     onSelected: (PluginContentFilter) -> Unit,
 ) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    SettingsChoices {
         PluginContentFilter.entries.forEach { filter ->
-            androidx.compose.material3.Surface(
-                modifier = Modifier.clickable { onSelected(filter) },
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
-                color = if (selected == filter) MaterialTheme.colorScheme.primaryContainer
-                else MaterialTheme.colorScheme.surfaceVariant,
-            ) {
-                Text(
-                    text = filter.name.lowercase().replaceFirstChar(Char::uppercase),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PluginToggleRow(
-    title: String,
-    description: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            SettingsChoice(
+                label = filter.name.lowercase().replaceFirstChar(Char::uppercase),
+                selected = selected == filter,
+                onClick = { onSelected(filter) },
             )
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
@@ -608,147 +505,106 @@ private fun ProviderRow(
 ) {
     val visibleResults = results.orEmpty()
     var actionsExpanded by remember { mutableStateOf(false) }
+    val sidePadding = settingsRowPadding(isTablet = false)
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onToggleDetails),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .clip(MaterialTheme.nuvio.shapes.compactCard)
+                .clickable(onClick = onToggleDetails)
+                .padding(horizontal = sidePadding, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = scraper.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = scraper.description.ifBlank {
+                RowText(
+                    title = scraper.name,
+                    detail = scraper.description.ifBlank {
                         stringResource(Res.string.plugins_provider_no_description)
                     },
+                    titleMaxLines = 1,
+                    detailMaxLines = 2,
+                )
+                Text(
+                    text = when {
+                        scraper.isInstalling -> stringResource(Res.string.plugins_provider_downloading)
+                        scraper.code.isBlank() -> stringResource(Res.string.plugins_provider_not_installed)
+                        else -> stringResource(Res.string.plugins_provider_installed)
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    color = openPageDetailColor,
                 )
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box {
-                    IconButton(onClick = { actionsExpanded = true }) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = "Provider actions")
-                    }
-                    DropdownMenu(
-                        expanded = actionsExpanded,
-                        onDismissRequest = { actionsExpanded = false },
-                    ) {
+            Box {
+                IconButton(onClick = { actionsExpanded = true }) {
+                    Icon(Icons.Rounded.MoreVert, contentDescription = "Provider actions")
+                }
+                DropdownMenu(
+                    expanded = actionsExpanded,
+                    onDismissRequest = { actionsExpanded = false },
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(if (detailsExpanded) "Hide details" else "Show details")
+                        },
+                        onClick = {
+                            actionsExpanded = false
+                            onToggleDetails()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(Res.string.plugins_button_test_provider)) },
+                        onClick = { actionsExpanded = false; onTest() },
+                        enabled = testEnabled && !isTesting,
+                    )
+                    onConfigure?.let { configure ->
                         DropdownMenuItem(
-                            text = {
-                                Text(if (detailsExpanded) "Hide details" else "Show details")
-                            },
-                            onClick = {
-                                actionsExpanded = false
-                                onToggleDetails()
-                            },
+                            text = { Text("Configure") },
+                            onClick = { actionsExpanded = false; configure() },
                         )
-                        DropdownMenuItem(
-                            text = { Text(stringResource(Res.string.plugins_button_test_provider)) },
-                            onClick = { actionsExpanded = false; onTest() },
-                            enabled = testEnabled && !isTesting,
-                        )
-                        onConfigure?.let { configure ->
-                            DropdownMenuItem(
-                                text = { Text("Configure") },
-                                onClick = { actionsExpanded = false; configure() },
-                            )
-                        }
                     }
                 }
-                Switch(
-                    checked = scraper.enabled,
-                    onCheckedChange = onToggle,
-                    enabled = scraper.manifestEnabled && !scraper.isInstalling,
-                )
             }
-        }
-        Spacer(modifier = Modifier.height(10.dp))
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            NuvioInfoBadge(
-                text = when {
-                    scraper.isInstalling -> stringResource(Res.string.plugins_provider_downloading)
-                    scraper.code.isBlank() -> stringResource(Res.string.plugins_provider_not_installed)
-                    else -> stringResource(Res.string.plugins_provider_installed)
-                },
+            SettingsSwitch(
+                checked = scraper.enabled,
+                onCheckedChange = onToggle,
+                enabled = scraper.manifestEnabled && !scraper.isInstalling,
             )
         }
         scraper.downloadErrorMessage?.let { errorMessage ->
-            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = stringResource(Res.string.plugins_provider_download_failed, errorMessage),
+                modifier = Modifier.padding(start = sidePadding, end = sidePadding, bottom = 9.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
             )
         }
         AnimatedVisibility(visible = detailsExpanded) {
-            Column {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    NuvioInfoBadge(text = scraper.supportedTypes.joinToString(" | "))
-                    NuvioInfoBadge(text = stringResource(Res.string.plugins_provider_version, scraper.version))
-                    if (!scraper.manifestEnabled) {
-                        NuvioInfoBadge(text = stringResource(Res.string.plugins_provider_disabled_by_repo))
-                    }
-                }
-            }
+            DetailText(
+                text = listOfNotNull(
+                    scraper.supportedTypes.joinToString(" | "),
+                    stringResource(Res.string.plugins_provider_version, scraper.version),
+                    if (scraper.manifestEnabled) null else stringResource(Res.string.plugins_provider_disabled_by_repo),
+                ).joinToString(" · "),
+                modifier = Modifier.padding(start = sidePadding, end = sidePadding, bottom = 9.dp),
+            )
         }
 
         AnimatedVisibility(visible = detailsExpanded && visibleResults.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = stringResource(Res.string.plugins_test_results_count, visibleResults.size),
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            visibleResults.take(8).forEach { result ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Bolt,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = result.title,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = result.url,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+            Column(
+                modifier = Modifier.padding(start = sidePadding, end = sidePadding, bottom = 9.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.plugins_test_results_count, visibleResults.size),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.nuvio.colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                visibleResults.take(8).forEach { result ->
+                    RowText(title = result.title, detail = result.url, titleMaxLines = 1, detailMaxLines = 2)
                 }
-                Spacer(modifier = Modifier.height(6.dp))
             }
         }
     }

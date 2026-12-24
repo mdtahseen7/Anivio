@@ -11,10 +11,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -30,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.home.components.ContinueWatchingStylePreview
 import com.nuvio.app.features.watchprogress.ContinueWatchingClickAction
@@ -42,7 +41,6 @@ import nuvio.composeapp.generated.resources.home_show_premieres
 import nuvio.composeapp.generated.resources.home_show_premieres_description
 import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_sources
 import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_sources_desc
-import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_description
 import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_details
 import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_details_desc
 import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_details_upcoming
@@ -101,7 +99,7 @@ internal fun LazyListScope.continueWatchingSettingsContent(
             title = stringResource(Res.string.settings_continue_watching_section_visibility),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_continue_watching_show_title),
                     description = stringResource(Res.string.settings_continue_watching_show_description),
@@ -130,7 +128,7 @@ internal fun LazyListScope.continueWatchingSettingsContent(
             title = stringResource(Res.string.settings_continue_watching_section_up_next_behavior),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 if (style != ContinueWatchingSectionStyle.Poster) {
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_continue_watching_use_episode_thumbnails_title),
@@ -139,7 +137,6 @@ internal fun LazyListScope.continueWatchingSettingsContent(
                         isTablet = isTablet,
                         onCheckedChange = ContinueWatchingPreferencesRepository::setUseEpisodeThumbnails,
                     )
-                    SettingsGroupDivider(isTablet = isTablet)
                 }
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_continue_watching_up_next_title),
@@ -148,7 +145,6 @@ internal fun LazyListScope.continueWatchingSettingsContent(
                     isTablet = isTablet,
                     onCheckedChange = ContinueWatchingPreferencesRepository::setUpNextFromFurthestEpisode,
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_continue_watching_show_unaired_next_up_title),
                     description = stringResource(Res.string.settings_continue_watching_show_unaired_next_up_description),
@@ -156,7 +152,6 @@ internal fun LazyListScope.continueWatchingSettingsContent(
                     isTablet = isTablet,
                     onCheckedChange = ContinueWatchingPreferencesRepository::setShowUnairedNextUp,
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
                     title = stringResource(Res.string.home_show_premieres),
                     description = stringResource(Res.string.home_show_premieres_description),
@@ -165,7 +160,6 @@ internal fun LazyListScope.continueWatchingSettingsContent(
                     onCheckedChange = ContinueWatchingPreferencesRepository::setShowPremieres,
                 )
                 if (style != ContinueWatchingSectionStyle.Poster && useEpisodeThumbnails) {
-                    SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_continue_watching_blur_next_up_title),
                         description = stringResource(Res.string.settings_continue_watching_blur_next_up_description),
@@ -174,7 +168,6 @@ internal fun LazyListScope.continueWatchingSettingsContent(
                         onCheckedChange = ContinueWatchingPreferencesRepository::setBlurNextUp,
                     )
                 }
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_continue_watching_click_action_title),
                     description = stringResource(clickAction.labelRes),
@@ -200,7 +193,7 @@ internal fun LazyListScope.continueWatchingSettingsContent(
             title = stringResource(Res.string.settings_continue_watching_section_on_launch),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_continue_watching_resume_prompt_title),
                     description = stringResource(Res.string.settings_continue_watching_resume_prompt_description),
@@ -217,7 +210,7 @@ internal fun LazyListScope.continueWatchingSettingsContent(
             title = stringResource(Res.string.settings_continue_watching_section_sort_order),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 val currentModeLabel = stringResource(
                     when (sortMode) {
                         ContinueWatchingSortMode.DEFAULT -> Res.string.settings_continue_watching_sort_mode_default
@@ -254,88 +247,23 @@ private fun ContinueWatchingStyleSelector(
     onStyleSelected: (ContinueWatchingSectionStyle) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = settingsRowPadding(isTablet), vertical = 8.dp)
+            .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(if (isTablet) 12.dp else 8.dp),
     ) {
         ContinueWatchingSectionStyle.entries.forEach { style ->
-            Box(modifier = Modifier.weight(1f)) {
-                ContinueWatchingStyleOption(
-                    style = style,
-                    selected = selectedStyle == style,
-                    isTablet = isTablet,
-                    onClick = { onStyleSelected(style) },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ContinueWatchingStyleOption(
-    style: ContinueWatchingSectionStyle,
-    selected: Boolean,
-    isTablet: Boolean,
-    onClick: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        color = if (selected) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
-        shape = RoundedCornerShape(12.dp),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = if (isTablet) 12.dp else 8.dp, vertical = if (isTablet) 14.dp else 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(if (isTablet) 8.dp else 6.dp),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = if (isTablet) 4.dp else 0.dp),
-                horizontalArrangement = Arrangement.End,
+            SettingsPictureChoice(
+                title = stringResource(style.labelRes),
+                description = stringResource(style.descriptionRes),
+                selected = selectedStyle == style,
+                pictureHeight = 136.dp,
+                onClick = { onStyleSelected(style) },
+                modifier = Modifier.weight(1f),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier
-                        .size(if (isTablet) 24.dp else 18.dp)
-                        .alpha(if (selected) 1f else 0f),
-                )
+                ContinueWatchingStylePreview(style = style)
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(if (isTablet) 96.dp else 66.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                ContinueWatchingStylePreview(
-                    style = style,
-                    isSelected = selected,
-                )
-            }
-            Text(
-                text = stringResource(style.labelRes),
-                style = if (isTablet) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.labelMedium,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = stringResource(style.descriptionRes),
-                style = if (isTablet) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

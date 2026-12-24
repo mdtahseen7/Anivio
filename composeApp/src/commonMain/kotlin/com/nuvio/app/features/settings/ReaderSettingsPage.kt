@@ -9,14 +9,19 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.openPageDetailColor
 import com.nuvio.app.features.details.MangaReaderSettingsRepository
 import com.nuvio.app.features.details.MangaReadingMode
 import nuvio.composeapp.generated.resources.Res
@@ -57,9 +62,8 @@ internal fun LazyListScope.readerSettingsContent(
             title = stringResource(Res.string.settings_reader_section_mode),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
-                MangaReadingMode.entries.forEachIndexed { index, mode ->
-                    if (index > 0) SettingsGroupDivider(isTablet = isTablet)
+            SettingsGroup {
+                MangaReadingMode.entries.forEach { mode ->
                     ReaderModeRow(
                         mode = mode,
                         selected = uiState.readingMode == mode,
@@ -72,7 +76,7 @@ internal fun LazyListScope.readerSettingsContent(
     }
     item {
         SettingsSection(title = stringResource(Res.string.reader_display), isTablet = isTablet) {
-            SettingsGroup(isTablet = isTablet) { ReaderDisplayOptions(isTablet) }
+            SettingsGroup { ReaderDisplayOptions(isTablet) }
         }
     }
 }
@@ -110,30 +114,34 @@ private fun ReaderModeRow(
     onClick: () -> Unit,
 ) {
     val text = mode.readerModeText
+    val colors = MaterialTheme.nuvio.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(MaterialTheme.nuvio.shapes.compactCard)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .padding(
-                horizontal = if (isTablet) 20.dp else 16.dp,
-                vertical = if (isTablet) 14.dp else 12.dp,
-            ),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = settingsRowPadding(isTablet), vertical = if (isTablet) 11.dp else 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = null)
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(text.titleRes),
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = colors.textPrimary,
+                fontWeight = FontWeight.SemiBold,
             )
             Text(
                 text = stringResource(text.descriptionRes),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+                color = openPageDetailColor,
             )
         }
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(selectedColor = colors.textPrimary, unselectedColor = openPageDetailColor),
+        )
     }
 }
 
@@ -147,7 +155,6 @@ internal fun ReaderDisplayOptions(isTablet: Boolean) {
         isTablet = isTablet,
         onCheckedChange = MangaReaderSettingsRepository::setPageSpacing,
     )
-    SettingsGroupDivider(isTablet = isTablet)
     SettingsSwitchRow(
         title = stringResource(Res.string.reader_show_page_numbers),
         description = stringResource(Res.string.reader_show_page_numbers_summary),
@@ -155,7 +162,6 @@ internal fun ReaderDisplayOptions(isTablet: Boolean) {
         isTablet = isTablet,
         onCheckedChange = MangaReaderSettingsRepository::setShowPageNumbers,
     )
-    SettingsGroupDivider(isTablet = isTablet)
     SettingsSwitchRow(
         title = stringResource(Res.string.reader_show_source),
         description = stringResource(Res.string.reader_show_source_summary),
@@ -163,7 +169,6 @@ internal fun ReaderDisplayOptions(isTablet: Boolean) {
         isTablet = isTablet,
         onCheckedChange = MangaReaderSettingsRepository::setShowSource,
     )
-    SettingsGroupDivider(isTablet = isTablet)
     SettingsSwitchRow(
         title = stringResource(Res.string.reader_keep_screen_awake),
         description = stringResource(Res.string.reader_keep_screen_awake_summary),

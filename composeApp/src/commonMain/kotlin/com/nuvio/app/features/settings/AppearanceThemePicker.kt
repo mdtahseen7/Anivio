@@ -42,6 +42,7 @@ import com.nuvio.app.core.ui.ThemeColors
 import com.nuvio.app.core.ui.accentBrush
 import com.nuvio.app.core.ui.labelRes
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.openPageDetailColor
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.membership.availableAppThemes
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -71,7 +72,7 @@ internal fun AppearanceThemePicker(
         modifier = Modifier
             .fillMaxWidth()
             .padding(
-                horizontal = if (isTablet) NuvioTokens.Space.s20 else NuvioTokens.Space.s16,
+                horizontal = settingsRowPadding(isTablet),
                 vertical = if (isTablet) NuvioTokens.Space.s18 else NuvioTokens.Space.s14,
             ),
     ) {
@@ -158,7 +159,7 @@ private fun ThemeChip(
         Text(
             text = stringResource(theme.labelRes),
             style = MaterialTheme.typography.labelMedium,
-            color = if (isSelected) tokens.colors.textPrimary else tokens.colors.textSecondary,
+            color = if (isSelected) tokens.colors.textPrimary else openPageDetailColor,
             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
             textAlign = TextAlign.Center,
             maxLines = 2,

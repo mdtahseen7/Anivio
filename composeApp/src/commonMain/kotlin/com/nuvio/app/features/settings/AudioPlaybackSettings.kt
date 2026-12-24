@@ -1,15 +1,11 @@
 package com.nuvio.app.features.settings
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import com.nuvio.app.features.player.rememberAudioOutputKey
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsUiState
 import com.nuvio.app.features.player.NightMode
@@ -49,7 +45,7 @@ internal fun AudioPlaybackSettings(isTablet: Boolean, settings: PlayerSettingsUi
         } }
     }, confirmButton = { TextButton(onClick = { showChannels = false }) { Text("Close") } })
     SettingsSection(title = "Audio processing", isTablet = isTablet) {
-        SettingsGroup(isTablet = isTablet) {
+        SettingsGroup {
             if (!isIos) {
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_playback_night_mode),
@@ -57,19 +53,16 @@ internal fun AudioPlaybackSettings(isTablet: Boolean, settings: PlayerSettingsUi
                     isTablet = isTablet,
                     onClick = { showNightMode = true },
                 )
-                SettingsGroupDivider(isTablet)
             }
             SettingsSwitchRow(title = "Remember audio delay", description = "Save audio sync separately for each output device. Temporary adjustments are available in the player’s audio menu.", checked = settings.rememberAudioDelay, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setRememberAudioDelay)
-            if (settings.rememberAudioDelay) AudioValueSlider("Audio delay", settings.audioDelayMs.toFloat(), -2000f..2000f, "${settings.audioDelayMs} ms") { PlayerSettingsRepository.setAudioDelayMs(it.toInt()) }
-            SettingsGroupDivider(isTablet)
+            if (settings.rememberAudioDelay) AudioValueSlider(isTablet, "Audio delay", settings.audioDelayMs.toFloat(), -2000f..2000f, "${settings.audioDelayMs} ms") { PlayerSettingsRepository.setAudioDelayMs(it.toInt()) }
             SettingsSwitchRow(title = "Remember amplification", description = "Restore amplification for new playback sessions. Temporary adjustments are available in the player’s audio menu.", checked = settings.persistAudioAmplification, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setPersistAudioAmplification)
-            if (settings.persistAudioAmplification) AudioValueSlider("Amplification", settings.audioAmplificationDb, 0f..20f, "${settings.audioAmplificationDb.toInt()} dB", PlayerSettingsRepository::setAudioAmplificationDb)
-            SettingsGroupDivider(isTablet)
+            if (settings.persistAudioAmplification) AudioValueSlider(isTablet, "Amplification", settings.audioAmplificationDb, 0f..20f, "${settings.audioAmplificationDb.toInt()} dB", PlayerSettingsRepository::setAudioAmplificationDb)
             SettingsSwitchRow(title = "Downmix audio", description = "Mix surround audio to the selected speaker layout. Applies when starting playback.", checked = settings.audioDownmix, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setAudioDownmix)
             if (settings.audioDownmix) {
                 SettingsNavigationRow(title = "Output channels", description = settings.audioChannels.let { if (it == "auto") "Stereo" else it }, isTablet = isTablet, onClick = { showChannels = true })
                 SettingsSwitchRow(title = "Maintain original volume", description = "Keep the original mix level instead of reducing it to prevent clipping.", checked = settings.audioMaintainVolume, isTablet = isTablet, onCheckedChange = PlayerSettingsRepository::setAudioMaintainVolume)
-                AudioValueSlider("Center mix level", settings.audioCenterMixLevel, 0f..1.5f, "${(settings.audioCenterMixLevel * 100).toInt()}%", PlayerSettingsRepository::setAudioCenterMixLevel)
+                AudioValueSlider(isTablet, "Center mix level", settings.audioCenterMixLevel, 0f..1.5f, "${(settings.audioCenterMixLevel * 100).toInt()}%", PlayerSettingsRepository::setAudioCenterMixLevel)
             }
         }
     }
@@ -86,9 +79,8 @@ private fun nightModeLabel(mode: NightMode): String = stringResource(
 )
 
 @Composable
-private fun AudioValueSlider(title: String, value: Float, range: ClosedFloatingPointRange<Float>, label: String, onChange: (Float) -> Unit) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text("$title · $label")
-        Slider(value = value.coerceIn(range), onValueChange = onChange, valueRange = range)
+private fun AudioValueSlider(isTablet: Boolean, title: String, value: Float, range: ClosedFloatingPointRange<Float>, label: String, onChange: (Float) -> Unit) {
+    SettingsSliderBlock(title = title, valueText = label, isTablet = isTablet) {
+        SettingsSlider(value = value.coerceIn(range), onValueChange = onChange, valueRange = range)
     }
 }
