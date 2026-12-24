@@ -87,6 +87,7 @@ import nuvio.composeapp.generated.resources.action_close
 import nuvio.composeapp.generated.resources.compose_player_episode_code_episode_only
 import nuvio.composeapp.generated.resources.compose_player_no_episodes_available
 import nuvio.composeapp.generated.resources.compose_player_panel_episodes
+import nuvio.composeapp.generated.resources.compose_player_panel_streams
 import nuvio.composeapp.generated.resources.compose_player_playing
 import nuvio.composeapp.generated.resources.details_episode_dub
 import nuvio.composeapp.generated.resources.details_episode_filler
@@ -123,54 +124,47 @@ internal fun PlayerEpisodesPanel(
     modifier: Modifier = Modifier,
 ) {
     val showStreams = episodeStreamsState.showStreams && episodeStreamsState.selectedEpisode != null
-    // What the sources panel last showed, for while it closes.
-    val lastStreams = remember { arrayOf(episodeStreamsState) }
-    if (showStreams) lastStreams[0] = episodeStreamsState
-    val panelTitle = stringResource(Res.string.compose_player_panel_episodes)
+    val panelTitle = stringResource(
+        if (showStreams) Res.string.compose_player_panel_streams else Res.string.compose_player_panel_episodes,
+    )
     PlayerSidePanel(
-        visible = visible && !showStreams,
+        visible = visible,
         onDismiss = onDismiss,
+        dark = showStreams,
         modifier = modifier,
     ) {
         Column(Modifier.fillMaxSize().playerListPanelPadding().semantics { paneTitle = panelTitle }) {
-            EpisodesListPanelContent(
-                episodes = episodes,
-                animeEpisodeIds = animeEpisodeIds,
-                animeSeasons = animeSeasons,
-                isLoadingSeason = isLoadingSeason,
-                onAnimeSeasonSelected = onAnimeSeasonSelected,
-                parentMetaType = parentMetaType,
-                parentMetaId = parentMetaId,
-                currentSeason = currentSeason,
-                currentEpisode = currentEpisode,
-                progressByVideoId = progressByVideoId,
-                watchedKeys = watchedKeys,
-                blurUnwatchedEpisodes = blurUnwatchedEpisodes,
-                onSeasonSelected = onSeasonSelected,
-                onEpisodeSelected = onEpisodeSelected,
-                onDismiss = onDismiss,
-            )
+            if (showStreams) {
+                EpisodeStreamsPanelContent(
+                    state = episodeStreamsState,
+                    onFilterSelected = onEpisodeStreamFilterSelected,
+                    onStreamSelected = onEpisodeStreamSelected,
+                    onBack = onBackToEpisodes,
+                    onReload = onReloadEpisodeStreams,
+                    onDismiss = onDismiss,
+                )
+            } else {
+                EpisodesListPanelContent(
+                    episodes = episodes,
+                    animeEpisodeIds = animeEpisodeIds,
+                    animeSeasons = animeSeasons,
+                    isLoadingSeason = isLoadingSeason,
+                    onAnimeSeasonSelected = onAnimeSeasonSelected,
+                    parentMetaType = parentMetaType,
+                    parentMetaId = parentMetaId,
+                    currentSeason = currentSeason,
+                    currentEpisode = currentEpisode,
+                    progressByVideoId = progressByVideoId,
+                    watchedKeys = watchedKeys,
+                    blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                    onSeasonSelected = onSeasonSelected,
+                    onEpisodeSelected = onEpisodeSelected,
+                    onDismiss = onDismiss,
+                )
+            }
         }
     }
-    val streams = lastStreams[0]
-    val streamsEpisode = streams.selectedEpisode
-    PlayerEpisodeSourcesPanel(
-        visible = visible && showStreams,
-        streamsUiState = streams.streamsUiState,
-        episodeLabel = streamsEpisode?.let {
-            playerEpisodeLabel(it.seasonForDisplay ?: it.season, it.episode, it.title) ?: it.title
-        }.orEmpty(),
-        onFilterSelected = onEpisodeStreamFilterSelected,
-        onStreamSelected = { stream -> streamsEpisode?.let { onEpisodeStreamSelected(stream, it) } },
-        onBack = onBackToEpisodes,
-        onReload = onReloadEpisodeStreams,
-        onDismiss = onDismiss,
-        modifier = modifier,
-    )
 }
-
-/** Room around the list of episodes. It runs on to the bottom of the screen. */
-private fun Modifier.playerListPanelPadding(): Modifier = padding(start = 20.dp, top = 12.dp, end = 20.dp)
 
 data class EpisodeStreamsPanelState(
     val showStreams: Boolean = false,
@@ -478,3 +472,28 @@ private fun Modifier.fadeStillSides(): Modifier =
             blendMode = BlendMode.DstIn,
         )
     }
+
+@Composable
+private fun ColumnScope.EpisodeStreamsPanelContent(
+    state: EpisodeStreamsPanelState,
+    onFilterSelected: (String?) -> Unit,
+    onStreamSelected: (StreamItem, MetaVideo) -> Unit,
+    onBack: () -> Unit,
+    onReload: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val episode = state.selectedEpisode ?: return
+    PlayerSourcesHeader(
+        label = playerEpisodeLabel(episode.seasonForDisplay ?: episode.season, episode.episode, episode.title) ?: episode.title,
+        streamsUiState = state.streamsUiState,
+        onFilterSelected = onFilterSelected,
+        onReload = onReload,
+        onDismiss = onDismiss,
+        onBack = onBack,
+    )
+    PlayerStreamList(
+        streamsUiState = state.streamsUiState,
+        onStreamSelected = { stream -> onStreamSelected(stream, episode) },
+        modifier = Modifier.weight(1f),
+    )
+}

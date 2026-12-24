@@ -89,6 +89,8 @@ internal fun PlayerSidePanel(
     width: Dp = 432.dp,
     /** False when the video has moved aside for the panel and stays in use. */
     modal: Boolean = true,
+    /** For lists that take more reading: hardly any of the video shows through behind the content. */
+    dark: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -121,7 +123,7 @@ internal fun PlayerSidePanel(
                 ),
         ) {
             val resolvedWidth = minOf(maxWidth, width)
-            Box(Modifier.fillMaxSize().sideFade(resolvedWidth, if (modal) FadeReach else DockedFadeReach, opaque = !modal))
+            Box(Modifier.fillMaxSize().sideFade(resolvedWidth, if (modal) FadeReach else DockedFadeReach, opaque = !modal, dark))
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
@@ -143,12 +145,15 @@ internal fun PlayerSidePanel(
     }
 }
 
-private fun Modifier.sideFade(panelWidth: Dp, reach: Dp, opaque: Boolean): Modifier = drawWithCache {
+private fun Modifier.sideFade(panelWidth: Dp, reach: Dp, opaque: Boolean, dark: Boolean): Modifier = drawWithCache {
     val reachPx = reach.toPx()
     val span = panelWidth.toPx() + reachPx
     val edge = reachPx / span
-    val atEdge = if (opaque) 1f else 0.80f
-    val atEnd = if (opaque) 1f else 0.90f
+    val (atEdge, atEnd) = when {
+        opaque -> 1f to 1f
+        dark -> 0.94f to 0.97f
+        else -> 0.80f to 0.90f
+    }
     // Eased, so the fade has no visible line where it begins.
     val ramp = (0..RampSteps).map { step ->
         val t = step / RampSteps.toFloat()
@@ -290,7 +295,7 @@ internal fun PlayerPanelWords(
     }
 }
 
-private fun Modifier.fadeAtSides(listState: LazyListState): Modifier =
+internal fun Modifier.fadeAtSides(listState: LazyListState): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()
         val fade = 28.dp.toPx()

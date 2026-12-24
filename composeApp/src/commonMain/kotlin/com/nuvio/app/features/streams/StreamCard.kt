@@ -260,6 +260,7 @@ internal fun StreamNameWithInstantService(
         lineHeight = 20.sp,
         letterSpacing = 0.sp,
     ),
+    nameColor: Color = MaterialTheme.colorScheme.onSurface,
     trailingContent: @Composable RowScope.() -> Unit = {},
 ) {
     val instantLabel = if (appendInstantServiceToDefaultName) {
@@ -281,7 +282,7 @@ internal fun StreamNameWithInstantService(
             text = stream.streamLabel,
             modifier = Modifier.weight(1f, fill = false),
             style = nameStyle,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = nameColor,
         )
         AnimatedVisibility(
             visibleState = visibleState,
