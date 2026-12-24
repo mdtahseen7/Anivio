@@ -383,8 +383,18 @@
     <string name="collections_import">Import</string>
     <string name="collections_new">New Collection</string>
     <string name="collections_pinned">Pinned</string>
-    <string name="collections_tab_all">All</string>
+    <string name="collections_more">More for %1$s</string>
+    <string name="collections_pin">Pin above the Home catalogs</string>
+    <string name="collections_unpin">Unpin</string>
+    <string name="collections_change_order">Change order</string>
     <string name="collections_your_collections">Your Collections</string>
+    <string name="collections_change_order_hint">Drag to change the order on Home.</string>
+    <plurals name="collections_folders">
+        <item quantity="one">%1$d folder</item>
+        <item quantity="other">%1$d folders</item>
+    </plurals>
+    <string name="collections_folders_pinned">%1$s, pinned above the Home catalogs</string>
+    <string name="collections_tab_all">All</string>
     <string name="compose_about_made_with">Made with ❤️ by Stella</string>
     <string name="compose_about_version_format">Version %1$s (%2$s)</string>
     <string name="compose_action_off">Off</string>
@@ -950,10 +960,17 @@
     <string name="settings_integrations_section_title">INTEGRATIONS</string>
     <string name="settings_integrations_discord_section">RICH PRESENCE</string>
     <string name="schedule_title">Schedule</string>
-    <string name="schedule_airing">Airing</string>
-    <string name="schedule_this_week">This week</string>
     <string name="schedule_releases_count">%1$d releases</string>
     <string name="schedule_no_releases_day">Nothing scheduled for this day</string>
+    <string name="schedule_episode">Episode %1$d</string>
+    <string name="schedule_status">%1$s, %2$s</string>
+    <string name="schedule_aired">aired</string>
+    <plurals name="schedule_in_minutes">
+        <item quantity="one">in %1$d minute</item>
+        <item quantity="other">in %1$d minutes</item>
+    </plurals>
+    <string name="schedule_in_hours">in %1$d h %2$d min</string>
+    <string name="schedule_day_description">%1$s %2$s, %3$s</string>
     <string name="schedule_loading">Loading your schedule…</string>
     <string name="schedule_refresh">Refresh</string>
     <string name="schedule_error">Couldn&apos;t load the schedule. Check your connection and try again.</string>

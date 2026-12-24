@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.ui.nuvio
 
 @Composable
@@ -88,7 +89,7 @@ internal fun CodeField(
             CodeSlots(
                 code = code,
                 activeIndex = if (focused && enabled) code.length.coerceAtMost(PARTY_CODE_LENGTH - 1) else null,
-                textStyle = MaterialTheme.typography.headlineLarge,
+                textStyle = MaterialTheme.typography.headlineLarge.copy(fontSize = 40.sp, lineHeight = 46.sp),
                 slotHeight = 64.dp,
             )
         },
@@ -132,7 +133,7 @@ private fun CodeSlot(
         targetValue = when {
             active -> tokens.colors.accent
             char != null -> tokens.colors.textSecondary
-            else -> tokens.colors.borderDefault
+            else -> tokens.colors.textPrimary.copy(alpha = 0.3f)
         },
         animationSpec = tween(180),
     )

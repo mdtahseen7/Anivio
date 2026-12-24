@@ -1,6 +1,7 @@
 package com.nuvio.app.features.party
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.DialogButton
+import com.nuvio.app.core.ui.OpenPagePadding
 import com.nuvio.app.core.ui.nuvio
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_back
@@ -42,10 +44,12 @@ internal fun PartyCompanionScreen(onBack: () -> Unit) {
     val state by PartyCompanion.state.collectAsStateWithLifecycle()
     val link = state.link
     val error = state.error
-    PartyPage(onBack = onBack) {
-        when {
-            link != null -> LinkedChat(link)
-            error != null -> CompanionError(error = error, onBack = onBack)
+    PartyPage(onBack = onBack) { _, _ ->
+        Box(Modifier.fillMaxSize().padding(horizontal = OpenPagePadding)) {
+            when {
+                link != null -> LinkedChat(link)
+                error != null -> CompanionError(error = error, onBack = onBack)
+            }
         }
     }
 }

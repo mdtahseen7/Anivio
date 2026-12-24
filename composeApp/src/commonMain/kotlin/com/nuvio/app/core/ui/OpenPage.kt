@@ -72,7 +72,7 @@ internal fun OpenPage(
 }
 
 /** Rows fade out below the header instead of being cut off by a line. */
-private fun Modifier.fadeUnderHeader(listState: LazyListState): Modifier =
+internal fun Modifier.fadeUnderHeader(listState: LazyListState): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()
         if (listState.canScrollBackward) {
