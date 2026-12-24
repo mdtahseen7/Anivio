@@ -83,7 +83,7 @@ internal fun LazyListScope.advancedSettingsContent(
             title = stringResource(Res.string.settings_advanced_section_startup),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_advanced_remember_last_profile),
                     description = stringResource(Res.string.settings_advanced_remember_last_profile_description),
@@ -107,7 +107,7 @@ internal fun LazyListScope.advancedSettingsContent(
                 title = stringResource(Res.string.settings_advanced_section_diagnostics),
                 isTablet = isTablet,
             ) {
-                SettingsGroup(isTablet = isTablet) {
+                SettingsGroup {
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_advanced_sentry_reports),
                         description = stringResource(Res.string.settings_advanced_sentry_reports_subtitle),
@@ -136,7 +136,7 @@ internal fun LazyListScope.advancedSettingsContent(
             title = stringResource(Res.string.settings_advanced_section_cache),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 val scope = rememberCoroutineScope()
                 var cleared by rememberSaveable { mutableStateOf(false) }
                 SettingsNavigationRow(
@@ -187,21 +187,19 @@ internal fun LazyListScope.advancedSettingsContent(
             title = stringResource(Res.string.settings_advanced_backup),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_advanced_backup_export_file),
                     description = stringResource(Res.string.settings_advanced_backup_description),
                     isTablet = isTablet,
                     onClick = { exportRequest += 1 },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_advanced_backup_import_file),
                     description = stringResource(Res.string.settings_advanced_backup_restore),
                     isTablet = isTablet,
                     onClick = { importRequest += 1 },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(
                         if (copied) Res.string.settings_advanced_backup_copy_done
@@ -214,7 +212,6 @@ internal fun LazyListScope.advancedSettingsContent(
                         copied = true
                     },
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_advanced_backup_import),
                     description = stringResource(Res.string.settings_advanced_backup_restore),

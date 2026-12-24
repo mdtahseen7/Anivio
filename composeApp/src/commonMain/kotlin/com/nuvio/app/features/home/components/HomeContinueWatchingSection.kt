@@ -371,22 +371,8 @@ private fun HomeContinueWatchingSectionContent(
 fun ContinueWatchingStylePreview(
     style: ContinueWatchingSectionStyle,
     modifier: Modifier = Modifier,
-    isSelected: Boolean = false,
 ) {
-    val backgroundColor = if (isSelected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
-
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(backgroundColor)
-            .padding(horizontal = 12.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
+    Box(modifier.padding(horizontal = 6.dp)) {
         when (style) {
             ContinueWatchingSectionStyle.Card -> CardStylePreview()
             ContinueWatchingSectionStyle.Wide -> WideCardPreview()

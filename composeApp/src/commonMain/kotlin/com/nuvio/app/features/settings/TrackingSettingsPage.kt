@@ -18,8 +18,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
@@ -91,7 +89,7 @@ internal fun LazyListScope.trackingSettingsContent(
             title = stringResource(Res.string.settings_tracking_anivio_api),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_tracking_anivio_assets),
                     description = stringResource(Res.string.settings_tracking_anivio_assets_description),
@@ -99,7 +97,6 @@ internal fun LazyListScope.trackingSettingsContent(
                     isTablet = isTablet,
                     onCheckedChange = TrackingSettingsRepository::setAnivioAssetsEnabled,
                 )
-                SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_tracking_anivio_metadata_fallback),
                     description = stringResource(Res.string.settings_tracking_anivio_metadata_fallback_description),
@@ -149,6 +146,12 @@ internal fun LazyListScope.trackingSettingsContent(
     }
 }
 
+/** Whether a connected provider can be where the Library comes from. */
+internal fun canPowerLibrary(provider: TrackingProviderId): Boolean =
+    TrackingProviderRegistry.isAuthenticated(provider) &&
+        TrackingProviderRegistry.libraryProvider(provider) != null &&
+        TrackingProviderRegistry.providersWith(TrackingCapability.LIBRARY_READ).any { it.providerId == provider }
+
 private enum class TrackingDataPicker {
     LIBRARY,
     WATCH_PROGRESS,
@@ -166,12 +169,6 @@ private fun TrackingDataSources(
         WatchProgressSourceCoordinator.ensureStarted()
         WatchProgressSourceCoordinator.uiState
     }.collectAsStateWithLifecycle()
-    val libraryAvailable: (TrackingProviderId) -> Boolean = { provider ->
-        TrackingProviderRegistry.isAuthenticated(provider) &&
-            TrackingProviderRegistry.libraryProvider(provider) != null &&
-            TrackingProviderRegistry.providersWith(TrackingCapability.LIBRARY_READ)
-                .any { it.providerId == provider }
-    }
     val progressAvailable: (TrackingProviderId) -> Boolean = { provider ->
         TrackingProviderRegistry.isAuthenticated(provider) &&
             TrackingProviderRegistry.progressProvider(provider) != null &&
@@ -182,7 +179,7 @@ private fun TrackingDataSources(
                 .any { it.providerId == provider }
     }
     val effectiveLibrarySource =
-        effectiveLibrarySourceMode(settingsUiState.librarySourceMode, libraryAvailable)
+        effectiveLibrarySourceMode(settingsUiState.librarySourceMode, ::canPowerLibrary)
     val effectiveProgressSource =
         effectiveWatchProgressSource(settingsUiState.watchProgressSource, progressAvailable)
 
@@ -205,7 +202,7 @@ private fun TrackingDataSources(
         null
     }
 
-    SettingsGroup(isTablet = isTablet) {
+    SettingsGroup {
         TrackingPreferenceActionRow(
             title = stringResource(Res.string.trakt_library_source_title),
             description = stringResource(Res.string.trakt_library_source_subtitle),
@@ -214,7 +211,6 @@ private fun TrackingDataSources(
             isTablet = isTablet,
             onClick = { activePickerName = TrackingDataPicker.LIBRARY.name },
         )
-        SettingsGroupDivider(isTablet = isTablet)
         TrackingPreferenceActionRow(
             title = stringResource(Res.string.trakt_watch_progress_title),
             description = stringResource(Res.string.trakt_watch_progress_subtitle),
@@ -225,7 +221,6 @@ private fun TrackingDataSources(
             onClick = { activePickerName = TrackingDataPicker.WATCH_PROGRESS.name },
         )
         if (transitionState.lastRefreshSucceeded == false && !transitionState.isRefreshing) {
-            SettingsGroupDivider(isTablet = isTablet)
             TrackingInlineErrorRow(
                 isTablet = isTablet,
                 message = stringResource(Res.string.settings_tracking_progress_refresh_failed),
@@ -245,8 +240,8 @@ private fun TrackingDataSources(
             subtitle = stringResource(Res.string.trakt_library_source_dialog_subtitle),
             selectedValue = effectiveLibrarySource,
             options = librarySourceOptions(
-                aniListAvailable = libraryAvailable(TrackingProviderId.ANILIST),
-                malAvailable = libraryAvailable(TrackingProviderId.MAL),
+                aniListAvailable = canPowerLibrary(TrackingProviderId.ANILIST),
+                malAvailable = canPowerLibrary(TrackingProviderId.MAL),
             ),
             onSelected = TrackingSettingsRepository::setLibrarySourceMode,
             onDismiss = { activePickerName = null },
@@ -281,7 +276,7 @@ private fun TrackingViewingPreferences(
 ) {
     var showContinueWatchingPicker by rememberSaveable { mutableStateOf(false) }
 
-    SettingsGroup(isTablet = isTablet) {
+    SettingsGroup {
         TrackingPreferenceActionRow(
             title = stringResource(Res.string.trakt_continue_watching_window),
             description = stringResource(Res.string.trakt_continue_watching_subtitle),
@@ -314,7 +309,6 @@ private fun TrackingPreferenceActionRow(
     supportingMessage: String? = null,
     isLoading: Boolean = false,
 ) {
-    val tokens = MaterialTheme.nuvio
     SettingsNavigationRow(
         title = title,
         description = listOfNotNull(
@@ -329,18 +323,11 @@ private fun TrackingPreferenceActionRow(
             ) {
                 if (isLoading) {
                     NuvioLoadingIndicator(
-                        color = tokens.colors.accent,
+                        color = MaterialTheme.nuvio.colors.textPrimary,
                         modifier = Modifier.size(16.dp),
                     )
                 }
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.colors.accent,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                SettingsRowValue(value)
             }
         },
         onClick = onClick,
@@ -353,25 +340,21 @@ private fun TrackingInlineErrorRow(
     message: String,
     onRetry: () -> Unit,
 ) {
-    val tokens = MaterialTheme.nuvio
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(
-                horizontal = if (isTablet) 20.dp else 16.dp,
-                vertical = if (isTablet) 14.dp else 12.dp,
-            ),
+            .padding(horizontal = settingsRowPadding(isTablet), vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = message,
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodySmall,
-            color = tokens.colors.danger,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.nuvio.colors.danger,
         )
         TextButton(onClick = onRetry) {
-            Text(stringResource(Res.string.action_retry))
+            Text(stringResource(Res.string.action_retry), color = MaterialTheme.nuvio.colors.textPrimary)
         }
     }
 }
@@ -459,7 +442,7 @@ private fun trackingUnavailableReason(
 }
 
 @Composable
-private fun librarySourceModeLabel(source: LibrarySourceMode): String = when (source) {
+internal fun librarySourceModeLabel(source: LibrarySourceMode): String = when (source) {
     LibrarySourceMode.LOCAL -> stringResource(Res.string.tracking_source_local)
     LibrarySourceMode.ANILIST -> stringResource(Res.string.anilist_source_name)
     LibrarySourceMode.MAL -> stringResource(Res.string.tracking_source_mal)

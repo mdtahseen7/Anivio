@@ -5,23 +5,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
@@ -29,8 +25,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.nuvio.app.core.ui.NuvioScreen
-import com.nuvio.app.core.ui.NuvioScreenHeader
+import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.openPageDetailColor
 import com.nuvio.app.features.cloud.PremiumizeCloudLibraryPosterUrl
 import com.nuvio.app.features.cloud.TorboxCloudLibraryPosterUrl
 import com.nuvio.app.features.cloud.cloudLibraryDisplayArtworkUrl
@@ -83,15 +79,7 @@ private data class LicenseItem(
 fun LicensesAttributionsSettingsScreen(
     onBack: () -> Unit,
 ) {
-    NuvioScreen(
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        stickyHeader {
-            NuvioScreenHeader(
-                title = stringResource(Res.string.compose_settings_page_licenses_attributions),
-                onBack = onBack,
-            )
-        }
+    SettingsFullScreenPage(title = stringResource(Res.string.compose_settings_page_licenses_attributions), onBack = onBack) {
         licensesAttributionsContent(isTablet = false)
     }
 }
@@ -110,41 +98,23 @@ private fun LicensesAttributionsBody(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(if (isTablet) 28.dp else 24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        PlainSettingsStack(
+        SettingsSection(
             title = stringResource(Res.string.settings_licenses_attributions_section_app),
             isTablet = isTablet,
         ) {
-            val appItems = appLicenseItems()
-            appItems.forEachIndexed { index, item ->
-                LicenseRow(
-                    item = item,
-                    isTablet = isTablet,
-                )
-                if (index != appItems.lastIndex) {
-                    PlainStackDivider()
-                }
-            }
+            appLicenseItems().forEach { item -> LicenseRow(item = item, isTablet = isTablet) }
         }
 
-        PlainSettingsStack(
+        SettingsSection(
             title = stringResource(Res.string.settings_licenses_attributions_section_data),
             isTablet = isTablet,
         ) {
-            val items = attributionItems()
-            items.forEachIndexed { index, item ->
-                AttributionRow(
-                    item = item,
-                    isTablet = isTablet,
-                )
-                if (index != items.lastIndex) {
-                    PlainStackDivider()
-                }
-            }
+            attributionItems().forEach { item -> AttributionRow(item = item, isTablet = isTablet) }
         }
 
-        PlainSettingsStack(
+        SettingsSection(
             title = stringResource(Res.string.settings_licenses_attributions_section_playback),
             isTablet = isTablet,
         ) {
@@ -173,35 +143,8 @@ private fun LicensesAttributionsBody(
                         link = "https://github.com/igv/FSRCNN-TensorFlow/releases/tag/1.1",
                     ),
                 )
-                creditItems.forEach { item ->
-                    PlainStackDivider()
-                    LicenseRow(item = item, isTablet = isTablet)
-                }
+                creditItems.forEach { item -> LicenseRow(item = item, isTablet = isTablet) }
             }
-        }
-    }
-}
-
-@Composable
-internal fun PlainSettingsStack(
-    title: String,
-    isTablet: Boolean,
-    content: @Composable () -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(modifier = Modifier.height(if (isTablet) 12.dp else 10.dp))
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            content()
         }
     }
 }
@@ -213,7 +156,7 @@ private fun AttributionRow(
 ) {
     val uriHandler = LocalUriHandler.current
     val title = stringResource(item.titleRes)
-    LinkedPlainRow(
+    CreditRow(
         title = title,
         body = stringResource(item.bodyRes),
         link = item.link,
@@ -260,118 +203,65 @@ private fun LicenseRow(
     }
     val title = stringResource(item.titleRes)
     val link = item.link
-    if (link == null) {
-        PlainRow(
-            title = title,
-            body = body,
-            isTablet = isTablet,
-        )
-    } else {
-        LinkedPlainRow(
-            title = title,
-            body = body,
-            link = link,
-            isTablet = isTablet,
-            onOpen = { uriHandler.openUri(link) },
-        )
-    }
+    CreditRow(
+        title = title,
+        body = body,
+        link = link,
+        isTablet = isTablet,
+        onOpen = link?.let { { uriHandler.openUri(it) } },
+    )
 }
 
-/** A [LinkedPlainRow] without the trailing link line or the open-in-new affordance. */
+/** Without a [link] there is nothing to open, so the row is only text. */
 @Composable
-internal fun PlainRow(
+private fun CreditRow(
     title: String,
     body: String,
+    link: String?,
     isTablet: Boolean,
     leading: (@Composable () -> Unit)? = null,
+    onOpen: (() -> Unit)?,
 ) {
-    val verticalPadding = if (isTablet) 18.dp else 16.dp
-    val horizontalPadding = if (isTablet) 4.dp else 0.dp
-
+    val tokens = MaterialTheme.nuvio
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+            .clip(tokens.shapes.compactCard)
+            .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
+            .padding(horizontal = settingsRowPadding(isTablet), vertical = 12.dp),
         verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(if (isTablet) 18.dp else 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         leading?.invoke()
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.bodyLarge,
+                color = tokens.colors.textPrimary,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(text = body, style = MaterialTheme.typography.bodyMedium, color = openPageDetailColor)
+            if (link != null) {
+                Text(
+                    text = link,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (link != null) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                contentDescription = null,
+                modifier = Modifier.padding(top = 2.dp).size(18.dp),
+                tint = openPageDetailColor,
             )
         }
-    }
-}
-
-@Composable
-internal fun LinkedPlainRow(
-    title: String,
-    body: String,
-    link: String,
-    isTablet: Boolean,
-    leading: (@Composable () -> Unit)? = null,
-    onOpen: () -> Unit,
-) {
-    val verticalPadding = if (isTablet) 18.dp else 16.dp
-    val horizontalPadding = if (isTablet) 4.dp else 0.dp
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen)
-            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(if (isTablet) 18.dp else 14.dp),
-    ) {
-        leading?.invoke()
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                text = link,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-            contentDescription = null,
-            modifier = Modifier
-                .padding(top = 2.dp)
-                .size(if (isTablet) 22.dp else 20.dp)
-                .alpha(0.72f),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -404,14 +294,6 @@ private fun ProviderLogoImage(
             .padding(top = 2.dp)
             .size(if (isTablet) 46.dp else 40.dp),
         contentScale = ContentScale.Fit,
-    )
-}
-
-@Composable
-internal fun PlainStackDivider() {
-    HorizontalDivider(
-        thickness = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f),
     )
 }
 

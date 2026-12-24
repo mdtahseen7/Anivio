@@ -15,6 +15,7 @@ internal fun LazyListScope.profileSharingSettingsContent(isTablet: Boolean) {
         }.collectAsStateWithLifecycle()
         ShareCardSettings(
             settings = settings,
+            sidePadding = settingsRowPadding(isTablet),
             onSettingsChange = ProfileShareSettingsRepository::update,
         )
     }

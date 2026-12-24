@@ -2,16 +2,16 @@ package com.nuvio.app.features.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.nuvio.app.core.ui.NuvioScreen
-import com.nuvio.app.core.ui.NuvioScreenHeader
+import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.openPageDetailColor
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -68,15 +68,7 @@ private val policySections = listOf(
 fun PrivacyPolicySettingsScreen(
     onBack: () -> Unit,
 ) {
-    NuvioScreen(
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        stickyHeader {
-            NuvioScreenHeader(
-                title = stringResource(Res.string.compose_settings_page_privacy_policy),
-                onBack = onBack,
-            )
-        }
+    SettingsFullScreenPage(title = stringResource(Res.string.compose_settings_page_privacy_policy), onBack = onBack) {
         privacyPolicyContent(isTablet = false)
     }
 }
@@ -93,48 +85,38 @@ internal fun LazyListScope.privacyPolicyContent(
 private fun PrivacyPolicyBody(
     isTablet: Boolean,
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(if (isTablet) 28.dp else 24.dp),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+    SettingsBlock(isTablet, verticalArrangement = Arrangement.spacedBy(28.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = stringResource(Res.string.privacy_last_updated),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodyMedium,
+                color = openPageDetailColor,
             )
             Text(
                 text = stringResource(Res.string.privacy_intro),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.nuvio.colors.textPrimary,
             )
         }
 
-        policySections.forEach { section ->
-            PlainSettingsStack(
-                title = stringResource(section.titleRes),
-                isTablet = isTablet,
-            ) {
-                Text(
-                    text = stringResource(section.bodyRes),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        policySections.forEach { section -> PolicyText(section) }
+        PolicyText(PolicySection(Res.string.privacy_section_contact_title, Res.string.privacy_section_contact_body))
+    }
+}
 
-        PlainSettingsStack(
-            title = stringResource(Res.string.privacy_section_contact_title),
-            isTablet = isTablet,
-        ) {
-            Text(
-                text = stringResource(Res.string.privacy_section_contact_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+@Composable
+private fun PolicyText(section: PolicySection) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = stringResource(section.titleRes),
+            modifier = Modifier.semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.nuvio.colors.textPrimary,
+        )
+        Text(
+            text = stringResource(section.bodyRes),
+            style = MaterialTheme.typography.bodyLarge,
+            color = openPageDetailColor,
+        )
     }
 }

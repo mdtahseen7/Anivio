@@ -76,7 +76,6 @@ import nuvio.composeapp.generated.resources.settings_fusion_badge_urls_imported
 import nuvio.composeapp.generated.resources.settings_fusion_badges_empty
 import nuvio.composeapp.generated.resources.settings_fusion_badges_summary
 import nuvio.composeapp.generated.resources.settings_stream_badge_position_bottom
-import nuvio.composeapp.generated.resources.settings_stream_badge_position_description
 import nuvio.composeapp.generated.resources.settings_stream_badge_position_dialog_description
 import nuvio.composeapp.generated.resources.settings_stream_badge_position_dialog_title
 import nuvio.composeapp.generated.resources.settings_stream_badge_position_title
@@ -106,7 +105,7 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
             title = stringResource(Res.string.settings_stream_badges_section),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_stream_size_badges_title),
                     description = stringResource(Res.string.settings_stream_size_badges_description),
@@ -129,17 +128,13 @@ internal fun LazyListScope.streamsSettingsContent(isTablet: Boolean) {
             }
         }
 
-        Spacer(
-            modifier = Modifier.height(
-                if (isTablet) NuvioTokens.Space.s18 else MaterialTheme.nuvio.spacing.listGap,
-            ),
-        )
+        Spacer(Modifier.height(16.dp))
 
         SettingsSection(
             title = stringResource(Res.string.settings_stream_display_section),
             isTablet = isTablet,
         ) {
-            SettingsGroup(isTablet = isTablet) {
+            SettingsGroup {
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_stream_addon_logo_title),
                     description = stringResource(Res.string.settings_stream_addon_logo_description),

@@ -110,9 +110,10 @@ internal fun ProfileShareScreen(stats: ProfileStats, onBack: () -> Unit, modifie
 @Composable
 internal fun ShareCardSettings(
     settings: ProfileShareSettings,
+    sidePadding: Dp,
     onSettingsChange: ((ProfileShareSettings) -> ProfileShareSettings) -> Unit,
 ) {
-    Column { ShareCardOptions(settings, rememberShareCardOwner(), rank = null, sidePadding = 0.dp, onSettingsChange) }
+    Column { ShareCardOptions(settings, rememberShareCardOwner(), rank = null, sidePadding = sidePadding, onSettingsChange) }
 }
 
 @Composable
