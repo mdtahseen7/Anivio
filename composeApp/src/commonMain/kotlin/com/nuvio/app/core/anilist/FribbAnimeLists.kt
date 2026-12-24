@@ -44,6 +44,13 @@ data class FribbEntry(
     val isUseful: Boolean
         get() = (anilistId != null || malId != null) &&
             (tvdbId != null || tmdb?.tv != null || tmdb?.movie.orEmpty().isNotEmpty())
+
+    /** Part of a show's own run, not a film or something filed under its specials. */
+    val isSeason: Boolean
+        get() = tvdbId != null && season?.tvdb != 0 && (type == "TV" || type == "ONA")
+
+    /** A long-running show that the list gives no season for is counted as the first one. */
+    val seasonNumber: Int get() = season?.tvdb ?: 1
 }
 
 @Serializable
@@ -92,6 +99,23 @@ class FribbIndex(entries: List<FribbEntry>, val fetchedAtMs: Long) {
             ?: malId?.takeIf { it > 0 }
                 ?.let { byMal[it] }
                 ?.takeIf { aniListId == null || it.anilistId == null || it.anilistId == aniListId }
+
+    private val seasonsByShow: Map<Int?, List<FribbEntry>> by lazy { this.entries.filter { it.isSeason }.groupBy { it.tvdbId } }
+
+    /**
+     * The seasons of the show that this entry is a season of, in order: only the entry itself for a show
+     * with one season, none when the entry is a film or special, and null when the list can't tell.
+     */
+    fun seasonsOf(aniListId: Int?, malId: Int?): List<FribbEntry>? {
+        val row = find(aniListId, malId)?.takeIf { it.tvdbId != null } ?: return null
+        if (!row.isSeason) return emptyList()
+        return seasonsByShow[row.tvdbId].orEmpty()
+            // A few shows share a page on TheTVDB with a remake, so two rows claim the same place.
+            .groupBy { it.seasonNumber to (it.episodeOffset?.tvdb ?: 0) }
+            .map { (place, rows) -> place to (rows.find { it === row } ?: rows.minBy { it.anilistId ?: Int.MAX_VALUE }) }
+            .sortedWith(compareBy({ it.first.first }, { it.first.second }))
+            .map { it.second }
+    }
 }
 
 private fun Int?.positiveOrNull(): Int? = this?.takeIf { it > 0 }
@@ -194,8 +218,8 @@ fun mergeFribbFallback(
  * original is the backup when that copy is missing, unreadable or implausibly small. Both use
  * Fribb's field names, so one parser reads either.
  *
- * Only consulted when ani.zip has no TheTVDB or TMDB link for a title, or did not answer, so most
- * users with ordinary libraries never download it. Lookups never wait long for it: a first-ever
+ * Consulted for the seasons of a show, and when ani.zip has no TheTVDB or TMDB link for a title or did
+ * not answer. A page never waits long for it: a first-ever
  * download that has not finished within [LOOKUP_WAIT_MS] is left to finish in the background and the
  * page renders as it does without the list.
  */
@@ -234,6 +258,18 @@ object FribbAnimeLists {
         throw error
     } catch (error: Throwable) {
         log.w(error) { "Fribb anime-lists lookup failed" }
+        null
+    }
+
+    /**
+     * See [FribbIndex.seasonsOf]. Nothing on screen waits for this, so a first download may take its time.
+     */
+    suspend fun seasonsOf(aniListId: Int?, malId: Int?): List<FribbEntry>? = try {
+        currentIndex()?.seasonsOf(aniListId, malId)
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Throwable) {
+        log.w(error) { "Fribb anime-lists season lookup failed" }
         null
     }
 
@@ -293,11 +329,11 @@ object FribbAnimeLists {
 /**
  * The useful rows only (about 8,500 of 40,000), one compact line each, shared by every profile.
  *
- * Line format: `anilist|mal|kitsu|tvdb|tvdbSeason|tvdbOffset|tmdbTv|tmdbMovies|tmdbSeason|tmdbOffset`,
+ * Line format: `anilist|mal|kitsu|tvdb|tvdbSeason|tvdbOffset|tmdbTv|tmdbMovies|tmdbSeason|tmdbOffset|type`,
  * with empty fields for nulls and `;` between TMDB movie ids.
  */
 internal object FribbIndexDiskCache {
-    private const val VERSION = "fribb-v1"
+    private const val VERSION = "fribb-v2"
     private val log = Logger.withTag("FribbIndexDiskCache")
 
     fun load(): FribbIndex? = runCatching {
@@ -320,7 +356,7 @@ internal object FribbIndexDiskCache {
                     entry.anilistId, entry.malId, entry.kitsuId, entry.tvdbId,
                     entry.season?.tvdb, entry.episodeOffset?.tvdb,
                     entry.tmdb?.tv, entry.tmdb?.movie.orEmpty().joinToString(";").ifEmpty { null },
-                    entry.season?.tmdb, entry.episodeOffset?.tmdb,
+                    entry.season?.tmdb, entry.episodeOffset?.tmdb, entry.type,
                 ).joinToString("|") { it?.toString().orEmpty() },
             ).append('\n')
         }
@@ -335,12 +371,13 @@ internal object FribbIndexDiskCache {
             lines.forEach { line ->
                 if (line.isBlank()) return@forEach
                 val f = line.split('|')
-                if (f.size != 10) return@forEach
+                if (f.size != 11) return@forEach
                 fun int(i: Int) = f[i].toIntOrNull()
                 fun pair(a: Int?, b: Int?) = if (a == null && b == null) null else FribbSeasonNumbers(a, b)
                 val movies = f[7].split(';').mapNotNull(String::toIntOrNull)
                 add(
                     FribbEntry(
+                        type = f[10].ifEmpty { null },
                         anilistId = int(0), malId = int(1), kitsuId = int(2), tvdbId = int(3),
                         season = pair(int(4), int(8)),
                         episodeOffset = pair(int(5), int(9)),

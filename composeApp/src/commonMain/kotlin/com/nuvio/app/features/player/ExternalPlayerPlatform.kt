@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.watchprogress.WatchProgressPlaybackSession
+
 data class ExternalPlayerApp(
     val id: String,
     val name: String,
@@ -23,6 +25,8 @@ data class ExternalPlayerPlaybackRequest(
     val episodeTitle: String? = null,
     // JSON array of intro/outro skip segments, passed to players that support auto-skipping.
     val skipSegmentsJson: String? = null,
+    /** What the player had reached, when it is the one handing over: not always what it was opened with. */
+    val session: WatchProgressPlaybackSession? = null,
 ) {
     /**
      * Builds a display title for external players.

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.player
 
 import com.nuvio.app.features.anime.AnimeEpisodeIds
+import com.nuvio.app.features.anime.AnimeSeason
 
 import androidx.compose.runtime.Composable
 import com.nuvio.app.features.details.MetaDetailsUiState
@@ -74,6 +75,11 @@ internal fun PlayerScreenModalHosts(
     animeEpisodeIds: AnimeEpisodeIds?,
     parentMetaType: String,
     parentMetaId: String,
+    /** The title that [allEpisodes] are of: [parentMetaId], or another season of it. */
+    panelMetaId: String,
+    animeSeasons: List<AnimeSeason>,
+    isLoadingSeason: Boolean,
+    onAnimeSeasonSelected: (AnimeSeason) -> Unit,
     activeSeasonNumber: Int?,
     activeSeasonForDisplay: Int?,
     activeEpisodeNumber: Int?,
@@ -199,9 +205,12 @@ internal fun PlayerScreenModalHosts(
             episodes = allEpisodes,
             animeEpisodeIds = animeEpisodeIds,
             parentMetaType = parentMetaType,
-            parentMetaId = parentMetaId,
-            currentSeason = activeSeasonNumber,
-            currentEpisode = activeEpisodeNumber,
+            parentMetaId = panelMetaId,
+            animeSeasons = animeSeasons,
+            isLoadingSeason = isLoadingSeason,
+            onAnimeSeasonSelected = onAnimeSeasonSelected,
+            currentSeason = activeSeasonNumber.takeIf { panelMetaId == parentMetaId },
+            currentEpisode = activeEpisodeNumber.takeIf { panelMetaId == parentMetaId },
             progressByVideoId = watchProgressByVideoId,
             watchedKeys = watchedKeys,
             blurUnwatchedEpisodes = blurUnwatchedEpisodes,

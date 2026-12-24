@@ -82,7 +82,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
     }
 
     LaunchedEffect(parentMetaType, parentMetaId) {
-        val cached = MetaDetailsRepository.peek(parentMetaType, parentMetaId)
+        val cached = playingSeason ?: MetaDetailsRepository.peek(parentMetaType, parentMetaId)
         playerAnimeEpisodeIds = cached?.animeEpisodeIds
         playerMetaVideos = cached?.videos.orEmpty()
         if (playerMetaVideos.isEmpty()) {
@@ -98,6 +98,10 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
             playerAnimeEpisodeIds = currentMeta.animeEpisodeIds
             playerMetaVideos = currentMeta.videos
         }
+    }
+
+    LaunchedEffect(showEpisodesPanel, parentMetaId) {
+        if (showEpisodesPanel) loadAnimeSeasons()
     }
 
     LaunchedEffect(currentStreamBingeGroup, parentMetaId) {

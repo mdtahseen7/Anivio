@@ -454,6 +454,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(displayedPositionMs: Long, 
                             season = activeSeasonNumber,
                             episode = activeEpisodeNumber,
                             episodeTitle = activeEpisodeTitle,
+                            session = playbackSession,
                         ),
                     )
                 }
@@ -686,21 +687,25 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         },
         isSeries = isSeries,
         showEpisodesPanel = showEpisodesPanel,
-        allEpisodes = playerMetaVideos,
-        animeEpisodeIds = playerAnimeEpisodeIds,
+        allEpisodes = if (browsedSeasonId == null) playerMetaVideos else browsedSeason?.videos.orEmpty(),
+        animeEpisodeIds = if (browsedSeasonId == null) playerAnimeEpisodeIds else browsedSeason?.animeEpisodeIds,
         parentMetaType = parentMetaType,
         parentMetaId = parentMetaId,
+        panelMetaId = panelMetaId,
+        animeSeasons = animeSeasons,
+        isLoadingSeason = isLoadingSeason,
+        onAnimeSeasonSelected = { season -> browseSeason(season) },
         activeSeasonNumber = activeSeasonNumber,
         activeSeasonForDisplay = activeSeasonForDisplay,
         activeEpisodeNumber = activeEpisodeNumber,
-        watchProgressByVideoId = watchProgressUiState.byVideoIdForContent(parentMetaId),
+        watchProgressByVideoId = watchProgressUiState.byVideoIdForContent(panelMetaId),
         watchedKeys = watchedUiState.watchedKeys,
         blurUnwatchedEpisodes = metaScreenSettingsUiState.blurUnwatchedEpisodes,
         episodeStreamsPanelState = episodeStreamsPanelState,
         episodeStreamsRepoState = episodeStreamsRepoState,
         onEpisodeSelectedForDownload = { episode ->
             selectDownloadedEpisodeForPlayback(
-                parentMetaId = parentMetaId,
+                parentMetaId = panelMetaId,
                 episode = episode,
                 onDownloadedEpisodeSelected = { item, video -> switchToDownloadedEpisode(item, video) },
             )
@@ -708,7 +713,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         onEpisodeStreamsRequested = request@{ episode ->
             val notOutYet = ReleaseGate.notOutYet(
                 metaType = parentMetaType,
-                metaId = parentMetaId,
+                metaId = panelMetaId,
                 videoId = episode.id,
                 season = episode.season,
                 episode = episode.episode,

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.player
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -9,6 +10,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.addons.AddonsUiState
 import com.nuvio.app.features.anime.AnimeEpisodeIds
+import com.nuvio.app.features.anime.AnimeSeason
+import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaDetailsUiState
 import com.nuvio.app.features.details.MetaScreenSettingsUiState
 import com.nuvio.app.features.details.MetaVideo
@@ -32,7 +35,10 @@ internal class PlayerScreenRuntime(
 ) {
     var args by mutableStateOf(args)
 
-    val title: String get() = args.title
+    /** Another season than the one the player was opened with, once an episode of it plays. */
+    var playingSeason by mutableStateOf<MetaDetails?>(null)
+
+    val title: String get() = playingSeason?.name ?: args.title
     val profileId: Int get() = args.profileId
     val sourceUrl: String get() = args.sourceUrl
     val sourceAudioUrl: String? get() = args.sourceAudioUrl
@@ -44,16 +50,16 @@ internal class PlayerScreenRuntime(
     val streamSubtitle: String? get() = args.streamSubtitle
     val initialBingeGroup: String? get() = args.initialBingeGroup
     val pauseDescription: String? get() = args.pauseDescription
-    val logo: String? get() = args.logo
-    val poster: String? get() = args.poster
-    val background: String? get() = args.background
+    val logo: String? get() = playingSeason.let { if (it != null) it.logo else args.logo }
+    val poster: String? get() = playingSeason.let { if (it != null) it.poster else args.poster }
+    val background: String? get() = playingSeason.let { if (it != null) it.background else args.background }
     val seasonNumber: Int? get() = args.seasonNumber
     val episodeNumber: Int? get() = args.episodeNumber
     val episodeTitle: String? get() = args.episodeTitle
     val episodeThumbnail: String? get() = args.episodeThumbnail
     val contentType: String? get() = args.contentType
     val videoId: String? get() = args.videoId
-    val parentMetaId: String get() = args.parentMetaId
+    val parentMetaId: String get() = playingSeason?.id ?: args.parentMetaId
     val parentMetaType: String get() = args.parentMetaType
     val providerAddonId: String? get() = args.providerAddonId
     val torrentInfoHash: String? get() = args.torrentInfoHash
@@ -208,6 +214,13 @@ internal class PlayerScreenRuntime(
     var episodeStreamsPanelState by mutableStateOf(EpisodeStreamsPanelState())
     var playerMetaVideos by mutableStateOf<List<MetaVideo>>(emptyList())
     var playerAnimeEpisodeIds by mutableStateOf<AnimeEpisodeIds?>(null)
+    /** Every season of the anime being played, when it has more than one. */
+    var animeSeasons by mutableStateOf<List<AnimeSeason>>(emptyList())
+    /** The other seasons whose episodes were asked for, by title. */
+    val seasonMetas = mutableStateMapOf<String, MetaDetails>()
+    var browsedSeasonId by mutableStateOf<String?>(null)
+    var isLoadingSeason by mutableStateOf(false)
+    var seasonLoadJob: Job? = null
     var skipIntervals by mutableStateOf<List<SkipInterval>>(emptyList())
     /** What the online services answered; [skipIntervals] adds Anivio's saved list to it. */
     var onlineSkipIntervals by mutableStateOf<List<SkipInterval>>(emptyList())

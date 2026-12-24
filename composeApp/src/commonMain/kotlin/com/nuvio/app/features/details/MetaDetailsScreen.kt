@@ -100,6 +100,8 @@ import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.rememberHeroStretchState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import com.nuvio.app.features.details.components.AnimeSeasonsUi
+import com.nuvio.app.features.details.components.DetailAnimeSeasons
 import com.nuvio.app.features.details.components.DetailActionButtons
 import com.nuvio.app.features.details.components.DetailSecondaryAction
 import com.nuvio.app.features.details.components.MangaReaderHost
@@ -131,6 +133,7 @@ import com.nuvio.app.features.details.components.EpisodeWatchedActionSheet
 import com.nuvio.app.features.details.components.SeasonWatchedActionSheet
 import com.nuvio.app.features.details.components.TrailerPlayerPopup
 import com.nuvio.app.features.details.components.notOutYetLabel
+import com.nuvio.app.features.details.components.rememberAnimeSeasonsUi
 import com.nuvio.app.features.anilist.AniListListRepository
 import com.nuvio.app.features.anilist.aniListMediaIdOf
 import com.nuvio.app.features.anilist.parseAniListMediaId
@@ -233,6 +236,13 @@ fun MetaDetailsScreen(
         PlayerSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
+    val seasonsUi = rememberAnimeSeasonsUi(displayedMeta)
+    // The title that the episodes on the page belong to: this one, or another season chosen in the tabs.
+    val episodesMeta = seasonsUi?.meta ?: displayedMeta
+    val episodesProgress = remember(watchProgressUiState.entries, progressByVideoId, episodesMeta?.id) {
+        if (episodesMeta == null || episodesMeta.id == displayedMeta?.id) progressByVideoId
+        else watchProgressUiState.byVideoIdForContent(episodesMeta.id)
+    }
     var autoLoadAttempted by remember(type, id) { mutableStateOf(false) }
     var observedOfflineState by remember(type, id) { mutableStateOf(false) }
     var selectedEpisodeForActions by remember(type, id) { mutableStateOf<MetaVideo?>(null) }
@@ -250,7 +260,7 @@ fun MetaDetailsScreen(
         mutableStateOf<PendingTrackingMembershipRemoval?>(null)
     }
     val trackingListsUpdateFailedMessage = stringResource(Res.string.tracking_lists_update_failed)
-    var episodeImdbRatings by remember(type, id) { mutableStateOf<Map<Pair<Int, Int>, Double>>(emptyMap()) }
+    var episodeImdbRatings by remember(type, id, episodesMeta?.id) { mutableStateOf<Map<Pair<Int, Int>, Double>>(emptyMap()) }
     var deferredMetaWorkAllowed by remember(type, id) { mutableStateOf(false) }
     var showDownloadPicker by remember(type, id) { mutableStateOf(false) }
     var detailContentTab by remember(type, id) { mutableStateOf(DetailContentTab.INFO) }
@@ -322,8 +332,9 @@ fun MetaDetailsScreen(
         }
     }
 
-    LaunchedEffect(displayedMeta?.id, displayedMeta?.videos, deferredMetaWorkAllowed) {
-        val metaForRatings = displayedMeta
+    LaunchedEffect(episodesMeta?.id, episodesMeta?.videos, deferredMetaWorkAllowed) {
+        val metaForRatings = episodesMeta
+        val id = if (episodesMeta?.id == displayedMeta?.id) id else episodesMeta?.id.orEmpty()
         if (!deferredMetaWorkAllowed) return@LaunchedEffect
         if (metaForRatings == null || !metaForRatings.isSeriesLikeForEpisodeRatings()) {
             episodeImdbRatings = emptyMap()
@@ -639,6 +650,17 @@ fun MetaDetailsScreen(
                         watchedKeys = watchedUiState.watchedKeys,
                     )
                 }
+                // Where to pick up in another season chosen in the tabs, so that its list starts there.
+                val isOtherSeason = episodesMeta != null && episodesMeta.id != meta.id
+                val otherSeasonAction = remember(episodesMeta, isOtherSeason, watchProgressUiState.entries, watchedUiState.items, watchedUiState.watchedKeys, todayIsoDate, cwPrefs.upNextFromFurthestEpisode) {
+                    episodesMeta?.takeIf { isOtherSeason }?.seriesPrimaryAction(
+                        entries = watchProgressUiState.entries,
+                        watchedItems = watchedUiState.items,
+                        todayIsoDate = todayIsoDate,
+                        preferFurthestEpisode = cwPrefs.upNextFromFurthestEpisode,
+                        watchedKeys = watchedUiState.watchedKeys,
+                    )
+                }
                 val seriesActionVideo = remember(seriesAction, meta.id, meta.videos) {
                     val action = seriesAction ?: return@remember null
                     meta.videos.firstOrNull { video ->
@@ -934,6 +956,7 @@ fun MetaDetailsScreen(
                         }
                     }
                 val onEpisodePlayClick: (MetaVideo) -> Unit = { video ->
+                    val meta = episodesMeta ?: meta
                     val season = video.season
                     val episode = video.episode
                     val playbackVideoId = buildPlaybackVideoId(
@@ -968,6 +991,7 @@ fun MetaDetailsScreen(
                     )
                 }
                 val onEpisodeManualPlayClick: (MetaVideo) -> Unit = { video ->
+                    val meta = episodesMeta ?: meta
                     val season = video.season
                     val episode = video.episode
                     val playbackVideoId = buildPlaybackVideoId(
@@ -1195,8 +1219,10 @@ fun MetaDetailsScreen(
                                     onNotifyClick = toggleEpisodeNotifications,
                                     onDownloadClick = { showDownloadPicker = true },
                                     showManualPlayOption = showManualPlayOption,
-                                    preferredEpisodeSeasonNumber = focusedEpisode?.season ?: seriesAction?.seasonNumber,
-                                    preferredEpisodeNumber = focusedEpisode?.episode ?: seriesAction?.episodeNumber,
+                                    preferredEpisodeSeasonNumber = if (isOtherSeason) otherSeasonAction?.seasonNumber
+                                        else focusedEpisode?.season ?: seriesAction?.seasonNumber,
+                                    preferredEpisodeNumber = if (isOtherSeason) otherSeasonAction?.episodeNumber
+                                        else focusedEpisode?.episode ?: seriesAction?.episodeNumber,
                                     hasProductionSection = hasProductionSection,
                                     hasTrailersSection = hasTrailersSection,
                                     hasEpisodes = hasEpisodes,
@@ -1205,7 +1231,8 @@ fun MetaDetailsScreen(
                                     hasMoreLikeThisSection = hasMoreLikeThisSection,
                                     episodeImdbRatings = episodeImdbRatings,
                                     onTrailerClick = resolveTrailer,
-                                    progressByVideoId = progressByVideoId,
+                                    progressByVideoId = episodesProgress,
+                                    seasonsUi = seasonsUi,
                                     watchedKeys = watchedUiState.watchedKeys,
                                     blurUnwatchedEpisodes = metaScreenSettingsUiState.blurUnwatchedEpisodes,
                                     onEpisodeClick = onEpisodePlayClick,
@@ -1335,12 +1362,13 @@ fun MetaDetailsScreen(
                         selectedEpisodeForActions
                             ?.takeIf { selectedEpisodeZoomAnchor == null }
                             ?.let { selectedEpisode ->
-                            val isSelectedEpisodeWatched = remember(meta, selectedEpisode, watchedUiState.watchedKeys, progressByVideoId) {
+                            val meta = episodesMeta ?: meta
+                            val isSelectedEpisodeWatched = remember(meta, selectedEpisode, watchedUiState.watchedKeys, episodesProgress) {
                                 isEpisodeWatchedForActions(
                                     meta = meta,
                                     episode = selectedEpisode,
                                     watchedKeys = watchedUiState.watchedKeys,
-                                    progressByVideoId = progressByVideoId,
+                                    progressByVideoId = episodesProgress,
                                 )
                             }
                             val previousEpisodes = remember(meta, selectedEpisode, todayIsoDate) {
@@ -1355,20 +1383,20 @@ fun MetaDetailsScreen(
                                     todayIsoDate = todayIsoDate,
                                 )
                             }
-                            val arePreviousEpisodesWatched = remember(previousEpisodes, watchedUiState.watchedKeys, progressByVideoId) {
+                            val arePreviousEpisodesWatched = remember(previousEpisodes, watchedUiState.watchedKeys, episodesProgress) {
                                 areEpisodesWatchedForActions(
                                     meta = meta,
                                     episodes = previousEpisodes,
                                     watchedKeys = watchedUiState.watchedKeys,
-                                    progressByVideoId = progressByVideoId,
+                                    progressByVideoId = episodesProgress,
                                 )
                             }
-                            val isSeasonWatched = remember(seasonEpisodes, watchedUiState.watchedKeys, progressByVideoId) {
+                            val isSeasonWatched = remember(seasonEpisodes, watchedUiState.watchedKeys, episodesProgress) {
                                 areEpisodesWatchedForActions(
                                     meta = meta,
                                     episodes = seasonEpisodes,
                                     watchedKeys = watchedUiState.watchedKeys,
-                                    progressByVideoId = progressByVideoId,
+                                    progressByVideoId = episodesProgress,
                                 )
                             }
                             EpisodeWatchedActionSheet(
@@ -1415,6 +1443,7 @@ fun MetaDetailsScreen(
                         }
 
                         selectedSeasonForActions?.let { selectedSeason ->
+                            val meta = episodesMeta ?: meta
                             val seasonLabel = selectedSeasonLabel(meta.seasonForDisplay(selectedSeason) ?: selectedSeason)
                             val seasonEpisodes = remember(meta, selectedSeason, todayIsoDate) {
                                 meta.releasedEpisodesForSeason(
@@ -1430,21 +1459,21 @@ fun MetaDetailsScreen(
                                         season > 0 && season < normalizedSelectedSeason
                                     }
                             }
-                            val isSeasonWatched = remember(seasonEpisodes, watchedUiState.watchedKeys, progressByVideoId) {
+                            val isSeasonWatched = remember(seasonEpisodes, watchedUiState.watchedKeys, episodesProgress) {
                                 areEpisodesWatchedForActions(
                                     meta = meta,
                                     episodes = seasonEpisodes,
                                     watchedKeys = watchedUiState.watchedKeys,
-                                    progressByVideoId = progressByVideoId,
+                                    progressByVideoId = episodesProgress,
                                 )
                             }
-                            val canMarkPreviousSeasons = remember(previousSeasonEpisodes, watchedUiState.watchedKeys, progressByVideoId) {
+                            val canMarkPreviousSeasons = remember(previousSeasonEpisodes, watchedUiState.watchedKeys, episodesProgress) {
                                 previousSeasonEpisodes.any { episode ->
                                     !isEpisodeWatchedForActions(
                                         meta = meta,
                                         episode = episode,
                                         watchedKeys = watchedUiState.watchedKeys,
-                                        progressByVideoId = progressByVideoId,
+                                        progressByVideoId = episodesProgress,
                                     )
                                 }
                             }
@@ -1588,17 +1617,17 @@ fun MetaDetailsScreen(
         }
         }
 
-        val meta = displayedMeta
+        val meta = episodesMeta
         val selectedEpisode = selectedEpisodeForActions
         val zoomAnchor = selectedEpisodeZoomAnchor
         if (meta != null && selectedEpisode != null && zoomAnchor != null) {
             val todayIsoDate = CurrentDateProvider.todayIsoDate()
-            val isSelectedEpisodeWatched = remember(meta, selectedEpisode, watchedUiState.watchedKeys, progressByVideoId) {
+            val isSelectedEpisodeWatched = remember(meta, selectedEpisode, watchedUiState.watchedKeys, episodesProgress) {
                 isEpisodeWatchedForActions(
                     meta = meta,
                     episode = selectedEpisode,
                     watchedKeys = watchedUiState.watchedKeys,
-                    progressByVideoId = progressByVideoId,
+                    progressByVideoId = episodesProgress,
                 )
             }
             val previousEpisodes = remember(meta, selectedEpisode, todayIsoDate) {
@@ -1613,20 +1642,20 @@ fun MetaDetailsScreen(
                     todayIsoDate = todayIsoDate,
                 )
             }
-            val arePreviousEpisodesWatched = remember(previousEpisodes, watchedUiState.watchedKeys, progressByVideoId) {
+            val arePreviousEpisodesWatched = remember(previousEpisodes, watchedUiState.watchedKeys, episodesProgress) {
                 areEpisodesWatchedForActions(
                     meta = meta,
                     episodes = previousEpisodes,
                     watchedKeys = watchedUiState.watchedKeys,
-                    progressByVideoId = progressByVideoId,
+                    progressByVideoId = episodesProgress,
                 )
             }
-            val isSeasonWatched = remember(seasonEpisodes, watchedUiState.watchedKeys, progressByVideoId) {
+            val isSeasonWatched = remember(seasonEpisodes, watchedUiState.watchedKeys, episodesProgress) {
                 areEpisodesWatchedForActions(
                     meta = meta,
                     episodes = seasonEpisodes,
                     watchedKeys = watchedUiState.watchedKeys,
-                    progressByVideoId = progressByVideoId,
+                    progressByVideoId = episodesProgress,
                 )
             }
             val seasonLabel = selectedEpisode.seasonForDisplay?.let {
@@ -1707,7 +1736,7 @@ fun MetaDetailsScreen(
                                         fallbackVideoId = selectedEpisode.id,
                                     )
                                     val streamVideoId = selectedEpisode.id.takeIf { it.isNotBlank() } ?: playbackVideoId
-                                    val savedProgress = progressByVideoId[streamVideoId]
+                                    val savedProgress = episodesProgress[streamVideoId]
                                         ?.takeUnless { it.isCompleted }
                                     onPlayManually.invoke(
                                         meta.type,
@@ -1914,6 +1943,7 @@ private fun LazyListScope.configuredMetaSectionItems(
     episodeImdbRatings: Map<Pair<Int, Int>, Double>,
     onTrailerClick: (MetaTrailer) -> Unit,
     progressByVideoId: Map<String, WatchProgressEntry>,
+    seasonsUi: AnimeSeasonsUi?,
     watchedKeys: Set<String>,
     blurUnwatchedEpisodes: Boolean,
     onEpisodeClick: (MetaVideo) -> Unit,
@@ -1982,6 +2012,7 @@ private fun LazyListScope.configuredMetaSectionItems(
                     episodeImdbRatings = episodeImdbRatings,
                     onTrailerClick = onTrailerClick,
                     progressByVideoId = progressByVideoId,
+                    seasonsUi = seasonsUi,
                     watchedKeys = watchedKeys,
                     blurUnwatchedEpisodes = blurUnwatchedEpisodes,
                     onEpisodeClick = onEpisodeClick,
@@ -2143,6 +2174,7 @@ private fun ConfiguredMetaSections(
     episodeImdbRatings: Map<Pair<Int, Int>, Double>,
     onTrailerClick: (MetaTrailer) -> Unit,
     progressByVideoId: Map<String, WatchProgressEntry>,
+    seasonsUi: AnimeSeasonsUi?,
     watchedKeys: Set<String>,
     blurUnwatchedEpisodes: Boolean,
     onEpisodeClick: (MetaVideo) -> Unit,
@@ -2267,21 +2299,34 @@ private fun ConfiguredMetaSections(
             }
             MetaScreenSectionKey.EPISODES -> {
                 if (hasEpisodes) {
-                    DetailSeriesContent(
-                        meta = meta,
-                        showHeader = showHeader,
-                        horizontalScrollPadding = horizontalScrollPadding,
-                        preferredSeasonNumber = preferredEpisodeSeasonNumber,
-                        preferredEpisodeNumber = preferredEpisodeNumber,
-                        episodeCardStyle = settings.episodeCardStyle,
-                        progressByVideoId = progressByVideoId,
-                        watchedKeys = watchedKeys,
-                        episodeRatings = episodeImdbRatings,
-                        blurUnwatchedEpisodes = blurUnwatchedEpisodes,
-                        onEpisodeClick = onEpisodeClick,
-                        onEpisodeLongPress = onEpisodeLongPress,
-                        onSeasonLongPress = onSeasonLongPress,
-                    )
+                    val episodes: @Composable (MetaDetails, String?) -> Unit = { season, seasonName ->
+                        DetailSeriesContent(
+                            meta = season,
+                            showHeader = showHeader,
+                            horizontalScrollPadding = horizontalScrollPadding,
+                            preferredSeasonNumber = preferredEpisodeSeasonNumber,
+                            preferredEpisodeNumber = preferredEpisodeNumber,
+                            episodeCardStyle = settings.episodeCardStyle,
+                            progressByVideoId = progressByVideoId,
+                            watchedKeys = watchedKeys,
+                            episodeRatings = episodeImdbRatings,
+                            blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                            onEpisodeClick = onEpisodeClick,
+                            onEpisodeLongPress = onEpisodeLongPress,
+                            onSeasonLongPress = onSeasonLongPress,
+                            seasonName = seasonName,
+                        )
+                    }
+                    if (seasonsUi != null) {
+                        DetailAnimeSeasons(
+                            ui = seasonsUi,
+                            horizontalScrollPadding = horizontalScrollPadding,
+                            onSeasonLongPress = onSeasonLongPress,
+                            content = episodes,
+                        )
+                    } else {
+                        episodes(meta, null)
+                    }
                 }
             }
             MetaScreenSectionKey.DETAILS -> {
