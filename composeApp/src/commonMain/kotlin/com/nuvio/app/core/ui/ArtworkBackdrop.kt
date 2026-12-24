@@ -148,12 +148,12 @@ internal fun Modifier.featherArtwork(
     }
 }
 
-internal expect fun prepareArtworkBackdrop(image: coil3.Image): ImageBitmap
+internal expect fun prepareArtworkBackdrop(image: coil3.Image, blurRadius: Int? = null): ImageBitmap
 
-internal fun blurBackdropPixels(pixels: IntArray, width: Int, height: Int) {
+internal fun blurBackdropPixels(pixels: IntArray, width: Int, height: Int, blurRadius: Int? = null) {
     require(width > 0 && height > 0 && pixels.size == width * height)
     val scratch = IntArray(pixels.size)
-    val radius = (minOf(width, height) / 12).coerceAtLeast(2)
+    val radius = blurRadius ?: (minOf(width, height) / 12).coerceAtLeast(2)
     repeat(3) {
         blurBackdropPass(pixels, scratch, width, height, radius, horizontal = true)
         blurBackdropPass(scratch, pixels, width, height, radius, horizontal = false)

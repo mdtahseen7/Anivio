@@ -1,0 +1,27 @@
+<resources>
+    <string name="profile_share_title">Share your card</string>
+    <string name="profile_share_picture">Picture</string>
+    <string name="profile_share_picture_anivio">Anivio</string>
+    <string name="profile_share_picture_anilist">AniList</string>
+    <string name="profile_share_picture_none">None</string>
+    <string name="profile_share_on_card">On the card</string>
+    <string name="profile_share_stats">Stats</string>
+    <string name="profile_share_stats_detail">Episodes, days and completed</string>
+    <string name="profile_share_rank">Rank</string>
+    <string name="profile_share_rank_detail">Your title next to your level</string>
+    <string name="profile_share_anilist_username">AniList username</string>
+    <string name="profile_share_mal_username">MAL username</string>
+    <string name="profile_share_not_connected">Not connected</string>
+    <string name="profile_share_banner">Banner</string>
+    <string name="profile_share_anilist_banner">AniList banner</string>
+    <string name="profile_share_banner_detail">Behind your card</string>
+    <string name="profile_share_banner_missing">Your AniList profile has no banner</string>
+    <string name="profile_share_brightness">Brightness</string>
+    <string name="profile_share_brightness_value">%1$d%</string>
+    <string name="profile_share_level">Level %1$d</string>
+    <string name="profile_share_level_rank">Level %1$d %2$s</string>
+    <string name="profile_share_with_habit">%1$s, %2$s</string>
+    <string name="profile_share_username">%1$s · %2$s</string>
+    <string name="profile_share_caption">My Anivio profile, Lv. %1$d %2$s</string>
+    <string name="profile_share_failed">The card couldn’t be made. Try again.</string>
+</resources>

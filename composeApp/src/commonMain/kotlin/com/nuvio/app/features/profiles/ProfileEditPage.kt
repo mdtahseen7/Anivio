@@ -232,10 +232,16 @@ internal fun ProfileEditAvatar(imageUrl: String?, name: String, color: Color, si
 }
 
 @Composable
-internal fun ProfileEditHeading(title: String, detail: String? = null, onDetailClick: (() -> Unit)? = null) {
+internal fun ProfileEditHeading(
+    title: String,
+    detail: String? = null,
+    /** For a page that already keeps its content from the edges. */
+    sidePadding: Dp = OpenPagePadding,
+    onDetailClick: (() -> Unit)? = null,
+) {
     val colors = MaterialTheme.nuvio.colors
     Row(
-        Modifier.fillMaxWidth().padding(start = OpenPagePadding, end = if (onDetailClick == null) OpenPagePadding else OpenPagePadding - 8.dp, top = 22.dp)
+        Modifier.fillMaxWidth().padding(start = sidePadding, end = if (onDetailClick == null) sidePadding else sidePadding - 8.dp, top = 22.dp)
             .heightIn(min = 40.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -366,11 +372,18 @@ internal fun ProfileEditOwnPicture(
 }
 
 @Composable
-internal fun ProfileEditSwitch(title: String, detail: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+internal fun ProfileEditSwitch(
+    title: String,
+    detail: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    sidePadding: Dp = OpenPagePadding,
+    onChange: (Boolean) -> Unit,
+) {
     val colors = MaterialTheme.nuvio.colors
     Row(
         Modifier.fillMaxWidth().toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = OpenPagePadding, vertical = 9.dp),
+            .padding(horizontal = sidePadding, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
