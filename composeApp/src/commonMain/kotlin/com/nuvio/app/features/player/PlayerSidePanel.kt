@@ -80,7 +80,7 @@ private val SlideDistance = 48.dp
 
 /**
  * A panel with no edge of its own: the video fades to black towards one side, and the content sits on that.
- * Behind the content it is close to solid, so that neither a white scene nor its subtitles show through the text.
+ * The shade stays strong enough behind the content for white text over a white scene.
  */
 @Composable
 internal fun PlayerSidePanel(
@@ -147,8 +147,8 @@ private fun Modifier.sideFade(panelWidth: Dp, reach: Dp, opaque: Boolean): Modif
     val reachPx = reach.toPx()
     val span = panelWidth.toPx() + reachPx
     val edge = reachPx / span
-    val atEdge = if (opaque) 1f else 0.97f
-    val atEnd = if (opaque) 1f else 0.99f
+    val atEdge = if (opaque) 1f else 0.80f
+    val atEnd = if (opaque) 1f else 0.90f
     // Eased, so the fade has no visible line where it begins.
     val ramp = (0..RampSteps).map { step ->
         val t = step / RampSteps.toFloat()
@@ -261,7 +261,13 @@ internal fun PlayerPanelWords(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.nuvio.colors
-    val listState = rememberListStateAt(selectedIndex, words.size)
+    val listState = rememberLazyListState()
+    var positioned by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex !in words.indices) return@LaunchedEffect
+        if (positioned) listState.animateScrollToItem(selectedIndex) else listState.scrollToItem(selectedIndex)
+        positioned = true
+    }
     LazyRow(
         state = listState,
         modifier = modifier.selectableGroup().fadeAtSides(listState),
@@ -284,21 +290,7 @@ internal fun PlayerPanelWords(
     }
 }
 
-/** Keeps the chosen item in view, with the one before it, so that the fade at the row's side never covers the choice. */
-@Composable
-internal fun rememberListStateAt(selectedIndex: Int, count: Int): LazyListState {
-    val listState = rememberLazyListState()
-    var positioned by remember { mutableStateOf(false) }
-    LaunchedEffect(selectedIndex) {
-        if (selectedIndex !in 0 until count) return@LaunchedEffect
-        val first = (selectedIndex - 1).coerceAtLeast(0)
-        if (positioned) listState.animateScrollToItem(first) else listState.scrollToItem(first)
-        positioned = true
-    }
-    return listState
-}
-
-internal fun Modifier.fadeAtSides(listState: LazyListState): Modifier =
+private fun Modifier.fadeAtSides(listState: LazyListState): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()
         val fade = 28.dp.toPx()
