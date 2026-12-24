@@ -116,18 +116,18 @@ internal fun StreamBadgeImage(badge: StreamBadge) {
     )
 }
 
+internal fun streamFileSizeLabel(bytes: Long): String {
+    val gib = bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
+    if (gib >= 1.0) return "${round(gib * 10.0) / 10.0} ${localizedByteUnit("GB")}"
+    val mib = bytes.toDouble() / (1024.0 * 1024.0)
+    return "${round(mib).toInt()} ${localizedByteUnit("MB")}"
+}
+
 @Composable
 internal fun StreamFileSizeBadge(stream: StreamItem) {
     val tokens = MaterialTheme.nuvio
     val bytes = stream.behaviorHints.videoSize ?: return
-    val gib = bytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
-    val sizeLabel = if (gib >= 1.0) {
-        val roundedGiB = round(gib * 10.0) / 10.0
-        "$roundedGiB ${localizedByteUnit("GB")}"
-    } else {
-        val mib = bytes.toDouble() / (1024.0 * 1024.0)
-        "${round(mib).toInt()} ${localizedByteUnit("MB")}"
-    }
+    val sizeLabel = streamFileSizeLabel(bytes)
 
     val badgeShape = StreamBadgeChipDefaults.shape
     Box(

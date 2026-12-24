@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -250,17 +251,17 @@ private fun StreamCardBadgeRow(
 }
 
 @Composable
-private fun StreamNameWithInstantService(
+internal fun StreamNameWithInstantService(
     stream: StreamItem,
     appendInstantServiceToDefaultName: Boolean,
-    trailingContent: @Composable RowScope.() -> Unit = {},
-) {
-    val nameStyle = MaterialTheme.typography.bodyMedium.copy(
+    nameStyle: TextStyle = MaterialTheme.typography.bodyMedium.copy(
         fontSize = 14.sp,
         fontWeight = FontWeight.Bold,
         lineHeight = 20.sp,
         letterSpacing = 0.sp,
-    )
+    ),
+    trailingContent: @Composable RowScope.() -> Unit = {},
+) {
     val instantLabel = if (appendInstantServiceToDefaultName) {
         stream.instantServiceLabel()
     } else {

@@ -56,19 +56,16 @@ internal fun TabletStreamsLayout(
     logo: String?,
     poster: String?,
     background: String?,
-    episodeThumbnail: String?,
     seasonNumber: Int?,
     episodeNumber: Int?,
     episodeTitle: String?,
     uiState: StreamsUiState,
-    debridEnabled: Boolean,
-    appendInstantServiceToDefaultName: Boolean,
+    badges: StreamBadgeSettingsUiState,
+    appendInstantService: Boolean,
+    shared: SharedStream?,
+    actions: StreamPickerActions,
     resumePositionMs: Long?,
     resumeProgressFraction: Float?,
-    onStreamSelected: (stream: StreamItem, resumePositionMs: Long?, resumeProgressFraction: Float?) -> Unit,
-    onStreamLongPress: (StreamItem) -> Unit,
-    onDownloadStream: (StreamItem) -> Unit,
-    downloadedVideoIds: Set<String>,
     onRefresh: () -> Unit,
     onSetupSources: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -192,7 +189,7 @@ internal fun TabletStreamsLayout(
                             ResumeBanner(
                                 positionMs = resumePositionMs,
                                 progressFraction = resumeProgressFraction,
-                                modifier = Modifier.padding(bottom = 8.dp),
+                                modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
                             )
                         }
 
@@ -208,18 +205,14 @@ internal fun TabletStreamsLayout(
                             modifier = Modifier.padding(bottom = 4.dp),
                         )
 
-                        StreamList(
+                        StreamPickerList(
                             uiState = uiState,
-                            debridEnabled = debridEnabled,
-                            appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
-                            onStreamSelected = onStreamSelected,
-                            onStreamLongPress = onStreamLongPress,
-                            onDownloadStream = onDownloadStream,
-                            downloadedVideoIds = downloadedVideoIds,
-                            resumePositionMs = resumePositionMs,
-                            resumeProgressFraction = resumeProgressFraction,
-                            modifier = Modifier.weight(1f),
+                            badges = badges,
+                            appendInstantService = appendInstantService,
+                            shared = shared,
+                            actions = actions,
                             onSetupSources = onSetupSources,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }

@@ -1,0 +1,15 @@
+<resources>
+    <string name="profile_edit_brightness">Banner brightness %1$d%</string>
+    <string name="profile_edit_brightness_label">Banner brightness</string>
+    <string name="profile_edit_picture">Picture</string>
+    <string name="profile_edit_banner">Banner</string>
+    <string name="profile_edit_no_banner">None</string>
+    <string name="profile_edit_own_picture">Your own picture</string>
+    <string name="profile_edit_own_picture_hint">Paste an image link</string>
+    <string name="profile_edit_discord_connect">Connect Discord to use its profile picture</string>
+    <string name="profile_edit_discord_use">Use Discord profile picture</string>
+    <string name="profile_edit_discord_using">Using Discord profile picture</string>
+    <string name="profile_edit_lock">Lock</string>
+    <string name="profile_edit_pin">PIN</string>
+    <string name="profile_edit_addons">Add-ons</string>
+</resources>
