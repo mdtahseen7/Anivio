@@ -2571,16 +2571,6 @@
     <string name="plugins_test_failed">Provider test failed</string>
     <string name="plugins_test_results_count">Test results (%1$d)</string>
     <string name="plugins_tmdb_required_message">Plugin providers require a TMDB API key. Set it on the TMDB screen or plugin providers will not work correctly.</string>
-    <string name="profile_share_anilist_background">AniList background</string>
-    <string name="profile_share_anilist_avatar">AniList avatar</string>
-    <string name="profile_share_anilist_username">Show AniList username</string>
-    <string name="profile_share_mal_username">Show MAL username</string>
-    <string name="profile_share_avatar">Avatar</string>
-    <string name="profile_share_avatar_anivio">Anivio</string>
-    <string name="profile_share_avatar_hidden">Hide</string>
-    <string name="profile_share_background_opacity">Background opacity</string>
-    <string name="profile_share_show_rank">Show rank</string>
-    <string name="profile_share_show_stats">Show stats</string>
     <string name="search_error_no_results_for_catalog">No search results returned for %1$s.</string>
     <string name="settings_playback_introdb_invalid_key">Invalid API Key or connection failed</string>
     <string name="streams_plugin_repository_fallback">Plugin repository</string>

@@ -14,17 +14,17 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +52,6 @@ import com.nuvio.app.core.ui.rememberArtworkBackdrop
 import com.nuvio.app.core.ui.textVeilFor
 import com.nuvio.app.features.anilist.AniListAuthRepository
 import com.nuvio.app.features.anilist.AniListStatisticsRepository
-import com.nuvio.app.features.mal.MalAuthSettings
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.membership.ProfileBackgroundRepository
 import com.nuvio.app.features.membership.ProfileBackgroundSelection
@@ -73,7 +72,6 @@ import org.jetbrains.compose.resources.stringResource
 /**
  * Profile dashboard: identity, activity heatmap, lifetime totals and watch-habit analytics.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
     onBack: (() -> Unit)? = null,
@@ -81,7 +79,6 @@ fun ProfileScreen(
     onOpenStats: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
 ) {
-    val tokens = MaterialTheme.nuvio
     val uiState by ProfileStatsRepository.uiState.collectAsStateWithLifecycle()
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val activeProfile = profileState.activeProfile
@@ -90,21 +87,10 @@ fun ProfileScreen(
         MemberAccessRepository.ensureStarted()
         MemberAccessRepository.access
     }.collectAsStateWithLifecycle()
-    val shareSettings by remember {
-        ProfileShareSettingsRepository.ensureLoaded()
-        ProfileShareSettingsRepository.settings
-    }.collectAsStateWithLifecycle()
-    val aniListAuth by remember {
-        AniListAuthRepository.ensureLoaded()
-        AniListAuthRepository.uiState
-    }.collectAsStateWithLifecycle()
-    val malAuth by MalAuthSettings.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
         ProfileBackgroundRepository.ensureLoaded()
         ProfileStatsRepository.start()
-        ProfileShareSettingsRepository.ensureLoaded()
-        MalAuthSettings.ensureLoaded()
         AniListAuthRepository.ensureLoaded()
         AniListStatisticsRepository.refresh()
         AvatarRepository.refreshAvatars()
@@ -113,8 +99,7 @@ fun ProfileScreen(
         activeProfile?.profileIndex?.let(ProfileBackgroundAppearanceRepository::ensureLoaded)
     }
 
-    val stats = uiState.stats
-    var showShareCard by remember { mutableStateOf(false) }
+    var showShareCard by rememberSaveable { mutableStateOf(false) }
 
     // Achievement UI is intentionally absent from the profile. Consume those one-shot events so
     // they do not block later level celebrations in the repository queue.
@@ -127,37 +112,26 @@ fun ProfileScreen(
         .firstOrNull { it !is ProfileCelebration.AchievementUnlocked }
     val aniStats by AniListStatisticsRepository.uiState.collectAsStateWithLifecycle()
 
-    ProfilePage(
-        uiState = uiState,
-        name = activeProfile?.name?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.profile_you),
-        taste = aniStats.statistics?.anime?.takeIf { uiState.aniListConnected },
-        backdrop = { ProfilePageBackdrop() },
-        avatar = {
-            ActiveProfileMiniAvatar(profile = activeProfile, avatars = avatars, selected = false, size = CLOCK_AVATAR_SIZE)
-        },
-        supporterLabel = { SupporterProfileLabel(memberAccess.tier, openPageDetailColor) },
-        onBack = onBack,
-        onOpenSettings = onOpenSettings,
-        onShare = { showShareCard = true },
-        onOpenStats = onOpenStats,
-        modifier = modifier,
-    )
-
-    // Shareable recap card.
+    // Keeps the place on the profile while the share page is open.
+    val pages = rememberSaveableStateHolder()
     if (showShareCard) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        com.nuvio.app.core.ui.NuvioModalBottomSheet(
-            onDismissRequest = { showShareCard = false },
-            sheetState = sheetState,
-        ) {
-            ProfileShareSheet(
-                stats = stats,
-                profile = profileState.activeProfile,
-                avatars = avatars,
-                aniListAuth = aniListAuth,
-                malAuth = malAuth,
-                settings = shareSettings,
-                onDismiss = { showShareCard = false },
+        ProfileShareScreen(stats = uiState.stats, onBack = { showShareCard = false }, modifier = modifier)
+    } else {
+        pages.SaveableStateProvider("profile") {
+            ProfilePage(
+                uiState = uiState,
+                name = activeProfile?.name?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.profile_you),
+                taste = aniStats.statistics?.anime?.takeIf { uiState.aniListConnected },
+                backdrop = { ProfilePageBackdrop() },
+                avatar = {
+                    ActiveProfileMiniAvatar(profile = activeProfile, avatars = avatars, selected = false, size = CLOCK_AVATAR_SIZE)
+                },
+                supporterLabel = { SupporterProfileLabel(memberAccess.tier, openPageDetailColor) },
+                onBack = onBack,
+                onOpenSettings = onOpenSettings,
+                onShare = { showShareCard = true },
+                onOpenStats = onOpenStats,
+                modifier = modifier,
             )
         }
     }
@@ -462,7 +436,7 @@ internal fun StatPill(text: String, count: Int? = null) {
     }
 }
 
-private fun formatDaysCompact(days: Double): String =
+internal fun formatDaysCompact(days: Double): String =
     if (days >= 10 || days == 0.0) groupThousands(days.toLong()) else oneDecimal(days)
 
 /** 1284 as "1,284". */
