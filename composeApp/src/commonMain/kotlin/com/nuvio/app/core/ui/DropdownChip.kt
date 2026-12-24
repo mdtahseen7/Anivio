@@ -10,9 +10,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -132,36 +131,20 @@ private fun NuvioDropdownOptionsSheet(
                 .fillMaxWidth()
                 .padding(bottom = nuvioSafeBottomPadding(tokens.spacing.screenHorizontal)),
         ) {
-            Text(
-                text = title,
-                modifier = Modifier.padding(horizontal = tokens.spacing.screenHorizontal, vertical = NuvioTokens.Space.s14),
-                style = MaterialTheme.typography.titleLarge,
-                color = tokens.colors.textPrimary,
-            )
-            NuvioBottomSheetDivider()
+            SheetTitle(title)
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = tokens.breakpoints.largePhone),
             ) {
-                itemsIndexed(options) { index, option ->
+                items(options) { option ->
                     NuvioBottomSheetActionRow(
                         title = option.label,
                         onClick = { onSelected(option) },
                         trailingContent = {
-                            if (option.key == selectedKey) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    tint = tokens.colors.accent,
-                                    modifier = Modifier.size(tokens.icons.md),
-                                )
-                            }
+                            if (option.key == selectedKey) SheetCheck()
                         },
                     )
-                    if (index < options.lastIndex) {
-                        NuvioBottomSheetDivider()
-                    }
                 }
             }
         }

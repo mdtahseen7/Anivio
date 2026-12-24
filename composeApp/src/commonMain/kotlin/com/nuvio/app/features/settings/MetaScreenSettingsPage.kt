@@ -198,7 +198,7 @@ private fun MetaBackgroundModeSelector(
             title = stringResource(Res.string.settings_meta_background_mode),
             description = stringResource(Res.string.settings_meta_background_mode_description),
         )
-        SettingsChoices(Modifier.padding(vertical = 10.dp)) {
+        SettingsChoices(Modifier.padding(vertical = 14.dp)) {
             MetaScreenBackgroundMode.entries.forEach { mode ->
                 SettingsChoice(
                     label = stringResource(mode.labelRes),
@@ -217,17 +217,7 @@ private fun MetaBackgroundModeSelector(
 
 @Composable
 private fun MetaChoiceHeading(title: String, description: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.bodyLarge,
-        color = MaterialTheme.nuvio.colors.textPrimary,
-        fontWeight = FontWeight.SemiBold,
-    )
-    Text(
-        text = description,
-        style = MaterialTheme.typography.bodyMedium,
-        color = openPageDetailColor,
-    )
+    SettingsBlockText(title, description)
 }
 
 @Composable
@@ -292,7 +282,7 @@ private fun MetaSectionRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = settingsRowPadding(isTablet), vertical = 10.dp),
+            .padding(horizontal = settingsRowPadding(isTablet), vertical = SettingsRowSpace),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),

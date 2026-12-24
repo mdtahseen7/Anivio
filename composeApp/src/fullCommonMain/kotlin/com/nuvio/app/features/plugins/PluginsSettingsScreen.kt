@@ -47,6 +47,8 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioTypeScale
 import com.nuvio.app.core.ui.openPageDetailColor
 import com.nuvio.app.features.plugins.runtime.PluginRuntime
+import com.nuvio.app.features.settings.SettingsGroupSpace
+import com.nuvio.app.features.settings.SettingsRowSpace
 import com.nuvio.app.features.settings.SettingsBlock
 import com.nuvio.app.features.settings.SettingsChoice
 import com.nuvio.app.features.settings.SettingsChoices
@@ -167,7 +169,7 @@ fun PluginsSettingsPageContent(
 
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(SettingsGroupSpace),
     ) {
         SettingsGroup {
             Row(
@@ -513,7 +515,7 @@ private fun ProviderRow(
                 .fillMaxWidth()
                 .clip(MaterialTheme.nuvio.shapes.compactCard)
                 .clickable(onClick = onToggleDetails)
-                .padding(horizontal = sidePadding, vertical = 9.dp),
+                .padding(horizontal = sidePadding, vertical = SettingsRowSpace),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -575,7 +577,7 @@ private fun ProviderRow(
         scraper.downloadErrorMessage?.let { errorMessage ->
             Text(
                 text = stringResource(Res.string.plugins_provider_download_failed, errorMessage),
-                modifier = Modifier.padding(start = sidePadding, end = sidePadding, bottom = 9.dp),
+                modifier = Modifier.padding(start = sidePadding, end = sidePadding, bottom = 14.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
             )
@@ -587,13 +589,13 @@ private fun ProviderRow(
                     stringResource(Res.string.plugins_provider_version, scraper.version),
                     if (scraper.manifestEnabled) null else stringResource(Res.string.plugins_provider_disabled_by_repo),
                 ).joinToString(" · "),
-                modifier = Modifier.padding(start = sidePadding, end = sidePadding, bottom = 9.dp),
+                modifier = Modifier.padding(start = sidePadding, end = sidePadding, bottom = 14.dp),
             )
         }
 
         AnimatedVisibility(visible = detailsExpanded && visibleResults.isNotEmpty()) {
             Column(
-                modifier = Modifier.padding(start = sidePadding, end = sidePadding, bottom = 9.dp),
+                modifier = Modifier.padding(start = sidePadding, end = sidePadding, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(

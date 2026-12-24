@@ -95,6 +95,12 @@ internal fun settingsRowPadding(isTablet: Boolean): Dp = if (isTablet) 20.dp els
 /** Outside the rows, so that a row's touch ripple reaches further than its text. */
 internal val SettingsPageEdge = 4.dp
 
+/** Above and below a row's own content, so that one row stands clear of the next. */
+internal val SettingsRowSpace = 18.dp
+
+/** Between two groups. More than a group's name has below it, so that the name stays with its own rows. */
+internal val SettingsGroupSpace = 30.dp
+
 private val SettingsIconSize = 24.dp
 private val SettingsIconGap = 20.dp
 
@@ -116,7 +122,7 @@ internal fun SettingsBlock(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
-        modifier.fillMaxWidth().padding(horizontal = settingsRowPadding(isTablet), vertical = 8.dp),
+        modifier.fillMaxWidth().padding(horizontal = settingsRowPadding(isTablet), vertical = 14.dp),
         verticalArrangement = verticalArrangement,
         content = content,
     )
@@ -170,7 +176,7 @@ internal fun SettingsSidebarItem(
             .clip(CircleShape)
             .background(if (selected) openPageFrosted else Color.Transparent)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(SettingsIconSize), tint = contentColor)
@@ -212,7 +218,6 @@ internal fun SettingsSection(
                 content = actions,
             )
         }
-        Spacer(modifier = Modifier.height(4.dp))
         content()
     }
 }
@@ -275,8 +280,8 @@ private fun SettingsRow(
             .fillMaxWidth()
             .clip(tokens.shapes.compactCard)
             .then(modifier)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = settingsRowPadding(isTablet), vertical = if (isTablet) 11.dp else 9.dp),
+            .heightIn(min = 60.dp)
+            .padding(horizontal = settingsRowPadding(isTablet), vertical = SettingsRowSpace),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -287,7 +292,10 @@ private fun SettingsRow(
                 Icon(icon, contentDescription = null, modifier = Modifier.size(SettingsIconSize), tint = tokens.colors.textPrimary)
                 Spacer(Modifier.width(SettingsIconGap))
             }
-            Column(Modifier.widthIn(max = if (isTablet) 560.dp else Dp.Unspecified)) {
+            Column(
+                Modifier.widthIn(max = if (isTablet) 560.dp else Dp.Unspecified),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.bodyLarge,
@@ -414,7 +422,7 @@ internal fun SettingsPageList(
                     contentPadding = PaddingValues(
                         start = SettingsPageEdge, end = SettingsPageEdge, top = 12.dp, bottom = nuvioSafeBottomPadding(24.dp),
                     ),
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(SettingsGroupSpace),
                     content = content,
                 )
             }
@@ -448,7 +456,7 @@ internal fun HomescreenCatalogRow(
 ) {
     val tokens = MaterialTheme.nuvio
     val horizontalPadding = settingsRowPadding(isTablet)
-    val verticalPadding = 10.dp
+    val verticalPadding = SettingsRowSpace
     val hapticFeedback = LocalHapticFeedback.current
 
     Column(

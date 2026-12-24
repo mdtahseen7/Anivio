@@ -228,7 +228,7 @@ private fun CreditRow(
             .fillMaxWidth()
             .clip(tokens.shapes.compactCard)
             .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
-            .padding(horizontal = settingsRowPadding(isTablet), vertical = 12.dp),
+            .padding(horizontal = settingsRowPadding(isTablet), vertical = SettingsRowSpace),
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {

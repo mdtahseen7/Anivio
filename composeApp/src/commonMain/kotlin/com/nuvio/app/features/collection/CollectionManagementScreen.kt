@@ -26,8 +26,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -68,6 +66,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.nuvio.app.core.ui.DialogButton
+import com.nuvio.app.core.ui.DialogButtonStyle
+import com.nuvio.app.core.ui.DialogButtons
+import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.OpenPageHeader
@@ -77,6 +79,7 @@ import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.openPageDetailColor
+import com.nuvio.app.features.settings.settingsTextFieldColors
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
@@ -557,7 +560,6 @@ private fun ActionRow(icon: ImageVector, label: String, ink: Color, onClick: () 
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ImportDialog(
     importText: String,
@@ -566,83 +568,30 @@ private fun ImportDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    androidx.compose.material3.BasicAlertDialog(
+    DialogSurface(
         onDismissRequest = onDismiss,
+        title = stringResource(Res.string.collections_import_header),
+        message = stringResource(Res.string.collections_import_paste_description),
     ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(24.dp),
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) {
-                Text(
-                    text = stringResource(Res.string.collections_import_header),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = stringResource(Res.string.collections_import_paste_description),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = importText,
-                    onValueChange = onTextChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(160.dp),
-                    placeholder = {
-                        Text(
-                            stringResource(Res.string.collections_import_json_placeholder),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    },
-                    isError = importError != null,
-                    supportingText = importError?.let {
-                        { Text(it, color = MaterialTheme.colorScheme.error) }
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onConfirm() }),
-                    maxLines = 10,
-                    shape = RoundedCornerShape(14.dp),
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(
-                        color = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.outline,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        cursorColor = MaterialTheme.colorScheme.primary,
-                    ),
-                )
-                Spacer(modifier = Modifier.height(18.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    androidx.compose.material3.Button(
-                        onClick = onDismiss,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                    ) {
-                        Text(stringResource(Res.string.action_cancel))
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    androidx.compose.material3.Button(
-                        onClick = onConfirm,
-                        enabled = importText.isNotBlank(),
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        Text(stringResource(Res.string.action_import))
-                    }
-                }
-            }
+        OutlinedTextField(
+            value = importText,
+            onValueChange = onTextChange,
+            modifier = Modifier.fillMaxWidth().height(160.dp),
+            placeholder = { Text(stringResource(Res.string.collections_import_json_placeholder)) },
+            isError = importError != null,
+            supportingText = importError?.let { { Text(it, color = MaterialTheme.nuvio.colors.danger) } },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { onConfirm() }),
+            maxLines = 10,
+            shape = RoundedCornerShape(14.dp),
+            colors = settingsTextFieldColors(),
+        )
+        DialogButtons {
+            DialogButton(text = stringResource(Res.string.action_cancel), onClick = onDismiss)
+            DialogButton(
+                text = stringResource(Res.string.action_import), onClick = onConfirm,
+                style = DialogButtonStyle.Primary, enabled = importText.isNotBlank(),
+            )
         }
     }
 }
