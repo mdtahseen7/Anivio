@@ -266,15 +266,14 @@ class FribbFallbackTest {
         val index = FribbIndex(rows, fetchedAtMs = 1_766_300_000_000)
         val decoded = assertNotNull(FribbIndexDiskCache.decode(FribbIndexDiskCache.encode(index)))
         assertEquals(index.fetchedAtMs, decoded.fetchedAtMs)
-        // `type` is not stored: the merge never reads it.
-        assertEquals(rows.map { it.copy(type = null) }, decoded.entries)
+        assertEquals(rows, decoded.entries)
     }
 
     @Test
     fun unreadableDiskPayloadIsDiscarded() {
         assertNull(FribbIndexDiskCache.decode(""))
         assertNull(FribbIndexDiskCache.decode("fribb-v0\n1\n1|||||||||"))
-        assertNull(FribbIndexDiskCache.decode("fribb-v1\nnot-a-time\n"))
-        assertNull(FribbIndexDiskCache.decode("fribb-v1\n1\n"))
+        assertNull(FribbIndexDiskCache.decode("fribb-v2\nnot-a-time\n"))
+        assertNull(FribbIndexDiskCache.decode("fribb-v2\n1\n"))
     }
 }

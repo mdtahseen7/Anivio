@@ -285,6 +285,7 @@ internal fun PlayerScreenRuntime.switchToP2pEpisodeStream(
     resetEpisodePanelAndNextEpisodeState()
     countEpisodeSwitch(isAutoPlay)
     flushWatchProgress()
+    enterSeasonOf(episode)
     prepareEpisodeSwitch(autoSelected)
     stopActiveP2pStream()
     val epVideoId = episode.id
@@ -418,6 +419,7 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(
     resetEpisodePanelAndNextEpisodeState()
     countEpisodeSwitch(automatic)
     flushWatchProgress()
+    enterSeasonOf(episode)
     prepareEpisodeSwitch(autoSelected)
     stopActiveP2pStream()
     val epVideoId = episode.id
@@ -439,6 +441,7 @@ internal fun PlayerScreenRuntime.switchToDownloadedEpisode(downloadItem: Downloa
     countEpisodeSwitch(automatic)
     resetEpisodePanelAndNextEpisodeState()
     flushWatchProgress()
+    enterSeasonOf(episode)
     prepareEpisodeSwitch(autoSelected = false)
     stopActiveP2pStream()
 
@@ -521,6 +524,7 @@ internal fun PlayerScreenRuntime.playNextEpisode(automatic: Boolean = false) {
                 showStreams = true,
                 selectedEpisode = nextVideo,
             )
+            browsedSeasonId = null
             showEpisodesPanel = true
         },
         onSearchingChanged = { nextEpisodeAutoPlaySearching = it },
@@ -566,6 +570,7 @@ internal fun PlayerScreenRuntime.openEpisodesPanel() {
             playerMetaVideos = meta?.videos.orEmpty()
         }
     }
+    browsedSeasonId = null
     showEpisodesPanel = true
     showSourcesPanel = false
     controlsVisible = false

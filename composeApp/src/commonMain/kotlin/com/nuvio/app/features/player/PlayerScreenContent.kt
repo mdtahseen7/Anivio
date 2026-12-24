@@ -142,8 +142,8 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
         )
         if (runtime.playerMetaVideos.isEmpty()) {
             runtime.playerMetaVideos = MetaDetailsRepository.peek(
-                args.parentMetaType,
-                args.parentMetaId,
+                runtime.parentMetaType,
+                runtime.parentMetaId,
             )?.videos ?: emptyList()
         }
         if (runtime.lastSyncedSettingsResizeMode != playerSettingsUiState.resizeMode) {

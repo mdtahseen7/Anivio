@@ -62,12 +62,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
+import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.fadeUnderHeader
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioTypeScale
 import com.nuvio.app.core.ui.openPageDetailColor
 import com.nuvio.app.features.anime.AnimeEpisodeIds
+import com.nuvio.app.features.anime.AnimeSeason
+import com.nuvio.app.features.anime.label
 import com.nuvio.app.features.anime.rememberAnimeEpisodeAnnotations
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.details.components.notOutYetLabel
@@ -95,7 +98,7 @@ import nuvio.composeapp.generated.resources.episodes_specials
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-fun PlayerEpisodesPanel(
+internal fun PlayerEpisodesPanel(
     visible: Boolean,
     episodes: List<MetaVideo>,
     parentMetaType: String,
@@ -114,6 +117,10 @@ fun PlayerEpisodesPanel(
     onReloadEpisodeStreams: () -> Unit,
     onDismiss: () -> Unit,
     animeEpisodeIds: AnimeEpisodeIds? = null,
+    /** The seasons to choose from when each is a title of its own; [parentMetaId] is the chosen one. */
+    animeSeasons: List<AnimeSeason> = emptyList(),
+    isLoadingSeason: Boolean = false,
+    onAnimeSeasonSelected: (AnimeSeason) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val showStreams = episodeStreamsState.showStreams && episodeStreamsState.selectedEpisode != null
@@ -139,6 +146,9 @@ fun PlayerEpisodesPanel(
                 EpisodesListPanelContent(
                     episodes = episodes,
                     animeEpisodeIds = animeEpisodeIds,
+                    animeSeasons = animeSeasons,
+                    isLoadingSeason = isLoadingSeason,
+                    onAnimeSeasonSelected = onAnimeSeasonSelected,
                     parentMetaType = parentMetaType,
                     parentMetaId = parentMetaId,
                     currentSeason = currentSeason,
@@ -165,6 +175,9 @@ data class EpisodeStreamsPanelState(
 private fun ColumnScope.EpisodesListPanelContent(
     episodes: List<MetaVideo>,
     animeEpisodeIds: AnimeEpisodeIds?,
+    animeSeasons: List<AnimeSeason>,
+    isLoadingSeason: Boolean,
+    onAnimeSeasonSelected: (AnimeSeason) -> Unit,
     parentMetaType: String,
     parentMetaId: String,
     currentSeason: Int?,
@@ -205,7 +218,7 @@ private fun ColumnScope.EpisodesListPanelContent(
         }
     }
     val annotations = rememberAnimeEpisodeAnnotations(animeEpisodeIds, visibleEpisodeNumbers)
-    var positionedEpisodeList by remember(selectedSeason) { mutableStateOf(false) }
+    var positionedEpisodeList by remember(parentMetaId, selectedSeason) { mutableStateOf(false) }
 
     LaunchedEffect(selectedSeason, seasonEpisodes, currentSeason, currentEpisode) {
         if (seasonEpisodes.isEmpty()) return@LaunchedEffect
@@ -223,24 +236,34 @@ private fun ColumnScope.EpisodesListPanelContent(
     }
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        PlayerPanelWords(
-            words = availableSeasons.map { season ->
-                PlayerPanelWord(
-                    if (season == 0) {
-                        stringResource(Res.string.episodes_specials)
-                    } else {
-                        val displaySeason = episodes.firstOrNull { it.season == season }?.seasonForDisplay ?: season
-                        stringResource(Res.string.episodes_season, displaySeason)
-                    },
-                )
-            },
-            selectedIndex = availableSeasons.indexOf(selectedSeason),
-            onSelected = { index ->
-                selectedSeason = availableSeasons[index]
-                onSeasonSelected(selectedSeason)
-            },
-            modifier = Modifier.weight(1f).padding(end = 8.dp),
-        )
+        val wordsModifier = Modifier.weight(1f).padding(end = 8.dp)
+        if (animeSeasons.size > 1) {
+            PlayerPanelWords(
+                words = animeSeasons.map { PlayerPanelWord(it.label()) },
+                selectedIndex = animeSeasons.indexOfFirst { it.id == parentMetaId },
+                onSelected = { index -> onAnimeSeasonSelected(animeSeasons[index]) },
+                modifier = wordsModifier,
+            )
+        } else {
+            PlayerPanelWords(
+                words = availableSeasons.map { season ->
+                    PlayerPanelWord(
+                        if (season == 0) {
+                            stringResource(Res.string.episodes_specials)
+                        } else {
+                            val displaySeason = episodes.firstOrNull { it.season == season }?.seasonForDisplay ?: season
+                            stringResource(Res.string.episodes_season, displaySeason)
+                        },
+                    )
+                },
+                selectedIndex = availableSeasons.indexOf(selectedSeason),
+                onSelected = { index ->
+                    selectedSeason = availableSeasons[index]
+                    onSeasonSelected(selectedSeason)
+                },
+                modifier = wordsModifier,
+            )
+        }
         PlayerPanelIconButton(Icons.Rounded.Close, stringResource(Res.string.action_close), onDismiss)
     }
 
@@ -249,11 +272,15 @@ private fun ColumnScope.EpisodesListPanelContent(
             modifier = Modifier.fillMaxWidth().weight(1f),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = stringResource(Res.string.compose_player_no_episodes_available),
-                color = openPageDetailColor,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            if (isLoadingSeason) {
+                NuvioLoadingIndicator()
+            } else {
+                Text(
+                    text = stringResource(Res.string.compose_player_no_episodes_available),
+                    color = openPageDetailColor,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
         }
         return
     }
