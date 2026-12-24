@@ -63,11 +63,11 @@ import com.nuvio.app.features.library.LibraryUiState
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepository
 import com.nuvio.app.features.schedule.DayStrip
 import com.nuvio.app.features.schedule.ScheduleTime
-import com.nuvio.app.features.schedule.SkyPage
 import com.nuvio.app.features.schedule.StripDay
 import com.nuvio.app.features.schedule.TimelineCover
 import com.nuvio.app.features.schedule.TimelineHeading
 import com.nuvio.app.features.schedule.TimelineNow
+import com.nuvio.app.features.schedule.TimelinePage
 import com.nuvio.app.features.schedule.TimelineRow
 import com.nuvio.app.features.schedule.localClockLabel
 import com.nuvio.app.features.schedule.localHourOf
@@ -83,7 +83,6 @@ import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
-import kotlinx.datetime.daysUntil
 import kotlinx.datetime.plus
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -309,16 +308,13 @@ internal fun calendarRows(releases: List<CalendarRelease>, now: Long, zone: Time
     }
 }
 
-/** The hour of each row, counted from the week's first midnight. */
-internal fun calendarRowHours(rows: List<CalendarRow>, weekStart: LocalDate, now: Long, zone: TimeZone): List<Float?> =
-    rows.map { row ->
-        val atMs = when (row) {
-            is CalendarRow.Heading -> null
-            is CalendarRow.Now -> now
-            is CalendarRow.Release -> row.release.shownAtMs
-        } ?: return@map null
-        weekStart.daysUntil(calendarLocalDate(atMs, zone)) * 24 + localHourOf(atMs, zone)
-    }
+/** The cover of the first release on [day] or after it, else of the week's first one. */
+internal fun calendarArtwork(releases: List<CalendarRelease>, day: LocalDate?, zone: TimeZone): String? {
+    val pictured = releases.filter { it.poster != null }
+    return (pictured.firstOrNull { release ->
+        day != null && release.shownAtMs?.let { calendarLocalDate(it, zone) >= day } == true
+    } ?: pictured.firstOrNull())?.poster
+}
 
 /** The credit stands before the rows. */
 private const val ROWS_BEFORE_WEEK = 1
@@ -341,9 +337,6 @@ internal fun CalendarPage(
     val zone = state.zone
     val minute = now / 60_000
     val rows = remember(state.releases, minute, zone) { calendarRows(state.releases, now, zone) }
-    val hours = remember(rows, state.weekStart) {
-        List<Float?>(ROWS_BEFORE_WEEK) { null } + calendarRowHours(rows, state.weekStart, now, zone)
-    }
     val today = calendarLocalDate(now, zone)
     val week = remember(state.weekStart) { List(7) { state.weekStart + DatePeriod(days = it) } }
 
@@ -353,6 +346,8 @@ internal fun CalendarPage(
     LaunchedEffect(listState) {
         listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) tappedDay = null }
     }
+    // The day opened last. Scrolling through the week leaves the artwork alone.
+    var artworkDay by remember(state.weekStart) { mutableStateOf(today.takeIf { it in week }) }
     val dayInView by remember(rows, week) {
         derivedStateOf {
             val first = (listState.firstVisibleItemIndex - ROWS_BEFORE_WEEK).coerceAtLeast(0)
@@ -373,10 +368,9 @@ internal fun CalendarPage(
         )
     }
 
-    SkyPage(
+    TimelinePage(
         listState = listState,
-        hours = if (rows.isEmpty()) emptyList() else hours,
-        restingHour = localHourOf(now, zone),
+        artwork = remember(state.releases, artworkDay, zone) { calendarArtwork(state.releases, artworkDay, zone) },
         modifier = modifier,
         header = {
             // The app's search button floats over the end of this row.
@@ -406,8 +400,8 @@ internal fun CalendarPage(
                 }
             }
             val stripDays = week.map { date ->
-                val dayHours = rows.mapIndexedNotNull { index, row ->
-                    (row as? CalendarRow.Release)?.takeIf { it.date == date }?.let { hours[index + ROWS_BEFORE_WEEK]?.mod(24f) }
+                val dayHours = rows.mapNotNull { row ->
+                    (row as? CalendarRow.Release)?.takeIf { it.date == date }?.release?.shownAtMs?.let { localHourOf(it, zone) }
                 }
                 val weekday = ScheduleTime.weekdayShortLabel(date.atStartOfDayIn(zone).epochSeconds)
                 StripDay(
@@ -425,6 +419,7 @@ internal fun CalendarPage(
                 selectedIndex = week.indexOf(tappedDay ?: dayInView),
                 onSelected = { index ->
                     tappedDay = week[index]
+                    artworkDay = week[index]
                     val row = rows.indexOfFirst { it is CalendarRow.Heading && (it.date == null || it.date >= week[index]) }
                     if (row >= 0) scope.launch { listState.animateScrollToItem(row + ROWS_BEFORE_WEEK) }
                 },
@@ -474,7 +469,7 @@ internal fun CalendarPage(
                     if (state.failed) OpenPagePill(stringResource(Res.string.action_retry), onRetry)
                 }
             }
-            return@SkyPage
+            return@TimelinePage
         }
         itemsIndexed(
             rows,
@@ -492,7 +487,7 @@ internal fun CalendarPage(
                         "${ScheduleTime.weekdayShortLabel(date.atStartOfDayIn(zone).epochSeconds)}, ${formatReleaseDateWithoutYear(date.toString())}"
                     } ?: stringResource(Res.string.calendar_time_tba),
                 )
-                is CalendarRow.Now -> TimelineNow(localClockLabel(now, zone), localHourOf(now, zone), showSun = false)
+                is CalendarRow.Now -> TimelineNow(localClockLabel(now, zone))
                 is CalendarRow.Release -> CalendarReleaseRow(
                     release = row.release,
                     zone = zone,

@@ -47,7 +47,7 @@ import org.jetbrains.compose.resources.stringResource
 
 /**
  * Weekly airing schedule. Data comes from AniList's `airingSchedules`, the same source AniChart and
- * LiveChart render. One day at a time hangs on a timeline, under the sky at the hour each episode airs.
+ * LiveChart render. One day at a time hangs on a timeline, over the artwork of the next episode to air.
  */
 @Composable
 fun ScheduleScreen(
@@ -105,16 +105,10 @@ internal fun SchedulePage(
         listState.scrollToItem((nowIndex - 2).coerceAtLeast(0))
     }
 
-    val nowHour = localHourOf(now, zone)
-    val hours = remember(day, nowIndex, nowHour) {
-        day.entries.map<ScheduleEntry, Float?> { localHourOf(it.airingAtEpochSec * 1000, zone) }.toMutableList()
-            .apply { if (nowIndex >= 0) add(nowIndex, nowHour) }
-    }
-
-    SkyPage(
+    TimelinePage(
         listState = listState,
-        hours = if (uiState.entries.isEmpty()) emptyList() else hours,
-        restingHour = nowHour,
+        // The cover and not the banner, which is only a thin strip once it is shrunk to be blurred.
+        artwork = (nextEntry ?: uiState.entries.lastOrNull())?.imageUrl,
         modifier = modifier,
         header = {
             OpenPageHeader(title = stringResource(Res.string.schedule_title), onBack = onBack, alwaysShowBack = true) {
@@ -167,10 +161,10 @@ internal fun SchedulePage(
                     ),
                 )
             }
-            return@SkyPage
+            return@TimelinePage
         }
         day.entries.forEachIndexed { index, entry ->
-            if (index == nowIndex) item(key = "now") { TimelineNow(localClockLabel(now, zone), nowHour, showSun = true) }
+            if (index == nowIndex) item(key = "now") { TimelineNow(localClockLabel(now, zone)) }
             item(key = "${entry.mediaId}:${entry.episodeNumber}:${entry.airingAtEpochSec}") {
                 val airAtMs = entry.airingAtEpochSec * 1000
                 if (entry == nextEntry) {
@@ -181,7 +175,7 @@ internal fun SchedulePage(
             }
         }
         if (nowIndex == day.entries.size) {
-            item(key = "now") { TimelineNow(localClockLabel(now, zone), nowHour, showSun = true) }
+            item(key = "now") { TimelineNow(localClockLabel(now, zone)) }
         }
         if (day.entries.isEmpty()) {
             item(key = "empty") { ScheduleMessage(stringResource(Res.string.schedule_no_releases_day)) }
