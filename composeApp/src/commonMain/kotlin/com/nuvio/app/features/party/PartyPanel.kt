@@ -392,7 +392,7 @@ internal fun ExperimentalNote(textAlign: TextAlign = TextAlign.Start) {
     val tokens = MaterialTheme.nuvio
     Text(
         text = stringResource(Res.string.party_experimental),
-        style = MaterialTheme.typography.bodySmall,
+        style = MaterialTheme.typography.bodyMedium,
         color = tokens.colors.textMuted,
         textAlign = textAlign,
     )

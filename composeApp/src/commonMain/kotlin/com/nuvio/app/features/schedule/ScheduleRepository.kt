@@ -98,6 +98,7 @@ object ScheduleRepository {
                     type
                     title { userPreferred english romaji native }
                     coverImage { large }
+                    bannerImage
                   }
                 }
               }

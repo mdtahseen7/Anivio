@@ -68,6 +68,14 @@
     <string name="party_joined_title">You're in</string>
     <string name="party_hosted_by">Hosted by %1$s</string>
     <string name="party_open_seat">Invite a friend</string>
+    <string name="party_seat_invite">Invite</string>
+    <plurals name="party_seats_left">
+        <item quantity="one">%1$d seat left</item>
+        <item quantity="other">%1$d seats left</item>
+    </plurals>
+    <string name="party_seat_you_host">You, host</string>
+    <string name="party_seat_host_status">Host, %1$s</string>
+    <string name="party_hosted_seats">Hosted by %1$s, %2$s</string>
     <string name="party_host_hint">To host, start a party from the player.</string>
     <string name="party_share_title">Share my stream</string>
     <string name="party_share_description">Friends automatically use your selected stream. It can include your debrid key.</string>
