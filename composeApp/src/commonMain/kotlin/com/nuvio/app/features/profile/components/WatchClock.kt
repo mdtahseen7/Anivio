@@ -24,6 +24,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
@@ -45,7 +46,7 @@ internal val ClockLight = Color(0xFFFFE2AA)
 
 internal const val CLOCK_AVATAR_SIZE = 126
 private const val PEAK_HOURS = 3
-private const val BARS = 48
+internal const val CLOCK_BARS = 48
 
 /** The three hours in a row with the most in them, wrapping past midnight, or null when there is nothing yet. */
 internal fun peakHourStart(hours: List<Int>): Int? {
@@ -65,6 +66,13 @@ internal fun clockBarLength(hours: List<Int>, hour: Float): Float {
 internal fun formatHourLabel(hour: Int): String {
     val h = hour.mod(24)
     return "${if (h % 12 == 0) 12 else h % 12}${if (h < 12) "am" else "pm"}"
+}
+
+/** One of the [CLOCK_BARS] bars around a clock, the first one pointing straight up. */
+internal fun DrawScope.drawClockBar(bar: Int, inner: Float, length: Float, width: Float, color: Color) {
+    val angle = (bar / CLOCK_BARS.toFloat() * 2 * PI - PI / 2).toFloat()
+    val direction = Offset(cos(angle), sin(angle))
+    drawLine(color, center + direction * inner, center + direction * (inner + length), strokeWidth = width, cap = StrokeCap.Round)
 }
 
 /**
@@ -92,17 +100,12 @@ internal fun WatchClock(hours: List<Int>, levelProgress: Float, modifier: Modifi
             Canvas(Modifier.fillMaxSize()) {
                 val inner = 84.dp.toPx() * fit
                 val reach = 62.dp.toPx() * fit
-                for (bar in 0 until BARS) {
+                for (bar in 0 until CLOCK_BARS) {
                     val hour = bar / 2f
-                    val angle = (hour / 24f * 2 * PI - PI / 2).toFloat()
-                    val direction = Offset(cos(angle), sin(angle))
                     val lit = peak != null && (hour - peak).mod(24f) < PEAK_HOURS
-                    drawLine(
-                        color = if (lit) ClockLight else ink.copy(alpha = 0.5f),
-                        start = center + direction * inner,
-                        end = center + direction * (inner + 4.dp.toPx() * fit + reach * clockBarLength(hours, hour) * grown),
-                        strokeWidth = 5.dp.toPx() * fit,
-                        cap = StrokeCap.Round,
+                    drawClockBar(
+                        bar, inner, 4.dp.toPx() * fit + reach * clockBarLength(hours, hour) * grown,
+                        width = 5.dp.toPx() * fit, color = if (lit) ClockLight else ink.copy(alpha = 0.5f),
                     )
                 }
                 val radius = 72.dp.toPx() * fit

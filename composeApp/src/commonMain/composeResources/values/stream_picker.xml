@@ -1,0 +1,12 @@
+<resources>
+    <string name="picker_episode_line">%1$s, S%2$d E%3$d</string>
+    <string name="picker_quality_height">%1$dp</string>
+    <string name="picker_quality_4k">4K</string>
+    <string name="picker_quality_unknown">Not stated</string>
+    <string name="picker_quality_unknown_note">These sources don’t give their quality.</string>
+    <string name="picker_searching_note">The picture sharpens as better ones arrive.</string>
+    <plurals name="picker_source_count">
+        <item quantity="one">%1$d source</item>
+        <item quantity="other">%1$d sources</item>
+    </plurals>
+</resources>
