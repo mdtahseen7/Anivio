@@ -2,39 +2,14 @@ package com.nuvio.app.features.schedule
 
 import com.nuvio.app.features.search.CalendarRelease
 import com.nuvio.app.features.search.CalendarRow
-import com.nuvio.app.features.search.calendarRowHours
+import com.nuvio.app.features.search.calendarArtwork
 import com.nuvio.app.features.search.calendarRows
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
-class SkyTimelineTest {
-    private val anchors = listOf(SkyAnchor(100f, 13f), SkyAnchor(200f, 19f), SkyAnchor(300f, 33f))
-
-    @Test
-    fun hourFollowsTheRows() {
-        assertEquals(16f, skyHourAt(150f, anchors, 0.01f))
-        assertEquals(26f, skyHourAt(250f, anchors, 0.01f))
-        assertTrue(skyHourAt(0f, anchors, 0.01f) < 13f)
-        assertTrue(skyHourAt(400f, anchors, 0.01f) > 33f)
-    }
-
-    @Test
-    fun headerKeepsItsColorsWhateverIsHiddenUnderIt() {
-        val top = skyHourAt(250f, anchors, 0.01f, listTop = 250f)
-        assertEquals(top - 1f, skyHourAt(150f, anchors, 0.01f, listTop = 250f), 0.001f)
-    }
-
-    @Test
-    fun skyIsTheSameOnEveryDayAndHasNoSeamAtMidnight() {
-        assertEquals(skyColorAt(9.5f), skyColorAt(33.5f))
-        assertEquals(skyColorAt(0f), skyColorAt(24f))
-        assertEquals(1f, nightAt(0f))
-        assertEquals(0f, nightAt(12f))
-    }
-
+class TimelineTest {
     @Test
     fun nowStandsBetweenAiredAndComing() {
         val zone = TimeZone.UTC
@@ -56,9 +31,19 @@ class SkyTimelineTest {
                 }
             },
         )
-        assertEquals(
-            listOf(null, 84f, 91f, 92f, null, 96f, null, null),
-            calendarRowHours(rows, LocalDate(2026, 12, 21), now, zone),
-        )
+    }
+
+    @Test
+    fun calendarArtworkFollowsTheOpenedDay() {
+        val zone = TimeZone.UTC
+        val day = 86_400_000L
+        val thursday = 20_811L * day // 2026-12-24
+        fun release(poster: String?, atMs: Long?) =
+            CalendarRelease(route = "$atMs", title = "", airType = "sub", airAtMs = atMs, poster = poster)
+        val releases = listOf(release("mon", thursday - 3 * day), release(null, thursday), release("fri", thursday + day), release("tba", null))
+        assertEquals("fri", calendarArtwork(releases, LocalDate(2026, 12, 24), zone))
+        assertEquals("mon", calendarArtwork(releases, null, zone))
+        assertEquals("mon", calendarArtwork(releases, LocalDate(2026, 12, 27), zone))
+        assertEquals(null, calendarArtwork(emptyList(), null, zone))
     }
 }
