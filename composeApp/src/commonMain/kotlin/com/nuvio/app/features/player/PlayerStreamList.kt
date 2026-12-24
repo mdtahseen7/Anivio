@@ -3,16 +3,14 @@ package com.nuvio.app.features.player
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,10 +28,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.fadeUnderHeader
-import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioTypeScale
 import com.nuvio.app.core.ui.openPageDetailColor
 import com.nuvio.app.features.debrid.DebridSettingsRepository
@@ -54,17 +50,16 @@ import nuvio.composeapp.generated.resources.compose_player_no_streams_found
 import nuvio.composeapp.generated.resources.compose_player_playing
 import nuvio.composeapp.generated.resources.picker_quality_4k
 import nuvio.composeapp.generated.resources.picker_quality_height
-import nuvio.composeapp.generated.resources.picker_quality_unknown
 import org.jetbrains.compose.resources.stringResource
 
-private class SourceEntry(val stream: StreamItem, val key: String, val height: Int?, val startsBand: Boolean)
+private class SourceEntry(val stream: StreamItem, val key: String, val height: Int?)
 
 /** The rows in the source picker's order: the best picture first, and the ones that don't say last. */
 private fun List<AddonStreamGroup>.toSourceEntries(): List<SourceEntry> {
     val bands = streamQualityBands(this)
     val keys = bands.flatMap { it.streams }.stablePlayerKeys().iterator()
     return bands.flatMap { band ->
-        band.streams.mapIndexed { index, stream -> SourceEntry(stream, keys.next(), band.height, index == 0) }
+        band.streams.map { stream -> SourceEntry(stream, keys.next(), band.height) }
     }
 }
 
@@ -104,7 +99,6 @@ internal fun PlayerStreamList(
         }
 
         else -> {
-            val anyQuality = entries.any { it.height != null }
             val listState = rememberLazyListState()
             // Sharper sources can arrive above the first row. Until the list is scrolled, stay at its top.
             val atTop = Snapshot.withoutReadObservation { !listState.canScrollBackward }
@@ -116,12 +110,10 @@ internal fun PlayerStreamList(
                 modifier = modifier.fillMaxWidth().fadeUnderHeader(listState),
                 contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
             ) {
-                itemsIndexed(entries, key = { _, entry -> entry.key }) { index, entry ->
+                items(entries, key = { it.key }) { entry ->
                     val stream = entry.stream
                     PlayerSourceRow(
                         stream = stream,
-                        qualityLabel = if (entry.startsBand) qualityLabel(entry.height) else null,
-                        showQuality = anyQuality,
                         enabled = stream.isSelectableForPlayback(debridSettings.canResolvePlayableLinks),
                         isCurrent = stream.isCurrentPlayerStream(currentStreamUrl, currentStreamName, currentStreamIdentityKey),
                         appendInstantService = debridSettings.canResolvePlayableLinks && !debridSettings.hasCustomStreamFormatting,
@@ -130,11 +122,11 @@ internal fun PlayerStreamList(
                                 val alreadyShown = streamsUiState.selectedFilter != null && origin == stream.addonName
                                 !alreadyShown && !stream.streamLabel.contains(origin, ignoreCase = true)
                             },
+                            entry.height?.takeIf { stream.showsNoQuality() }?.let { qualityLabel(it) },
                             stream.behaviorHints.videoSize?.takeIf { streamBadgeSettings.showFileSizeBadges }?.let(::streamFileSizeLabel),
                         ).joinToString(", "),
                         badgePlacement = streamBadgeSettings.badgePlacement,
                         onClick = { onStreamSelected(stream) },
-                        modifier = Modifier.padding(top = if (entry.startsBand && index > 0) 14.dp else 0.dp),
                     )
                 }
                 if (streamsUiState.isAnyLoading) {
@@ -151,46 +143,36 @@ private class ScrollToTopOnce(private var pending: Boolean) {
     fun take(): Boolean = pending.also { pending = false }
 }
 
-@Composable
-private fun qualityLabel(height: Int?): String = when {
-    height == null -> stringResource(Res.string.picker_quality_unknown)
-    height >= 2160 -> stringResource(Res.string.picker_quality_4k)
-    else -> stringResource(Res.string.picker_quality_height, height)
-}
+/** Whether the quality is known only from what the row doesn't show, like the file name. */
+private fun StreamItem.showsNoQuality(): Boolean =
+    streamResolution(listOfNotNull(streamLabel, streamSubtitle).joinToString("\n")) == null
 
-/** A source with no box and no pictures of its add-on: how sharp it is, its name and its details. */
+@Composable
+private fun qualityLabel(height: Int): String =
+    if (height >= 2160) stringResource(Res.string.picker_quality_4k) else stringResource(Res.string.picker_quality_height, height)
+
+/** A source with no box and no pictures of its add-on: its name and its details. */
 @Composable
 private fun PlayerSourceRow(
     stream: StreamItem,
-    qualityLabel: String?,
-    showQuality: Boolean,
     enabled: Boolean,
     isCurrent: Boolean,
     appendInstantService: Boolean,
     details: String,
     badgePlacement: StreamBadgePlacement,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.nuvio.colors
     val type = MaterialTheme.nuvioTypeScale
     val playing = stringResource(Res.string.compose_player_playing)
     Row(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .semantics { if (isCurrent) stateDescription = playing }
             .clickable(enabled = enabled, onClick = onClick)
             .heightIn(min = 52.dp)
-            .padding(vertical = 7.dp),
+            .padding(vertical = 10.dp),
     ) {
-        if (showQuality) {
-            Box(Modifier.width(108.dp).padding(end = 8.dp)) {
-                if (qualityLabel != null) {
-                    Text(qualityLabel, color = colors.textPrimary, style = type.titleMd.copy(fontSize = 24.sp, lineHeight = 26.sp))
-                }
-            }
-        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (badgePlacement == StreamBadgePlacement.TOP) SourceBadges(stream)
             StreamNameWithInstantService(

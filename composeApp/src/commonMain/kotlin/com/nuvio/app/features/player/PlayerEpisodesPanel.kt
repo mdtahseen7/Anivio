@@ -239,7 +239,7 @@ private fun ColumnScope.EpisodesListPanelContent(
         val wordsModifier = Modifier.weight(1f).padding(end = 8.dp)
         if (animeSeasons.size > 1) {
             PlayerPanelWords(
-                words = animeSeasons.map { PlayerPanelWord(it.label()) },
+                words = animeSeasons.map { it.label() },
                 selectedIndex = animeSeasons.indexOfFirst { it.id == parentMetaId },
                 onSelected = { index -> onAnimeSeasonSelected(animeSeasons[index]) },
                 modifier = wordsModifier,
@@ -247,14 +247,12 @@ private fun ColumnScope.EpisodesListPanelContent(
         } else {
             PlayerPanelWords(
                 words = availableSeasons.map { season ->
-                    PlayerPanelWord(
-                        if (season == 0) {
-                            stringResource(Res.string.episodes_specials)
-                        } else {
-                            val displaySeason = episodes.firstOrNull { it.season == season }?.seasonForDisplay ?: season
-                            stringResource(Res.string.episodes_season, displaySeason)
-                        },
-                    )
+                    if (season == 0) {
+                        stringResource(Res.string.episodes_specials)
+                    } else {
+                        val displaySeason = episodes.firstOrNull { it.season == season }?.seasonForDisplay ?: season
+                        stringResource(Res.string.episodes_season, displaySeason)
+                    }
                 },
                 selectedIndex = availableSeasons.indexOf(selectedSeason),
                 onSelected = { index ->

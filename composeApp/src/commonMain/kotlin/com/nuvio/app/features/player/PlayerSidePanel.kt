@@ -80,7 +80,7 @@ private val SlideDistance = 48.dp
 
 /**
  * A panel with no edge of its own: the video fades to black towards one side, and the content sits on that.
- * The shade stays strong enough behind the content for white text over a white scene.
+ * Behind the content it is close to solid, so that neither a white scene nor its subtitles show through the text.
  */
 @Composable
 internal fun PlayerSidePanel(
@@ -147,8 +147,8 @@ private fun Modifier.sideFade(panelWidth: Dp, reach: Dp, opaque: Boolean): Modif
     val reachPx = reach.toPx()
     val span = panelWidth.toPx() + reachPx
     val edge = reachPx / span
-    val atEdge = if (opaque) 1f else 0.80f
-    val atEnd = if (opaque) 1f else 0.90f
+    val atEdge = if (opaque) 1f else 0.97f
+    val atEnd = if (opaque) 1f else 0.99f
     // Eased, so the fade has no visible line where it begins.
     val ramp = (0..RampSteps).map { step ->
         val t = step / RampSteps.toFloat()
@@ -252,28 +252,16 @@ internal fun PlayerModalLoading(
     }
 }
 
-internal data class PlayerPanelWord(
-    val label: String,
-    val isLoading: Boolean = false,
-    val hasError: Boolean = false,
-)
-
 /** The panel's title and its choices in one: a row of big words, with the chosen one bright. */
 @Composable
 internal fun PlayerPanelWords(
-    words: List<PlayerPanelWord>,
+    words: List<String>,
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.nuvio.colors
-    val listState = rememberLazyListState()
-    var positioned by remember { mutableStateOf(false) }
-    LaunchedEffect(selectedIndex) {
-        if (selectedIndex !in words.indices) return@LaunchedEffect
-        if (positioned) listState.animateScrollToItem(selectedIndex) else listState.scrollToItem(selectedIndex)
-        positioned = true
-    }
+    val listState = rememberListStateAt(selectedIndex, words.size)
     LazyRow(
         state = listState,
         modifier = modifier.selectableGroup().fadeAtSides(listState),
@@ -282,23 +270,35 @@ internal fun PlayerPanelWords(
     ) {
         itemsIndexed(words) { index, word ->
             val selected = index == selectedIndex
-            val color = (if (word.hasError) colors.danger else colors.textPrimary).copy(alpha = if (selected) 1f else 0.62f)
-            Row(
+            val color = colors.textPrimary.copy(alpha = if (selected) 1f else 0.62f)
+            Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .selectable(selected = selected, role = Role.Tab) { onSelected(index) }
                     .heightIn(min = 44.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                contentAlignment = Alignment.Center,
             ) {
-                if (word.isLoading) NuvioLoadingIndicator(color = color, modifier = Modifier.size(14.dp))
-                Text(word.label, color = color, style = MaterialTheme.nuvioTypeScale.titleMd, maxLines = 1)
+                Text(word, color = color, style = MaterialTheme.nuvioTypeScale.titleMd, maxLines = 1)
             }
         }
     }
 }
 
-private fun Modifier.fadeAtSides(listState: LazyListState): Modifier =
+/** Keeps the chosen item in view, with the one before it, so that the fade at the row's side never covers the choice. */
+@Composable
+internal fun rememberListStateAt(selectedIndex: Int, count: Int): LazyListState {
+    val listState = rememberLazyListState()
+    var positioned by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedIndex) {
+        if (selectedIndex !in 0 until count) return@LaunchedEffect
+        val first = (selectedIndex - 1).coerceAtLeast(0)
+        if (positioned) listState.animateScrollToItem(first) else listState.scrollToItem(first)
+        positioned = true
+    }
+    return listState
+}
+
+internal fun Modifier.fadeAtSides(listState: LazyListState): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
         drawContent()
         val fade = 28.dp.toPx()
