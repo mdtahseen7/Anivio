@@ -134,7 +134,7 @@ internal fun SchedulePage(
                 StripDay(
                     weekday = weekday,
                     number = number,
-                    hours = group.entries.map { localHourOf(it.airingAtEpochSec * 1000, zone) },
+                    releases = group.entries.size,
                     description = stringResource(
                         Res.string.schedule_day_description, weekday, number,
                         stringResource(Res.string.schedule_releases_count, group.entries.size),

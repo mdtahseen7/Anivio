@@ -70,7 +70,6 @@ import com.nuvio.app.features.schedule.TimelineNow
 import com.nuvio.app.features.schedule.TimelinePage
 import com.nuvio.app.features.schedule.TimelineRow
 import com.nuvio.app.features.schedule.localClockLabel
-import com.nuvio.app.features.schedule.localHourOf
 import com.nuvio.app.features.streams.runCatchingUnlessCancelled
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watching.application.WatchingState
@@ -399,18 +398,17 @@ internal fun CalendarPage(
                     }
                 }
             }
+            val todayLabel = stringResource(Res.string.cw_airs_today_short)
             val stripDays = week.map { date ->
-                val dayHours = rows.mapNotNull { row ->
-                    (row as? CalendarRow.Release)?.takeIf { it.date == date }?.release?.shownAtMs?.let { localHourOf(it, zone) }
-                }
-                val weekday = ScheduleTime.weekdayShortLabel(date.atStartOfDayIn(zone).epochSeconds)
+                val releases = rows.count { it is CalendarRow.Release && it.date == date }
+                val weekday = if (date == today) todayLabel else ScheduleTime.weekdayShortLabel(date.atStartOfDayIn(zone).epochSeconds)
                 StripDay(
                     weekday = weekday,
                     number = date.dayOfMonth.toString(),
-                    hours = dayHours,
+                    releases = releases,
                     description = stringResource(
                         Res.string.schedule_day_description, weekday, date.dayOfMonth.toString(),
-                        stringResource(Res.string.schedule_releases_count, dayHours.size),
+                        stringResource(Res.string.schedule_releases_count, releases),
                     ),
                 )
             }

@@ -23,8 +23,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
@@ -45,7 +43,6 @@ import com.nuvio.app.core.ui.fadeUnderHeader
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.nuvioTypeScale
-import com.nuvio.app.core.ui.openPageFrosted
 import com.nuvio.app.core.ui.rememberArtworkBackdrop
 import com.nuvio.app.core.ui.textVeilFor
 import kotlinx.datetime.Instant
@@ -57,12 +54,6 @@ import kotlin.math.roundToInt
  * The look shared by the Schedule and the Release calendar: a day's releases hang on one line, straight on
  * blurred artwork.
  */
-
-/** Local clock hour with minutes as a fraction, so 19:30 is 19.5. */
-internal fun localHourOf(epochMs: Long, zone: TimeZone): Float {
-    val time = Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(zone).time
-    return time.hour + time.minute / 60f
-}
 
 internal fun localClockLabel(epochMs: Long, zone: TimeZone): String {
     val time = Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(zone).time
@@ -215,52 +206,33 @@ internal fun TimelineNow(time: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** A day on the [DayStrip], with the hour of each release on it. */
-internal data class StripDay(val weekday: String, val number: String, val hours: List<Float>, val description: String)
+/** A day on the [DayStrip]. */
+internal data class StripDay(val weekday: String, val number: String, val releases: Int, val description: String)
 
-private const val MARKS_PER_DAY = 14
-
-/** Seven days side by side. The marks on a day are its releases, early ones at the top and late ones at the bottom. */
+/** Seven days side by side, as plain text. The chosen one is bright, and days without releases are faint. */
 @Composable
 internal fun DayStrip(days: List<StripDay>, selectedIndex: Int, onSelected: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.nuvio.colors
-    Row(
-        modifier.fillMaxWidth().padding(horizontal = OpenPagePadding).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    val ink = MaterialTheme.nuvio.colors.textPrimary
+    Row(modifier.fillMaxWidth().padding(horizontal = OpenPagePadding - 8.dp).selectableGroup()) {
         days.forEachIndexed { index, day ->
             val selected = index == selectedIndex
-            val ink = if (selected) colors.background else colors.textPrimary
+            val color = ink.copy(alpha = if (selected) 1f else if (day.releases == 0) 0.3f else 0.55f)
             Column(
-                Modifier.weight(1f).clip(RoundedCornerShape(21.dp))
-                    .background(if (selected) colors.textPrimary else openPageFrosted)
+                Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                     .selectable(selected = selected, role = Role.Tab) { onSelected(index) }
-                    .padding(top = 10.dp, bottom = 10.dp),
+                    .padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(
                     Modifier.clearAndSetSemantics { contentDescription = day.description },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    Text(day.weekday, style = MaterialTheme.nuvioTypeScale.bodySm, color = color, softWrap = false, maxLines = 1)
                     Text(
-                        day.weekday, style = MaterialTheme.nuvioTypeScale.labelXs, color = ink.copy(alpha = 0.72f),
-                        softWrap = false, maxLines = 1,
-                    )
-                    Text(
-                        day.number, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                        color = ink, maxLines = 1,
+                        day.number, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                        color = color, maxLines = 1,
                     )
                 }
-                Spacer(
-                    Modifier.padding(top = 6.dp).size(16.dp, 36.dp).drawBehind {
-                        val mark = Size(size.width, 1.5.dp.toPx())
-                        // Releases close together share a mark, or a busy day would be one solid block.
-                        day.hours.map { (it / 24f * MARKS_PER_DAY).toInt() }.distinct().forEach { place ->
-                            val y = (size.height - mark.height) * place / (MARKS_PER_DAY - 1)
-                            drawRoundRect(ink.copy(alpha = if (selected) 1f else 0.72f), Offset(0f, y), mark, CornerRadius(mark.height))
-                        }
-                    },
-                )
             }
         }
     }
