@@ -13,16 +13,5 @@ class StreamQualityBandsTest {
     fun bestPictureComesFirstAndUnstatedLast() {
         val bands = streamQualityBands(listOf(group(stream("Mirror"), stream("Show 720p"), stream("Show 1080p"), stream("Show 4K"))))
         assertEquals(listOf(2160, 1080, 720, null), bands.map { it.height })
-        assertEquals(
-            listOf(PictureSharpness.Sharp, PictureSharpness.Sharp, PictureSharpness.Fine, PictureSharpness.Fog),
-            pictureSharpness(bands, searching = false),
-        )
-    }
-
-    @Test
-    fun aPageWithNothingToCompareKeepsItsPicture() {
-        val bands = streamQualityBands(listOf(group(stream("Mirror"))))
-        assertEquals(listOf(PictureSharpness.Sharp), pictureSharpness(bands, searching = false))
-        assertEquals(listOf(PictureSharpness.Searching), pictureSharpness(emptyList(), searching = true))
     }
 }

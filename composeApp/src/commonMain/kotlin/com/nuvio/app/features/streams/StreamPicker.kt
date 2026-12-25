@@ -1,13 +1,11 @@
 package com.nuvio.app.features.streams
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -55,12 +53,10 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -82,7 +78,6 @@ import com.nuvio.app.core.ui.openPageFrosted
 import com.nuvio.app.core.ui.rememberArtworkBackdrop
 import com.nuvio.app.features.profile.components.ClockLight
 import nuvio.composeapp.generated.resources.*
-import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 /** What opens the page: the episode or film the sources are for. */
@@ -105,51 +100,40 @@ internal class StreamPickerActions(
 )
 
 private sealed interface PickerEntry {
-    val band: Int
     val key: String
 
-    data class Heading(override val band: Int = 0) : PickerEntry { override val key = "heading" }
-    data class Shared(val shared: SharedStream, override val band: Int = 0) : PickerEntry { override val key = "shared_stream" }
-    data class BandTitle(override val band: Int, val height: Int?, val count: Int, val onlyBand: Boolean) : PickerEntry {
-        override val key = "band_$height"
-    }
-    data class Source(override val band: Int, val stream: StreamItem, override val key: String) : PickerEntry
-    data class Searching(override val band: Int = 0) : PickerEntry { override val key = "searching" }
-    data class Nothing(override val band: Int = 0) : PickerEntry { override val key = "nothing" }
-    data class StillSearching(override val band: Int) : PickerEntry { override val key = "still_searching" }
+    data object Heading : PickerEntry { override val key = "heading" }
+    data class Shared(val shared: SharedStream) : PickerEntry { override val key = "shared_stream" }
+    data class Source(val stream: StreamItem, val height: Int?, override val key: String) : PickerEntry
+    data object Searching : PickerEntry { override val key = "searching" }
+    data object Nothing : PickerEntry { override val key = "nothing" }
+    data object StillSearching : PickerEntry { override val key = "still_searching" }
 }
 
-private fun pickerEntries(
-    bands: List<StreamQualityBand>,
-    searching: Boolean,
-    withHeading: Boolean,
-    shared: SharedStream?,
-): List<PickerEntry> = buildList {
-    if (withHeading) add(PickerEntry.Heading())
+private fun pickerEntries(uiState: StreamsUiState, withHeading: Boolean, shared: SharedStream?): List<PickerEntry> = buildList {
+    val bands = streamQualityBands(uiState.filteredGroups)
+    val searching = uiState.filteredGroups.any { it.isLoading } || (uiState.isAnyLoading && bands.isEmpty())
+    if (withHeading) add(PickerEntry.Heading)
     if (shared != null) add(PickerEntry.Shared(shared))
     if (bands.isEmpty()) {
-        add(if (searching) PickerEntry.Searching() else PickerEntry.Nothing())
+        add(if (searching) PickerEntry.Searching else PickerEntry.Nothing)
         return@buildList
     }
     // Two add-ons can return the very same link, and a list can't hold one key twice.
     val seen = mutableMapOf<String, Int>()
-    bands.forEachIndexed { index, band ->
-        add(PickerEntry.BandTitle(index, band.height, band.streams.size, onlyBand = bands.size == 1))
+    bands.forEach { band ->
         band.streams.forEach { stream ->
             val link = stream.url ?: stream.infoHash ?: stream.clientResolve?.infoHash ?: stream.externalUrl ?: stream.streamLabel
             val id = "${stream.addonId}:${stream.originName}:$link:${stream.fileIdx}"
             val copy = seen.getOrElse(id) { 0 }
             seen[id] = copy + 1
-            add(PickerEntry.Source(index, stream, "$id:$copy"))
+            add(PickerEntry.Source(stream, band.height, "$id:$copy"))
         }
     }
-    if (searching) add(PickerEntry.StillSearching(bands.lastIndex))
+    if (searching) add(PickerEntry.StillSearching)
 }
 
-/**
- * The sources of one episode or film, best picture first, straight on its own artwork. Each quality has the
- * artwork as clear as its sources are, so it turns to coarser and coarser squares on the way down.
- */
+/** The sources of one episode or film, best picture first, in plain rows under its own artwork. */
 @Composable
 internal fun StreamPickerPage(
     artwork: String?,
@@ -167,20 +151,22 @@ internal fun StreamPickerPage(
     barTop: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val bands = remember(uiState.filteredGroups) { streamQualityBands(uiState.filteredGroups) }
-    val searching = uiState.filteredGroups.any { it.isLoading } || (uiState.isAnyLoading && bands.isEmpty())
-    val entries = remember(bands, searching, shared) { pickerEntries(bands, searching, withHeading = true, shared) }
-    val pictures = remember(bands, searching) { pictureSharpness(bands, searching) }
+    val entries = remember(uiState, shared) { pickerEntries(uiState, withHeading = true, shared) }
     val listState = rememberLazyListState()
     val barBottom = barTop + PickerBarHeight
 
     BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.nuvio.colors.background)) {
         val pictureHeight = (maxWidth * 0.8f).coerceAtMost(maxHeight * 0.62f)
-        val headingSpace = (maxHeight * 0.2f).coerceIn(barBottom + 16.dp, maxOf(barBottom + 16.dp, 176.dp))
+        val headingSpace = (maxHeight * 0.2f).coerceIn(barBottom + TitleFade, maxOf(barBottom + TitleFade, 176.dp))
         if (artwork != null) {
-            pictures.forEachIndexed { index, sharpness ->
-                key(index) { BandPicture(artwork, sharpness, hideArtwork, index, entries, listState, pictureHeight) }
-            }
+            PickerArtwork(
+                artwork, hideArtwork,
+                Modifier.fillMaxWidth().height(pictureHeight).graphicsLayer {
+                    val scrolled = if (listState.firstVisibleItemIndex > 0) headingSpace.toPx() else listState.firstVisibleItemScrollOffset.toFloat()
+                    translationY = -scrolled
+                    alpha = (1f - scrolled / headingSpace.toPx()).coerceIn(0f, 1f)
+                },
+            )
         }
         LazyColumn(
             Modifier.fillMaxSize().fadeUnderBar(listState, barBottom, headingSpace),
@@ -188,10 +174,17 @@ internal fun StreamPickerPage(
             contentPadding = PaddingValues(bottom = nuvioSafeBottomPadding(56.dp)),
         ) {
             pickerItems(entries, uiState, badges, appendInstantService, actions, onSetupSources) {
-                PickerHeading(heading, uiState, onFilterSelected, Modifier.padding(top = headingSpace))
+                PickerHeading(
+                    heading, uiState, onFilterSelected, Modifier.padding(top = headingSpace),
+                    // Gone by the time it reaches the floating buttons, which then have it between them.
+                    titleModifier = Modifier.graphicsLayer {
+                        val left = (headingSpace - barBottom).toPx() - listState.firstVisibleItemScrollOffset
+                        alpha = (left / TitleFade.toPx()).coerceIn(0f, 1f)
+                    },
+                )
             }
         }
-        PickerBarTitle(heading.title, listState, barTop)
+        PickerBarTitle(heading.title, listState, scrolledBy = headingSpace - barBottom, barTop)
     }
 }
 
@@ -206,9 +199,7 @@ internal fun StreamPickerList(
     onSetupSources: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val bands = remember(uiState.filteredGroups) { streamQualityBands(uiState.filteredGroups) }
-    val searching = uiState.filteredGroups.any { it.isLoading } || (uiState.isAnyLoading && bands.isEmpty())
-    val entries = remember(bands, searching, shared) { pickerEntries(bands, searching, withHeading = false, shared) }
+    val entries = remember(uiState, shared) { pickerEntries(uiState, withHeading = false, shared) }
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(bottom = nuvioSafeBottomPadding(56.dp))) {
         pickerItems(entries, uiState, badges, appendInstantService, actions, onSetupSources) {}
     }
@@ -225,26 +216,36 @@ private fun androidx.compose.foundation.lazy.LazyListScope.pickerItems(
 ) {
     itemsIndexed(entries, key = { _, entry -> entry.key }, contentType = { _, entry -> entry::class }) { _, entry ->
         when (entry) {
-            is PickerEntry.Heading -> heading()
+            PickerEntry.Heading -> heading()
             is PickerEntry.Shared -> Column {
                 Text(
                     entry.shared.label, Modifier.padding(start = OpenPagePadding, end = OpenPagePadding, top = 20.dp, bottom = 4.dp),
                     style = MaterialTheme.typography.titleMedium.onPicture(), color = ClockLight,
                 )
-                StreamRow(entry.shared.stream, badges, appendInstantService = false, actions, canDownload = false, alwaysOpens = true)
+                val stream = entry.shared.stream
+                StreamRow(
+                    stream, badges, appendInstantService = false, actions,
+                    details = streamDetails(stream, stream.statedHeight(), selectedFilter = null, badges.showFileSizeBadges),
+                    canDownload = false, alwaysOpens = true,
+                )
             }
-            is PickerEntry.BandTitle -> BandTitle(entry)
-            is PickerEntry.Source -> StreamRow(entry.stream, badges, appendInstantService, actions)
-            is PickerEntry.Searching -> Searching(uiState, Modifier.fillParentMaxHeight(0.5f))
-            is PickerEntry.Nothing -> EmptyStateBlock(
+            is PickerEntry.Source -> StreamRow(
+                entry.stream, badges, appendInstantService, actions,
+                details = streamDetails(entry.stream, entry.height, uiState.selectedFilter, badges.showFileSizeBadges),
+            )
+            PickerEntry.Searching -> Searching(uiState, Modifier.fillParentMaxHeight(0.5f))
+            PickerEntry.Nothing -> EmptyStateBlock(
                 reason = uiState.emptyStateReason, expectedRelease = uiState.expectedRelease, onSetupSources = onSetupSources,
             )
-            is PickerEntry.StillSearching -> FooterLoadingBlock()
+            PickerEntry.StillSearching -> FooterLoadingBlock()
         }
     }
 }
 
 private val PickerBarHeight = 48.dp
+
+/** How far above the floating buttons the title starts to fade on its way up. */
+private val TitleFade = 28.dp
 
 /** Rows fade out behind the floating buttons, but only once the heading has moved up to them. */
 private fun Modifier.fadeUnderBar(listState: LazyListState, barBottom: Dp, headingSpace: Dp): Modifier =
@@ -265,8 +266,11 @@ private fun Modifier.fadeUnderBar(listState: LazyListState, barBottom: Dp, headi
     }
 
 @Composable
-private fun PickerBarTitle(title: String, listState: LazyListState, barTop: Dp) {
-    val shown by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
+private fun PickerBarTitle(title: String, listState: LazyListState, scrolledBy: Dp, barTop: Dp) {
+    val threshold = with(LocalDensity.current) { scrolledBy.toPx() }
+    val shown by remember(threshold) {
+        derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset >= threshold }
+    }
     AnimatedVisibility(shown, enter = fadeIn(tween(180)), exit = fadeOut(tween(120))) {
         Box(
             Modifier.fillMaxWidth().padding(start = 64.dp, end = 116.dp, top = barTop).height(40.dp),
@@ -280,77 +284,26 @@ private fun PickerBarTitle(title: String, listState: LazyListState, barTop: Dp) 
     }
 }
 
-/**
- * The artwork behind one band. It starts where the band starts, and stays at the top of the screen while the band
- * is scrolled through, until the next band's picture comes up over it.
- */
+/** The top of the page. It darkens behind the status bar and the heading, and ends in the page's own colour. */
 @Composable
-private fun BandPicture(
-    artwork: String,
-    sharpness: PictureSharpness,
-    hidden: Boolean,
-    band: Int,
-    entries: List<PickerEntry>,
-    listState: LazyListState,
-    height: Dp,
-) {
+private fun PickerArtwork(url: String, hidden: Boolean, modifier: Modifier) {
     val page = MaterialTheme.nuvio.colors.background
-    Box(
-        Modifier.fillMaxSize().drawWithContent {
-            val visible = listState.layoutInfo.visibleItemsInfo
-            val first = visible.firstOrNull { entries.getOrNull(it.index)?.band == band } ?: return@drawWithContent
-            val startsHere = first.index == 0 || entries[first.index - 1].band != band
-            val start = if (startsHere) first.offset.toFloat() else -size.height * 4
-            val end = visible.firstOrNull { (entries.getOrNull(it.index)?.band ?: band) > band }?.offset?.toFloat() ?: size.height
-            val top = start.coerceAtLeast(0f)
-            if (end <= top) return@drawWithContent
-            val picture = height.toPx()
-            clipRect(top = top, bottom = end) {
-                translate(top = top) { this@drawWithContent.drawContent() }
-                drawRect(Brush.verticalGradient(listOf(page.copy(alpha = 0f), page), startY = top + picture * 0.5f, endY = top + picture))
-                // Text sits on the picture, so it darkens on the way from the band's start to its first source.
-                drawRect(
-                    if (band == 0) {
-                        Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.46f),
-                            0.3f to Color.Black.copy(alpha = 0.06f),
-                            0.6f to Color.Black.copy(alpha = 0.32f),
-                            1f to Color.Black.copy(alpha = 0.68f),
-                            startY = start, endY = start + first.size.takeIf { startsHere }.let { it?.toFloat() ?: 1f },
-                        )
-                    } else {
-                        Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.34f), 1f to Color.Black.copy(alpha = 0.66f),
-                            startY = start, endY = start + 84.dp.toPx(),
-                        )
-                    },
-                )
+    val shade = Brush.verticalGradient(
+        0f to page.copy(alpha = 0.46f),
+        0.22f to page.copy(alpha = 0.14f),
+        0.5f to page.copy(alpha = 0.46f),
+        0.76f to page.copy(alpha = 0.84f),
+        1f to page,
+    )
+    Box(modifier.drawWithContent { drawContent(); drawRect(shade) }) {
+        if (hidden) {
+            rememberArtworkBackdrop(url)?.let {
+                Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
-        },
-    ) {
-        Crossfade(sharpness, animationSpec = tween(420), label = "band_picture") { shown ->
-            val image = Modifier.fillMaxWidth().height(height)
-            if (hidden || shown == PictureSharpness.Fog) FoggedArtwork(artwork, image) else SquaredArtwork(artwork, shown.blocks, image)
+        } else {
+            AsyncImage(url, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
     }
-}
-
-@Composable
-private fun FoggedArtwork(url: String, modifier: Modifier) {
-    val image = rememberArtworkBackdrop(url) ?: return
-    Image(image, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
-}
-
-/** [url] drawn as large squares, [blocks] of them across, or as it is when that is null. */
-@Composable
-private fun SquaredArtwork(url: String, blocks: Int?, modifier: Modifier) {
-    AsyncImage(
-        model = if (blocks == null) url else rememberTinyArtwork(url, blocks),
-        contentDescription = null,
-        modifier = modifier,
-        contentScale = ContentScale.Crop,
-        filterQuality = if (blocks == null) FilterQuality.Low else FilterQuality.None,
-    )
 }
 
 private fun TextStyle.onPicture(): TextStyle = copy(shadow = Shadow(Color.Black.copy(alpha = 0.55f), blurRadius = 10f))
@@ -361,6 +314,7 @@ private fun PickerHeading(
     uiState: StreamsUiState,
     onFilterSelected: (String?) -> Unit,
     modifier: Modifier = Modifier,
+    titleModifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.nuvio.colors
     var logoFailed by remember(heading.logo) { mutableStateOf(false) }
@@ -368,12 +322,12 @@ private fun PickerHeading(
         if (heading.logo != null && !logoFailed) {
             AsyncImage(
                 heading.logo, contentDescription = heading.title,
-                modifier = Modifier.padding(horizontal = OpenPagePadding).fillMaxWidth(0.7f).height(76.dp),
+                modifier = titleModifier.padding(horizontal = OpenPagePadding).fillMaxWidth(0.7f).height(76.dp),
                 alignment = Alignment.BottomStart, contentScale = ContentScale.Fit, onError = { logoFailed = true },
             )
         } else {
             Text(
-                heading.title, Modifier.padding(horizontal = OpenPagePadding).semantics { heading() },
+                heading.title, titleModifier.padding(horizontal = OpenPagePadding).semantics { heading() },
                 style = MaterialTheme.typography.headlineLarge.copy(fontSize = 30.sp, lineHeight = 35.sp).onPicture(),
                 fontWeight = FontWeight.Bold, color = colors.textPrimary, maxLines = 3, overflow = TextOverflow.Ellipsis,
             )
@@ -391,7 +345,7 @@ private fun PickerHeading(
                 if (heading.resume != null) Text(heading.resume, style = style, fontWeight = FontWeight.SemiBold, color = ClockLight, maxLines = 1)
             }
         }
-        PickerFilters(uiState, onFilterSelected, Modifier.padding(top = 16.dp))
+        PickerFilters(uiState, onFilterSelected, Modifier.padding(top = 16.dp, bottom = 18.dp))
     }
 }
 
@@ -427,57 +381,20 @@ private fun PickerFilter(label: String, selected: Boolean, onClick: () -> Unit) 
 }
 
 @Composable
-private fun BandTitle(band: PickerEntry.BandTitle) {
-    val colors = MaterialTheme.nuvio.colors
-    val count = pluralStringResource(Res.plurals.picker_source_count, band.count, band.count)
-    // With no quality given anywhere there is nothing to name, so only the count is left to say.
-    val alone = band.onlyBand && band.height == null
-    val title = when {
-        alone -> count
-        band.height == null -> stringResource(Res.string.picker_quality_unknown)
-        band.height >= 2160 -> stringResource(Res.string.picker_quality_4k)
-        else -> stringResource(Res.string.picker_quality_height, band.height)
-    }
-    Column(Modifier.fillMaxWidth().padding(start = OpenPagePadding, end = OpenPagePadding, top = 22.dp, bottom = 6.dp)) {
-        Row {
-            Text(
-                title, Modifier.alignByBaseline().semantics { heading() },
-                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 33.sp, lineHeight = 40.sp).onPicture(),
-                fontWeight = FontWeight.Bold, color = colors.textPrimary, maxLines = 1,
-            )
-            if (!alone) {
-                Text(
-                    count, Modifier.alignByBaseline().padding(start = 12.dp),
-                    style = MaterialTheme.typography.bodyMedium.onPicture(), color = colors.textPrimary.copy(alpha = 0.88f), maxLines = 1,
-                )
-            }
-        }
-        if (band.height == null && !alone) {
-            Text(
-                stringResource(Res.string.picker_quality_unknown_note),
-                style = MaterialTheme.typography.bodyMedium.onPicture(), color = colors.textPrimary.copy(alpha = 0.88f),
-            )
-        }
-    }
-}
-
-@Composable
 private fun StreamRow(
     stream: StreamItem,
     badges: StreamBadgeSettingsUiState,
     appendInstantService: Boolean,
     actions: StreamPickerActions,
+    details: String,
     canDownload: Boolean = true,
     /** The host's own stream, which has been opened for everyone already. */
     alwaysOpens: Boolean = false,
 ) {
     val colors = MaterialTheme.nuvio.colors
-    val detail = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp).onPicture()
+    val type = MaterialTheme.nuvioTypeScale
+    val detail = type.bodySm.onPicture()
     val images = stream.badges.filter { it.imageURL.isNotBlank() }
-    val size = stream.behaviorHints.videoSize?.takeIf { badges.showFileSizeBadges }
-    val origin = stream.originName.takeIf { name ->
-        listOfNotNull(stream.streamLabel, stream.streamSubtitle).none { it.contains(name, ignoreCase = true) }
-    }
     Row(
         Modifier.fillMaxWidth()
             .combinedClickable(
@@ -497,30 +414,19 @@ private fun StreamRow(
             )
             Spacer(Modifier.width(14.dp))
         }
-        Column(Modifier.weight(1f)) {
-            if (badges.badgePlacement == StreamBadgePlacement.TOP) BadgeImages(images, Modifier.padding(bottom = 5.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (badges.badgePlacement == StreamBadgePlacement.TOP) BadgeImages(images)
             StreamNameWithInstantService(
                 stream = stream,
                 appendInstantServiceToDefaultName = appendInstantService,
-                nameStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold).onPicture(),
+                nameStyle = type.bodyLg.copy(fontWeight = FontWeight.SemiBold).onPicture(),
             ) {
                 LocalStreamHighlight.current(stream)?.let { label ->
                     Text(label, Modifier.padding(start = 8.dp), style = detail, fontWeight = FontWeight.SemiBold, color = ClockLight, maxLines = 1)
                 }
             }
-            if (origin != null) {
-                Text(origin, style = detail, fontWeight = FontWeight.SemiBold, color = colors.textPrimary.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            stream.streamSubtitle?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = detail, color = colors.textPrimary.copy(alpha = 0.8f))
-            }
-            if (badges.badgePlacement == StreamBadgePlacement.BOTTOM) BadgeImages(images, Modifier.padding(top = 5.dp))
-        }
-        if (size != null) {
-            Text(
-                streamFileSizeLabel(size), Modifier.padding(start = 12.dp),
-                style = detail, fontWeight = FontWeight.SemiBold, color = colors.textPrimary.copy(alpha = 0.92f), maxLines = 1,
-            )
+            if (details.isNotEmpty()) Text(details, style = detail, color = openPageDetailColor)
+            if (badges.badgePlacement == StreamBadgePlacement.BOTTOM) BadgeImages(images)
         }
         if (canDownload) {
             val downloaded = actions.isDownloaded(stream)
@@ -537,9 +443,9 @@ private fun StreamRow(
 }
 
 @Composable
-private fun BadgeImages(badges: List<StreamBadge>, modifier: Modifier) {
+private fun BadgeImages(badges: List<StreamBadge>) {
     if (badges.isEmpty()) return
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         badges.forEach { StreamBadgeImage(it) }
     }
 }
@@ -557,10 +463,6 @@ private fun Searching(uiState: StreamsUiState, modifier: Modifier) {
             stringResource(Res.string.streams_finding_streams), Modifier.padding(top = 16.dp),
             style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, lineHeight = 28.sp).onPicture(),
             fontWeight = FontWeight.Bold, color = colors.textPrimary, textAlign = TextAlign.Center,
-        )
-        Text(
-            stringResource(Res.string.picker_searching_note), Modifier.padding(top = 4.dp),
-            style = MaterialTheme.typography.bodyMedium.onPicture(), color = colors.textPrimary.copy(alpha = 0.9f), textAlign = TextAlign.Center,
         )
         if (names.isNotEmpty()) {
             Text(

@@ -44,14 +44,11 @@ import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamNameWithInstantService
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.streams.isSelectableForPlayback
-import com.nuvio.app.features.streams.originName
-import com.nuvio.app.features.streams.streamFileSizeLabel
+import com.nuvio.app.features.streams.streamDetails
 import com.nuvio.app.features.streams.streamQualityBands
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_no_streams_found
 import nuvio.composeapp.generated.resources.compose_player_playing
-import nuvio.composeapp.generated.resources.picker_quality_4k
-import nuvio.composeapp.generated.resources.picker_quality_height
 import org.jetbrains.compose.resources.stringResource
 
 private class SourceEntry(val stream: StreamItem, val key: String, val height: Int?)
@@ -119,16 +116,9 @@ internal fun PlayerStreamList(
                         enabled = stream.isSelectableForPlayback(debridSettings.canResolvePlayableLinks),
                         isCurrent = stream.isCurrentPlayerStream(currentStreamUrl, currentStreamName, currentStreamIdentityKey),
                         appendInstantService = debridSettings.canResolvePlayableLinks && !debridSettings.hasCustomStreamFormatting,
-                        details = listOfNotNull(
-                            stream.originName.takeIf { origin ->
-                                val alreadyShown = streamsUiState.selectedFilter != null && origin == stream.addonName
-                                !alreadyShown && !stream.streamLabel.contains(origin, ignoreCase = true)
-                            },
-                            entry.height?.takeIf { stream.showsNoQuality() }?.let { qualityLabel(it) },
-                            stream.streamSubtitle?.lines()?.map(String::trim)?.filter(String::isNotEmpty)
-                                ?.joinToString(", ")?.ifEmpty { null },
-                            stream.behaviorHints.videoSize?.takeIf { streamBadgeSettings.showFileSizeBadges }?.let(::streamFileSizeLabel),
-                        ).joinToString(", "),
+                        details = streamDetails(
+                            stream, entry.height, streamsUiState.selectedFilter, showSize = streamBadgeSettings.showFileSizeBadges,
+                        ),
                         badgePlacement = streamBadgeSettings.badgePlacement,
                         onClick = { onStreamSelected(stream) },
                     )
@@ -146,14 +136,6 @@ internal fun PlayerStreamList(
 private class ScrollToTopOnce(private var pending: Boolean) {
     fun take(): Boolean = pending.also { pending = false }
 }
-
-/** Whether the quality is known only from what the row doesn't show, like the file name. */
-private fun StreamItem.showsNoQuality(): Boolean =
-    streamResolution(listOfNotNull(streamLabel, streamSubtitle).joinToString("\n")) == null
-
-@Composable
-private fun qualityLabel(height: Int): String =
-    if (height >= 2160) stringResource(Res.string.picker_quality_4k) else stringResource(Res.string.picker_quality_height, height)
 
 /** A source like a row of the episode list: no box, its name over its details, and gold when it is the one playing. */
 @Composable

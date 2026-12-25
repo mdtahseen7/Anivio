@@ -21,30 +21,3 @@ internal fun streamQualityBands(groups: List<AddonStreamGroup>): List<StreamQual
         .groupBy { it.statedHeight() }
         .map { (height, streams) -> StreamQualityBand(height, streams) }
         .sortedByDescending { it.height ?: 0 }
-
-/** How clearly a band shows the episode's picture. [blocks] is how many squares it is wide. */
-internal enum class PictureSharpness(val blocks: Int?) {
-    Sharp(null),
-    Fine(80),
-    Coarse(33),
-    Rough(20),
-    Searching(16),
-    Fog(null),
-}
-
-/** One picture for each band, or a single one for a page without bands. */
-internal fun pictureSharpness(bands: List<StreamQualityBand>, searching: Boolean): List<PictureSharpness> = when {
-    bands.isEmpty() -> listOf(if (searching) PictureSharpness.Searching else PictureSharpness.Sharp)
-    // With nothing to compare, a blurred page would only look broken.
-    bands.size == 1 && bands.single().height == null -> listOf(PictureSharpness.Sharp)
-    else -> bands.map { band ->
-        val height = band.height
-        when {
-            height == null -> PictureSharpness.Fog
-            height >= 1080 -> PictureSharpness.Sharp
-            height >= 720 -> PictureSharpness.Fine
-            height >= 480 -> PictureSharpness.Coarse
-            else -> PictureSharpness.Rough
-        }
-    }
-}
