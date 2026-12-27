@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { readRecoveryLink } from "./recovery-link.mjs";
 
 const url =
   import.meta.env.VITE_SUPABASE_URL ||
@@ -9,6 +10,9 @@ const key =
   window.ANIVIO_PUBLIC_CONFIG?.supabaseAnonKey ||
   "";
 export const configured = Boolean(url && key && !url.includes("your-project"));
+/** Read, and taken out of the address bar, before the main client looks at the URL. */
+export const recoveryLink = readRecoveryLink(location.href);
+if (recoveryLink) history.replaceState(null, "", "/account/recovery");
 export const supabase = configured
   ? createClient(url, key, {
       auth: {
@@ -20,6 +24,22 @@ export const supabase = configured
       },
     })
   : null;
+/** Sets the password with the link's own session, which never becomes this browser's sign-in. */
+export async function setPasswordFromLink(password: string) {
+  if (!recoveryLink || recoveryLink === "expired") throw new Error("This reset link can’t be used.");
+  const client = createClient(url, key, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey: "anivio-web-recovery",
+    },
+  });
+  const session = await client.auth.setSession(recoveryLink);
+  if (session.error) throw session.error;
+  const result = await client.auth.updateUser({ password });
+  if (result.error) throw result.error;
+}
 export type Row = Record<string, unknown>;
 export type Profile = Row & {
   profile_index: number;

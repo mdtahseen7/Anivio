@@ -56,9 +56,11 @@ import {
   profileParams,
   profilePayload,
   readMedia,
+  recoveryLink,
   rpc,
   safeUrl,
   saveSettings,
+  setPasswordFromLink,
   supabase,
   type Profile,
   type Row,
@@ -553,8 +555,13 @@ function Auth({ mode, session }: { mode: string; session?: Session | null }) {
     reset = mode === "reset-password",
     recovery = mode === "recovery";
   useEffect(() => {
-    setMessage("");
-    setError(false);
+    const expired = recovery && recoveryLink === "expired";
+    setMessage(
+      expired
+        ? "This reset link has expired or was already used. Request a new one."
+        : "",
+    );
+    setError(expired);
   }, [mode]);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -566,7 +573,10 @@ function Auth({ mode, session }: { mode: string; session?: Session | null }) {
     try {
       const email = String(values.get("email") || "").trim(),
         password = String(values.get("password") || "");
-      if (recovery) {
+      if (recovery && recoveryLink && recoveryLink !== "expired") {
+        await setPasswordFromLink(password);
+        setMessage("Password updated. Sign in with it in the app or here.");
+      } else if (recovery) {
         if (!session)
           throw new Error(
             "Open the password reset link from your email to continue.",
@@ -3673,43 +3683,156 @@ function PublicPage({ path }: { path: string }) {
         </div>
       ) : path === "/privacy-policy" ? (
         <div className="prose">
-          <p>Last updated: November 2026.</p>
-          <h2>What your account stores</h2>
+          <p>Last updated: December 2026. The app shows the same policy.</p>
           <p>
-            Your email address and authentication session, profiles, saved
-            preferences, installed source URLs, library, watched history,
-            collections, progress, and connected provider credentials are stored
-            in Anivio’s configured Supabase backend.
+            Anivio is a small, free app that its author shares with
+            friends. This page says what it keeps, where that goes and
+            how you can remove it.
           </p>
-          <h2>What stays in your browser</h2>
+          <h2>On your device</h2>
           <p>
-            Your sign-in session, theme choice, and a random installation
-            identifier are stored locally. Sign out to clear the local account
-            session. This website does not add advertising or analytics
-            trackers.
+            You can use Anivio without an account. Your library, watch
+            progress, profiles, settings and downloads are then kept in
+            the app’s own storage on your device. The sections below say
+            what leaves it.
           </p>
-          <h2>Third-party services</h2>
+          <h2>In your browser</h2>
           <p>
-            Downloads and release news come from GitHub. Images you choose for
-            your profile load from their original URLs. Connected sources and
-            integrations have their own policies. The hosting provider and
-            backend may retain routine access and security logs.
+            This website keeps your sign-in session, theme choice and a
+            random installation ID in your browser. Signing out clears
+            the session. The site’s host and database may keep routine
+            access logs, and release news and downloads come from
+            GitHub.
           </p>
-          <h2>Your choices</h2>
+          <h2>Your Anivio account</h2>
           <p>
-            Export your data, remove saved entries, revoke sessions, or delete
-            your account from Account & security. Provider credentials are
-            excluded from exported backups.
+            If you create an account, Anivio stores your data in its own
+            database, hosted by Supabase, so your other devices can use
+            it. That covers your email address, profiles, settings,
+            addon and plugin addresses, library, watch history and
+            progress, collections, any media servers you add, and the
+            names of your signed-in devices. Collections you publish on
+            this website are public. It also covers your AniList login and any API keys
+            you enter, such as those for debrid services, TMDB, MDBList,
+            IntroDB and Anime Skip. The person who runs Anivio can
+            access this database. If you connect the app to another
+            server, the owner of that server holds this data instead.
+          </p>
+          <h2>Services you connect</h2>
+          <p>
+            Connecting AniList, MyAnimeList, Trakt or Simkl lets Anivio
+            read and update your lists and history on that service.
+            Debrid services (Real-Debrid, Premiumize and TorBox) receive
+            the links you ask them to check or play. Each of these is
+            optional, and disconnecting one removes its login from your
+            device.
+          </p>
+          <h2>Comments</h2>
+          <p>
+            Comments and comment notifications run on Dantotsu’s
+            service, not on Anivio’s. When you open them with AniList
+            connected, Anivio sends your AniList login to Dantotsu’s
+            server to sign you in there. That login can read and change
+            your AniList account. The comments and votes you post are
+            kept by Dantotsu.
+          </p>
+          <h2>Discord</h2>
+          <p>
+            Connecting Discord is optional and shows what you are
+            watching on your Discord profile. It uses your Discord
+            account token, which is kept on your device and sent only to
+            Discord. Discord does not allow apps to use an account this
+            way and may suspend or ban the account for it.
+          </p>
+          <h2>Watch parties</h2>
+          <p>
+            A watch party stores what is playing, each member’s name,
+            picture and a device ID, and the chat messages in Anivio’s
+            database. The other members can see your name, picture and
+            messages.
+          </p>
+          <h2>Titles, artwork and other lookups</h2>
+          <p>
+            Anivio looks up titles, artwork, ratings, schedules and
+            episode details from AniList, MyAnimeList, its own service
+            (anivio-api.eu.cc), TMDB, TheTVDB, TVmaze, Kitsu, Jikan,
+            MangaBaka, ani.zip, fanart.tv, MDBList, AnimeSchedule,
+            AniDub, Tenrai, Tiffara and arm.haglund.dev. Skip times come
+            from IntroDB, TheIntroDB, AniSkip and Anime Skip, trailers
+            from YouTube, and app updates and anime lists from GitHub.
+            Each service sees your IP address and what is being looked
+            up. If you search with a screenshot, that picture is sent to
+            trace.moe.
+          </p>
+          <h2>Addons and plugins</h2>
+          <p>
+            Addons and plugins are made by other people. Your device
+            contacts them directly, so whoever runs one can see your IP
+            address and what you are looking for. Install only the ones
+            you trust.
+          </p>
+          <h2>Torrent streaming</h2>
+          <p>
+            While a torrent plays, the other peers and the trackers
+            involved can see your IP address, as with any BitTorrent
+            app.
+          </p>
+          <h2>Crash reports</h2>
+          <p>
+            When the app crashes, it sends a report to Sentry with the
+            error, your device model and its system version. Screenshots
+            and personal details are left out. This is on by default,
+            and you can switch it off in Settings.
+          </p>
+          <h2>No ads or tracking</h2>
+          <p>
+            Anivio has no ads and no analytics or tracking tools, and it
+            does not sell your data.
+          </p>
+          <h2>Removing your data</h2>
+          <p>
+            Delete your account in the app under Settings &gt; Account,
+            or here under Account &amp; security. This permanently deletes
+            your Anivio account and what is stored with it, including
+            your watch party names and messages. What you have on
+            AniList, Dantotsu or another service stays there, and you
+            can delete it with them. You can export your data first;
+            service logins are left out of the export.
+          </p>
+          <h2>Questions</h2>
+          <p>
+            Ask the person who shared Anivio with you, or open an issue
+            at github.com/mdtahseen7/Anivio. Issues are public, so leave
+            out private details.
           </p>
           <Link href="/account?tab=security">Manage your account →</Link>
         </div>
       ) : path === "/terms" ? (
         <div className="prose">
+          <p>Last updated: December 2026.</p>
+          <p>
+            Anivio is a small, free app that its author shares with friends.
+            These are the terms for using the app and this website.
+          </p>
           <h2>A player for your own sources</h2>
           <p>
             Anivio does not host, store, or distribute video or manga content.
             You are responsible for the sources you connect and for using
             content you own or are authorised to access.
+          </p>
+          <h2>Your account</h2>
+          <p>
+            An account is optional. Keep your password to yourself, and delete
+            your account whenever you like, in the app or here. The{" "}
+            <Link href="/privacy-policy">privacy policy</Link> says what it
+            stores.
+          </p>
+          <h2>Services you connect</h2>
+          <p>
+            AniList, Dantotsu’s comments, Discord and the other services have
+            their own rules, and those apply when you connect them. Discord does
+            not allow apps to use an account token the way Anivio does, and it
+            may suspend or ban the account for it.
           </p>
           <h2>Open source</h2>
           <p>
@@ -3736,7 +3859,8 @@ function PublicPage({ path }: { path: string }) {
         <div className="prose">
           <p>
             You can permanently delete your account and synced data from the
-            account dashboard. This action cannot be undone.
+            app, under Settings &gt; Account, or from the account dashboard here.
+            This action cannot be undone.
           </p>
           <ol>
             <li>Sign in to the account you want to delete.</li>

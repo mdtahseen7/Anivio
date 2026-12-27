@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -76,6 +76,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ANIVIO_WEBSITE_URL
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.DeviceLinkAuthRepository
 import com.nuvio.app.core.auth.DeviceLinkAuthState
@@ -95,7 +96,9 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_auth_continue_without_account
 import nuvio.composeapp.generated.resources.compose_auth_create_account
 import nuvio.composeapp.generated.resources.compose_auth_email
+import nuvio.composeapp.generated.resources.compose_auth_forgot_password
 import nuvio.composeapp.generated.resources.compose_auth_password
+import nuvio.composeapp.generated.resources.compose_auth_privacy_link
 import nuvio.composeapp.generated.resources.compose_auth_sign_in
 import nuvio.composeapp.generated.resources.compose_auth_sign_in_subtitle
 import nuvio.composeapp.generated.resources.compose_auth_sign_up
@@ -120,13 +123,16 @@ fun AuthScreen(
     var password by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
     var isLoading by rememberSaveable { mutableStateOf(false) }
+    var notice by rememberSaveable { mutableStateOf<AuthNotice?>(null) }
     var emailFieldBounds by remember { mutableStateOf<Rect?>(null) }
     var passwordFieldBounds by remember { mutableStateOf<Rect?>(null) }
     var showServerSheet by rememberSaveable { mutableStateOf(false) }
     var showOfficialServerDialog by rememberSaveable { mutableStateOf(false) }
 
     fun submitAuth() {
-        if (email.isBlank() || password.length < 6 || isLoading) return
+        if (isLoading) return
+        notice = authFormProblem(email, password, isSignUp)
+        if (notice != null) return
         DeviceLinkAuthRepository.cancel()
         isLoading = true
         focusManager.clearFocus(force = true)
@@ -137,9 +143,26 @@ fun AuthScreen(
         }
     }
 
+    fun sendPasswordReset() {
+        if (isLoading) return
+        AuthRepository.clearError()
+        if (email.isBlank()) {
+            notice = AuthNotice.ResetEmailMissing
+            return
+        }
+        notice = null
+        isLoading = true
+        focusManager.clearFocus(force = true)
+        scope.launch {
+            if (AuthRepository.sendPasswordReset(email).isSuccess) notice = AuthNotice.ResetSent
+            isLoading = false
+        }
+    }
+
     fun toggleAuthMode() {
         DeviceLinkAuthRepository.cancel()
         isSignUp = !isSignUp
+        notice = null
         AuthRepository.clearError()
     }
 
@@ -208,12 +231,18 @@ fun AuthScreen(
                             passwordVisible = passwordVisible,
                             isLoading = isLoading,
                             authError = authError,
+                            notice = notice,
+                            // The reset link opens Anivio's website, which only knows Anivio's own accounts.
+                            onForgotPassword = if (isSignUp || serverConnectionState.activeServer.isCustom) null
+                            else ::sendPasswordReset,
                             onEmailChange = {
                                 email = it
+                                notice = null
                                 AuthRepository.clearError()
                             },
                             onPasswordChange = {
                                 password = it
+                                notice = null
                                 AuthRepository.clearError()
                             },
                             onPasswordVisibilityToggle = { passwordVisible = !passwordVisible },
@@ -380,6 +409,8 @@ private fun AuthForm(
     passwordVisible: Boolean,
     isLoading: Boolean,
     authError: String?,
+    notice: AuthNotice?,
+    onForgotPassword: (() -> Unit)?,
     onEmailChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onPasswordVisibilityToggle: () -> Unit,
@@ -417,24 +448,45 @@ private fun AuthForm(
             },
         )
         authError?.let { AuthErrorText(it) }
+        notice?.let { AuthNoticeText(it) }
+        onForgotPassword?.let { onClick ->
+            Text(
+                text = stringResource(Res.string.compose_auth_forgot_password),
+                modifier = Modifier.align(Alignment.End).clip(CircleShape)
+                    .clickable(enabled = !isLoading, role = Role.Button, onClick = onClick)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary,
+            )
+        }
         if (isSignUp) {
-            Row(
+            FlowRow(
                 Modifier.padding(start = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = stringResource(Res.string.compose_auth_terms_prefix),
                     style = MaterialTheme.typography.bodyMedium,
                     color = openPageDetailColor,
                 )
-                Text(
-                    text = stringResource(Res.string.compose_auth_terms_link),
-                    modifier = Modifier.clickable { uriHandler.openUri("https://nuvio.tv/terms") }.padding(vertical = 6.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary,
-                )
+                listOf(
+                    Res.string.compose_auth_terms_link to "/terms",
+                    Res.string.compose_auth_privacy_link to "/privacy-policy",
+                ).forEachIndexed { index, (label, path) ->
+                    if (index > 0) {
+                        Text(text = "·", style = MaterialTheme.typography.bodyMedium, color = openPageDetailColor)
+                    }
+                    Text(
+                        text = stringResource(label),
+                        modifier = Modifier.clickable { uriHandler.openUri("$ANIVIO_WEBSITE_URL$path") }
+                            .padding(vertical = 6.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                    )
+                }
             }
         }
         EntryButton(
@@ -445,6 +497,20 @@ private fun AuthForm(
             onClick = onSubmit,
         )
     }
+}
+
+@Composable
+private fun AuthNoticeText(notice: AuthNotice) {
+    if (notice != AuthNotice.ResetSent) {
+        AuthErrorText(stringResource(notice.text, MIN_NEW_PASSWORD_LENGTH))
+        return
+    }
+    Text(
+        text = stringResource(notice.text),
+        modifier = Modifier.padding(horizontal = 22.dp),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.nuvio.colors.textPrimary,
+    )
 }
 
 @Composable

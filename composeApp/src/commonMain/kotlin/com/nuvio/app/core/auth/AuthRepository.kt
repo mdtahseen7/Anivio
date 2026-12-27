@@ -1,6 +1,7 @@
 package com.nuvio.app.core.auth
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.ANIVIO_WEBSITE_URL
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.storage.LocalAccountDataCleaner
 import io.github.jan.supabase.auth.auth
@@ -177,6 +178,19 @@ object AuthRepository {
             ?: getString(Res.string.auth_sign_in_failed)
     }
 
+    /** Emails a link to the website's page for choosing a new password. */
+    suspend fun sendPasswordReset(email: String): Result<Unit> = runCatching {
+        _error.value = null
+        SupabaseProvider.client.auth.resetPasswordForEmail(
+            email = email.trim(),
+            redirectUrl = "$ANIVIO_WEBSITE_URL/account/recovery",
+        )
+    }.onFailure { e ->
+        log.e(e) { "Password reset request failed" }
+        _error.value = e.safeAuthErrorDescription()
+            ?: getString(Res.string.compose_auth_reset_failed)
+    }
+
     suspend fun signOut(): Result<Unit> {
         _error.value = null
         val anonymousRead = runCatching { AuthStorage.loadAnonymousUserId() }
@@ -298,7 +312,9 @@ object AuthRepository {
     suspend fun deleteAccount(): Result<Unit> = runCatching {
         _error.value = null
         SupabaseProvider.client.functions.invoke("delete-account")
-        SupabaseProvider.client.auth.signOut()
+        // The account is gone now, so its session can fail to sign out. That must not read as a failed deletion.
+        runCatching { SupabaseProvider.client.auth.clearSession() }
+            .onFailure { error -> log.w(error) { "Failed to clear the session of a deleted account" } }
         validatedRemoteUserId = null
         try {
             LocalAccountDataCleaner.wipe()
