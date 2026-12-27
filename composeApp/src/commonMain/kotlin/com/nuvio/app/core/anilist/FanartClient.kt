@@ -13,12 +13,17 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 
-/** A transparent title logo and a wide background, as far as fanart.tv could supply them. */
+/** A transparent title logo, a wide background and posters, as far as fanart.tv could supply them. */
 data class FanartArtwork(
     val logoUrl: String? = null,
     val backgroundUrl: String? = null,
+    /** The whole show's or the film's posters, one with and one without a printed title at most. */
+    val posters: List<PosterArt> = emptyList(),
+    /** As [posters], for each season by TheTVDB's number. */
+    val seasonPosters: Map<Int, List<PosterArt>> = emptyMap(),
 ) {
-    val isEmpty: Boolean get() = logoUrl == null && backgroundUrl == null
+    val isEmpty: Boolean
+        get() = logoUrl == null && backgroundUrl == null && posters.isEmpty() && seasonPosters.isEmpty()
 }
 
 /**
@@ -55,16 +60,17 @@ object FanartClient {
      * as "no artwork". An empty [FanartArtwork] is a real answer.
      */
     suspend fun tvArtwork(tvdbId: String): FanartArtwork? =
-        artwork("tv/$tvdbId", TV_LOGO_KEYS, TV_BACKGROUND_KEYS)
+        artwork("tv/$tvdbId", TV_LOGO_KEYS, TV_BACKGROUND_KEYS, posterKey = "tvposter")
 
     /** Keyed by TMDB movie id; null as [tvArtwork]. */
     suspend fun movieArtwork(tmdbId: String): FanartArtwork? =
-        artwork("movies/$tmdbId", MOVIE_LOGO_KEYS, MOVIE_BACKGROUND_KEYS)
+        artwork("movies/$tmdbId", MOVIE_LOGO_KEYS, MOVIE_BACKGROUND_KEYS, posterKey = "movieposter")
 
     private suspend fun artwork(
         path: String,
         logoKeys: List<String>,
         backgroundKeys: List<String>,
+        posterKey: String,
     ): FanartArtwork? {
         if (!FanartConfig.isConfigured) return FanartArtwork()
 
@@ -96,6 +102,8 @@ object FanartClient {
             FanartArtwork(
                 logoUrl = root.bestUrl(logoKeys, preferLanguage = true),
                 backgroundUrl = root.bestUrl(backgroundKeys, preferLanguage = false),
+                posters = root.fanartPosters(posterKey),
+                seasonPosters = root.fanartSeasonPosters(),
             )
         }.getOrElse { error ->
             // Neither a failed request nor a closed screen says the title has no artwork, so neither
@@ -143,9 +151,6 @@ object FanartClient {
         return null
     }
 
-    private fun JsonObject.string(key: String): String? =
-        (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
-
     private fun nowMs(): Long = EpisodeReleaseDatePlatform.nowEpochMs()
 
     private data class CachedArtwork(
@@ -154,3 +159,36 @@ object FanartClient {
         val ttlMs: Long,
     )
 }
+
+private fun JsonObject.string(key: String): String? =
+    (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() }
+
+/** Every fanart.tv poster is 1000x1426; newer answers also give the size themselves. */
+private const val FANART_POSTER_WIDTH = 1_000
+
+/** How fanart.tv marks a picture without words on it. */
+private val fanartNoLanguage = setOf(null, "00", "xx")
+
+internal fun JsonObject.fanartPosters(key: String): List<PosterArt> =
+    (this[key] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.toPosterArt()
+
+/** Posters marked for "all" seasons belong to none in particular and are left out. */
+internal fun JsonObject.fanartSeasonPosters(): Map<Int, List<PosterArt>> =
+    (this["seasonposter"] as? JsonArray).orEmpty()
+        .mapNotNull { it as? JsonObject }
+        .groupBy { it.string("season")?.toIntOrNull() }
+        .mapNotNull { (season, entries) -> season?.let { it to entries.toPosterArt() } }
+        .filter { (_, posters) -> posters.isNotEmpty() }
+        .toMap()
+
+private fun List<JsonObject>.toPosterArt(): List<PosterArt> =
+    sortedWith(
+        compareByDescending<JsonObject> { it.string("lang") == "en" }
+            .thenByDescending { it.string("likes")?.toIntOrNull() ?: 0 },
+    ).mapNotNull { entry ->
+        PosterArt(
+            url = entry.string("url") ?: return@mapNotNull null,
+            width = entry.string("width")?.toIntOrNull()?.takeIf { it > 0 } ?: FANART_POSTER_WIDTH,
+            hasTitle = entry.string("lang") !in fanartNoLanguage,
+        )
+    }.bestOfEachKind()

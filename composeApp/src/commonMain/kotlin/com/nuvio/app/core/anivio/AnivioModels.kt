@@ -319,6 +319,14 @@ val AnivioMedia.posterUrl: String?
         ?: coverImage?.large
         ?: coverImage?.medium
 
+/** Sites whose "poster" is only a small cover, a few hundred pixels across. */
+private val smallCoverSites = listOf("anilist.co", "myanimelist.net")
+
+/** Anivio's own poster, or null when all it could offer is AniList's or MyAnimeList's small cover. */
+val AnivioMedia.fullPosterUrl: String?
+    get() = images.firstOrNull { it.type.equals("poster", ignoreCase = true) }?.bestUrl
+        ?.takeUnless { url -> smallCoverSites.any { url.contains(it, ignoreCase = true) } }
+
 /** Convenient hero selection: prefer a background image and fall back to the AniList banner. */
 val AnivioMedia.backgroundUrl: String?
     get() = images.firstOrNull { it.type.equals("background", ignoreCase = true) }?.bestUrl

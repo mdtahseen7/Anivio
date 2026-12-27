@@ -197,9 +197,8 @@ fun HomeHeroSection(
                 ) {
                     visiblePages.forEach { layer ->
                         AsyncImage(
-                            // Keep the hero's artwork consistent with the poster-led design: use the
-                            // sharp portrait key art first and only fall back to a wide image when a
-                            // poster is unavailable.
+                            // Portrait first: the poster picked for this banner, or the item's own
+                            // until that is known. A wide image is only used when there is no poster.
                             model = homeHeroImageUrl(items[layer.page]),
                             contentDescription = items[layer.page].name,
                             modifier = Modifier
@@ -333,7 +332,7 @@ fun HomeHeroSection(
     }
 }
 
-internal fun homeHeroImageUrl(item: MetaPreview): String? = item.poster ?: item.banner
+internal fun homeHeroImageUrl(item: MetaPreview): String? = item.heroPoster ?: item.poster ?: item.banner
 
 private data class HeroPageLayer(
     val page: Int,

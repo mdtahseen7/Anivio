@@ -33,6 +33,8 @@ data class TvdbArtwork(
     val posterUrl: String? = null,
     val backgroundUrl: String? = null,
     val clearLogoUrl: String? = null,
+    /** For the home banner: the best poster without a printed title, and the best one with. */
+    val posters: List<PosterArt> = emptyList(),
 )
 
 fun TvdbArtwork.hasArtwork(): Boolean =
@@ -55,11 +57,16 @@ object TvdbClient {
 
     /** Artwork type ids from `/artwork/types`: 2 poster, 3 background, 23 clear logo. */
     private const val TYPE_POSTER = 2
+    private const val TYPE_SEASON_POSTER = 7
+    private const val TYPE_MOVIE_POSTER = 14
     private const val TYPE_BACKGROUND = 3
     private const val TYPE_CLEARLOGO = 23
 
     /** TVDB seasons come in several orderings under the same number; this is the one we want. */
     private const val AIRED_ORDER = "Aired Order"
+
+    /** TVDB takes posters at 680x1000 only. */
+    private const val POSTER_WIDTH = 680
 
     private const val TOKEN_TTL_MS = 24 * 60 * 60 * 1000L
 
@@ -148,6 +155,7 @@ object TvdbClient {
                 // the app's own title treatment.
                 backgroundUrl = artworks.best(TYPE_BACKGROUND, preferEnglish = false),
                 clearLogoUrl = artworks.best(TYPE_CLEARLOGO, preferEnglish = true),
+                posters = artworks.posterArt(TYPE_POSTER, TYPE_MOVIE_POSTER),
             )
         }.onFailure { error ->
             // Leaving the screen mid-request is not an answer either, and must not be cached as one.
@@ -185,6 +193,45 @@ object TvdbClient {
                 ?.let { return it }
         }
         return null
+    }
+
+    /**
+     * Posters for the home banner. Artwork with words on it carries their language, but only by hand,
+     * so a wrongly tagged one can still slip through.
+     */
+    private fun List<TvdbArtworkEntry>.posterArt(vararg types: Int): List<PosterArt> =
+        filter { entry -> types.any { it == entry.type } }
+            .sortedWith(
+                compareByDescending<TvdbArtworkEntry> { it.language == "eng" }.thenByDescending { it.score ?: 0L },
+            )
+            .mapNotNull { entry ->
+                PosterArt(
+                    url = entry.image?.let(::absoluteArtworkUrl) ?: return@mapNotNull null,
+                    width = entry.width?.takeIf { it > 0 } ?: POSTER_WIDTH,
+                    hasTitle = !entry.language.isNullOrBlank() || entry.includesText == true,
+                )
+            }
+            .bestOfEachKind()
+
+    /**
+     * One aired-order season's own posters, for the home banner. Null when TVDB gave no answer; empty
+     * when it has no such season or no posters for it.
+     */
+    suspend fun seasonPosters(seriesId: String, seasonNumber: Int): List<PosterArt>? {
+        if (!TvdbSettingsRepository.isConfigured || seriesId.isBlank()) return emptyList()
+        return runCatching {
+            val season = json.decodeFromString<TvdbSeriesExtendedResponse>(authorizedGet("/series/$seriesId/extended"))
+                .data?.seasons.orEmpty()
+                .firstOrNull { it.number == seasonNumber && it.type?.name == AIRED_ORDER }
+            val id = season?.id ?: return@runCatching emptyList()
+            json.decodeFromString<TvdbSeasonExtendedResponse>(authorizedGet("/seasons/$id/extended"))
+                .data?.artwork.orEmpty()
+                .posterArt(TYPE_SEASON_POSTER)
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            log.w(error) { "TVDB season artwork lookup failed for series/$seriesId season $seasonNumber" }
+            null
+        }
     }
 
     /** Poster for one aired-order season, or null when TVDB has none. */
@@ -487,6 +534,8 @@ private data class TvdbArtworkEntry(
     /** Three-letter code, or null for textless artwork. */
     val language: String? = null,
     val score: Long? = null,
+    val width: Int? = null,
+    val includesText: Boolean? = null,
 )
 
 @Serializable
@@ -496,7 +545,14 @@ private data class TvdbSeriesExtendedResponse(val data: TvdbSeriesExtended? = nu
 private data class TvdbSeriesExtended(val seasons: List<TvdbSeason> = emptyList())
 
 @Serializable
+private data class TvdbSeasonExtendedResponse(val data: TvdbSeasonExtended? = null)
+
+@Serializable
+private data class TvdbSeasonExtended(val artwork: List<TvdbArtworkEntry>? = null)
+
+@Serializable
 private data class TvdbSeason(
+    val id: Int? = null,
     val number: Int? = null,
     val image: String? = null,
     val type: TvdbSeasonType? = null,

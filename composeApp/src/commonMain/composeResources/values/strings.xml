@@ -2759,7 +2759,7 @@
     <string name="settings_licenses_attributions_kitsu_title">Kitsu</string>
     <string name="settings_licenses_attributions_kitsu_body">Anivio uses the Kitsu API for per-episode thumbnails on Continue Watching cards. Anivio is not affiliated with or endorsed by Kitsu.</string>
     <string name="settings_licenses_attributions_fanart_title">fanart.tv</string>
-    <string name="settings_licenses_attributions_fanart_body">Anivio uses fanart.tv for clear logos and background artwork on hero cards. That artwork is contributed by the fanart.tv community. Anivio is not affiliated with or endorsed by fanart.tv.</string>
+    <string name="settings_licenses_attributions_fanart_body">Anivio uses fanart.tv for clear logos, posters and background artwork on hero cards. That artwork is contributed by the fanart.tv community. Anivio is not affiliated with or endorsed by fanart.tv.</string>
     <string name="settings_licenses_attributions_tvdb_title">TheTVDB</string>
     <string name="settings_licenses_attributions_tvdb_body">Metadata and artwork provided by TheTVDB, used here for season posters, backgrounds and clear logos. Please consider adding missing information or subscribing to support them. Anivio is not affiliated with or endorsed by TheTVDB.</string>
     <string name="settings_licenses_attributions_mangabaka_title">MangaBaka</string>

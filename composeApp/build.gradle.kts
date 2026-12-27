@@ -51,6 +51,9 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     abstract val tvdbApiKey: Property<String>
 
     @get:Input
+    abstract val tmdbApiKey: Property<String>
+
+    @get:Input
     abstract val discordAppId: Property<String>
 
     @get:Input
@@ -174,7 +177,19 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
             )
         }
 
-        outDir.resolve("com/nuvio/app/features/tmdb/TmdbConfig.kt").delete()
+        outDir.resolve("com/nuvio/app/features/tmdb").apply {
+            mkdirs()
+            resolve("TmdbConfig.kt").writeText(
+                """
+                |package com.nuvio.app.features.tmdb
+                |
+                |object TmdbConfig {
+                |    /** Anivio's own TMDB key, for the home banner's posters. Blank leaves those to the other sources. */
+                |    const val API_KEY = "${tmdbApiKey.get()}"
+                |}
+                """.trimMargin()
+            )
+        }
 
         outDir.resolve("com/nuvio/app/core/anilist").apply {
             mkdirs()
@@ -477,6 +492,7 @@ val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generat
     sentryDsn.set(runtimeConfigValue("SENTRY_DSN"))
     fanartApiKey.set(runtimeConfigValue("FANART_API_KEY"))
     tvdbApiKey.set(runtimeConfigValue("TVDB_API_KEY"))
+    tmdbApiKey.set(runtimeConfigValue("TMDB_API_KEY"))
     discordAppId.set(runtimeConfigValue("DISCORD_APP_ID"))
     malClientId.set(runtimeConfigValue("MAL_CLIENT_ID"))
     malRedirectUri.set(runtimeConfigValue("MAL_REDIRECT_URI", fallback = "nuvio://auth/mal"))

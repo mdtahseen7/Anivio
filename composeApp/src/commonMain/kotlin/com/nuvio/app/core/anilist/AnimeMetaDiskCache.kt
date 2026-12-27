@@ -280,6 +280,7 @@ private data class StoredArtworkEntry(
     val posterUrl: String? = null,
     val backgroundUrl: String? = null,
     val clearLogoUrl: String? = null,
+    val posters: List<PosterArt> = emptyList(),
     val storedAtEpochMs: Long = 0L,
 )
 
@@ -297,7 +298,8 @@ private data class StoredArtworkCache(
  * hence the flat mirror.
  */
 internal object TvdbArtworkDiskCache {
-    private const val VERSION = 1
+    /** 2: keeps the posters for the home banner. */
+    private const val VERSION = 2
     private const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
     private const val MAX_ENTRIES = 300
 
@@ -327,6 +329,7 @@ internal object TvdbArtworkDiskCache {
             posterUrl = entry.posterUrl,
             backgroundUrl = entry.backgroundUrl,
             clearLogoUrl = entry.clearLogoUrl,
+            posters = entry.posters,
         )
     }
 
@@ -334,7 +337,9 @@ internal object TvdbArtworkDiskCache {
         ensureLoaded()
         // An empty result usually means TVDB was unreachable or unconfigured. Caching that for a
         // month would hide artwork long after the cause was fixed.
-        if (artwork.posterUrl == null && artwork.backgroundUrl == null && artwork.clearLogoUrl == null) {
+        if (artwork.posterUrl == null && artwork.backgroundUrl == null && artwork.clearLogoUrl == null &&
+            artwork.posters.isEmpty()
+        ) {
             return
         }
         entries.remove(seriesId)
@@ -342,6 +347,7 @@ internal object TvdbArtworkDiskCache {
             posterUrl = artwork.posterUrl,
             backgroundUrl = artwork.backgroundUrl,
             clearLogoUrl = artwork.clearLogoUrl,
+            posters = artwork.posters,
             storedAtEpochMs = nowMs,
         )
         while (entries.size > MAX_ENTRIES) {

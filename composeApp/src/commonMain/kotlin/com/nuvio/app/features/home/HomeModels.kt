@@ -35,6 +35,11 @@ data class MetaPreview(
     val mediaFormat: String? = null,
     val episodeDurationMinutes: Int? = null,
     val artworkColor: String? = null,
+    /**
+     * The home banner's picture, picked for size and for having no title printed on it. Rows and cards
+     * keep using [poster].
+     */
+    val heroPoster: String? = null,
 )
 
 fun MetaPreview.stableKey(): String = "$type:$id"
