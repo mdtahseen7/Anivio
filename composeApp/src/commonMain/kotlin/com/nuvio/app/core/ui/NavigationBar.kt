@@ -58,7 +58,7 @@ class NuvioNavBarScrollState {
     /** True while the main Settings page is open inside a tab. Its own icons stand in the corner of the app's search button. */
     var settingsRootShown by mutableStateOf(false)
 
-    /** True while the Profile page is open. Its bell stands in the corner of the app's search button. */
+    /** True while the Profile page is open. Its Settings button stands in the corner of the app's search button. */
     var profilePageShown by mutableStateOf(false)
 
     private var accumulatedDelta = 0f
