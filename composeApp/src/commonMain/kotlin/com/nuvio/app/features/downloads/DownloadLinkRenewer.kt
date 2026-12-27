@@ -43,7 +43,7 @@ internal object DownloadLinkRenewer {
                     .filter { it.isSameSourceAs(item) }
                     .mapNotNull { it.playable(item) }
                     // The saved part of a playlist and of a plain file can't be continued with the other.
-                    .filter { it.playableDirectUrl?.isHlsPlaylistUrl() == item.sourceUrl.isHlsPlaylistUrl() }
+                    .filter { it.playableDirectUrl?.mentionsHlsPlaylist() == item.sourceUrl.mentionsHlsPlaylist() }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled

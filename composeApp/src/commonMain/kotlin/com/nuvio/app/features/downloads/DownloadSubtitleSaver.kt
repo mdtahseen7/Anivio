@@ -40,11 +40,12 @@ internal suspend fun saveStreamSubtitles(
     // Subtitle tracks embedded in the HLS manifest (#EXT-X-MEDIA:TYPE=SUBTITLES). These are what
     // ExoPlayer renders automatically during online playback, so for anime HLS streams this is the
     // branch that actually recovers the subtitles the user saw while streaming.
-    if (!hlsPlaylistUrl.isNullOrBlank() && hlsPlaylistUrl.isHlsPlaylistUrl()) {
+    val manifestHeaders = hlsHeaders.withDefaultDownloadHeaders()
+    if (!hlsPlaylistUrl.isNullOrBlank() && hlsPlaylistUrl.leadsToHlsPlaylist(manifestHeaders)) {
         val tracks = runCatching {
             DownloadsHlsPipeline.extractSubtitles(
                 playlistUrl = hlsPlaylistUrl,
-                headers = hlsHeaders.withDefaultDownloadHeaders(),
+                headers = manifestHeaders,
             )
         }.onFailure { println("saveStreamSubtitles: hls subtitle extract failed: ${it.message}") }
             .getOrDefault(emptyList())
@@ -113,17 +114,21 @@ private suspend fun saveOneSubtitle(
         return null
     }
     val lang = language.filter { it.isLetterOrDigit() }.ifBlank { "sub" }
-    val fileName = "$baseFileName.$index.$lang.${subtitleExtension(url)}"
+    val fileName = "$baseFileName.$index.$lang.${subtitleExtension(url, bytes)}"
     val uri = DownloadsPlatformDownloader.saveAuxiliaryFile(fileName, bytes) ?: return null
     return DownloadedSubtitle(localFileUri = uri, language = language, name = name)
 }
 
-private fun subtitleExtension(url: String): String {
+/** The player goes by the extension, and a link through a proxy doesn't have one. */
+private fun subtitleExtension(url: String, bytes: ByteArray): String {
     val path = url.substringBefore('?').substringBefore('#').lowercase()
+    val start = bytes.copyOf(minOf(bytes.size, 64)).decodeToString().trimStart('\uFEFF', ' ', '\n', '\r')
     return when {
+        start.startsWith("WEBVTT") -> "vtt"
         path.endsWith(".vtt") -> "vtt"
         path.endsWith(".ass") -> "ass"
         path.endsWith(".ssa") -> "ssa"
+        start.startsWith("[Script Info]", ignoreCase = true) -> "ass"
         else -> "srt"
     }
 }

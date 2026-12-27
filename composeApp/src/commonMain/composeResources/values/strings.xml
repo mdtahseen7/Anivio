@@ -2174,6 +2174,7 @@
     <string name="downloads_error_http_failed">Request failed with HTTP %1$d</string>
     <string name="downloads_error_link_expired">This link stopped working. Your progress is saved, so download it again from the stream list to carry on.</string>
     <string name="downloads_error_not_initialized">Download system is not initialized</string>
+    <string name="downloads_error_not_video">This source sent something that isn&apos;t a video. Retry, or pick another source.</string>
     <string name="downloads_error_open_partial_failed">Failed to open partial download file</string>
     <string name="downloads_error_partial_not_open">Partial download file is not open</string>
     <string name="downloads_error_request_failed">Download request failed</string>

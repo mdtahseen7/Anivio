@@ -5,6 +5,7 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.download_failed
 import nuvio.composeapp.generated.resources.downloads_error_connection_lost
 import nuvio.composeapp.generated.resources.downloads_error_link_expired
+import nuvio.composeapp.generated.resources.downloads_error_not_video
 import nuvio.composeapp.generated.resources.downloads_error_separate_audio
 import nuvio.composeapp.generated.resources.downloads_error_storage_full
 import org.jetbrains.compose.resources.getString
@@ -32,6 +33,9 @@ internal sealed class DownloadFailure(message: String?, cause: Throwable? = null
     /** The sound is a stream of its own, in a format that can't be joined to the video. */
     class SeparateAudio(cause: Throwable) : DownloadFailure(cause.message, cause)
 
+    /** The link works, but leads to a web page or another text. */
+    class NotVideo : DownloadFailure("The server sent something that isn't a video")
+
     /** A renewed link leads to another video than the part that is already saved. */
     class OtherVideo : DownloadFailure("The link leads to another video")
 }
@@ -51,7 +55,7 @@ internal enum class DownloadFailureReason {
 internal val Throwable.downloadFailureReason: DownloadFailureReason
     get() = when (this) {
         !is DownloadFailure, is DownloadFailure.ConnectionLost -> DownloadFailureReason.Connection
-        is DownloadFailure.LinkExpired, is DownloadFailure.OtherVideo -> DownloadFailureReason.Link
+        is DownloadFailure.LinkExpired, is DownloadFailure.OtherVideo, is DownloadFailure.NotVideo -> DownloadFailureReason.Link
         else -> DownloadFailureReason.User
     }
 
@@ -71,6 +75,7 @@ private suspend fun Throwable.localizedDownloadFailure(): String = when (this) {
         if (status == null) message else "$message (HTTP $status)"
     }
     is DownloadFailure.OtherVideo -> getString(Res.string.downloads_error_link_expired)
+    is DownloadFailure.NotVideo -> getString(Res.string.downloads_error_not_video)
     is DownloadFailure.SeparateAudio -> getString(Res.string.downloads_error_separate_audio)
     is DownloadFailure.StorageFull -> getString(Res.string.downloads_error_storage_full)
     else -> message?.takeIf { it.isNotBlank() } ?: getString(Res.string.download_failed)

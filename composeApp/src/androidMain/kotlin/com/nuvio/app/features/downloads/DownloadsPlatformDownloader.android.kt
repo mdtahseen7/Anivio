@@ -21,6 +21,9 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okio.BufferedSource
+import okio.buffer
+import okio.source
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import java.io.File
@@ -77,9 +80,10 @@ internal actual object DownloadsPlatformDownloader {
             val effectiveHeaders = request.sourceHeaders.withDefaultDownloadHeaders()
 
             try {
+                val files = AndroidHlsDownloadFiles(downloadsDir, request.destinationFileName)
+
                 // HLS playlists are downloaded by segment and joined into a playable file.
-                if (request.sourceUrl.isHlsPlaylistUrl()) {
-                    val files = AndroidHlsDownloadFiles(downloadsDir, request.destinationFileName)
+                suspend fun downloadPlaylist() {
                     DownloadsHlsPipeline.run(
                         playlistUrl = request.sourceUrl,
                         headers = effectiveHeaders,
@@ -92,6 +96,11 @@ internal actual object DownloadsPlatformDownloader {
                     onSuccess(destination.toURI().toString(), destination.length())
                     ensureActive()
                     files.deleteRecord()
+                }
+
+                // Only a playlist has a record, so what is saved goes on as one whatever the link looks like.
+                if (request.sourceUrl.isHlsPlaylistUrl() || files.readRecord() != null) {
+                    downloadPlaylist()
                     return@launch
                 }
 
@@ -149,7 +158,7 @@ internal actual object DownloadsPlatformDownloader {
                     response = execute(httpRequest)
                 }
 
-                response.use { response ->
+                val isPlaylist = response.use { response ->
                     if (response.code.isRefusedDownloadStatus) {
                         throw DownloadFailure.LinkExpired(DownloadHttpException(response.code))
                     }
@@ -164,6 +173,21 @@ internal actual object DownloadsPlatformDownloader {
                     val isPartialResume = attemptedRangeRequest && response.code == 206 && resumeFromBytes > 0L
                     val appendToTemp = isPartialResume
                     val startingBytes = if (appendToTemp) resumeFromBytes else 0L
+
+                    // Checked before anything saved is replaced, because the answer can also be an error page.
+                    val start = if (appendToTemp) {
+                        tempFile.readStart(DOWNLOAD_START_LENGTH)
+                    } else {
+                        response.body.source().peek().readStart(DOWNLOAD_START_LENGTH)
+                    }
+                    when (downloadContentOf(start)) {
+                        DownloadContent.HlsPlaylist -> return@use true
+                        DownloadContent.NotVideo -> {
+                            if (appendToTemp) tempFile.delete()
+                            throw DownloadFailure.NotVideo()
+                        }
+                        DownloadContent.Video -> Unit
+                    }
 
                     if (!appendToTemp && tempFile.exists()) {
                         tempFile.delete()
@@ -206,6 +230,11 @@ internal actual object DownloadsPlatformDownloader {
 
                     val finalSize = destination.length()
                     onSuccess(destination.toURI().toString(), totalBytes ?: finalSize)
+                    false
+                }
+                if (isPlaylist) {
+                    files.discard()
+                    downloadPlaylist()
                 }
             } catch (error: CancellationException) {
                 // Paused/cancelled: leave the .part file in place and report nothing (the repository
@@ -268,6 +297,9 @@ internal actual object DownloadsPlatformDownloader {
         return localFile.takeIf { it.exists() }?.toURI()?.toString()
     }
 
+    actual fun readStart(localFileUri: String, length: Int): ByteArray? =
+        runCatching { localFileUri.toLocalFileOrNull()?.readStart(length) }.getOrNull()
+
     actual fun openDownloadsDirectory(): OpenFolderResult {
         val context = appContext ?: return OpenFolderResult.Failed
         val folder = PublicDownloadsFolder.files?.publicDirectory?.takeIf(File::isDirectory)
@@ -312,6 +344,13 @@ private fun Context.openInSystemFiles(folder: File): Boolean {
     }
 }
 
+private fun File.readStart(length: Int): ByteArray = source().buffer().use { it.readStart(length) }
+
+private fun BufferedSource.readStart(length: Int): ByteArray {
+    request(length.toLong())
+    return readByteArray(minOf(length.toLong(), buffer.size))
+}
+
 private fun resolveTotalBytes(
     startingBytes: Long,
     isPartialResume: Boolean,
@@ -341,12 +380,17 @@ actual suspend fun httpDownloadText(
     url: String,
     headers: Map<String, String>,
     maxBytes: Long,
-): String {
-    val bytes = httpDownloadBytes(url, headers)
-    if (bytes.size > maxBytes) {
-        error("Downloaded playlist exceeds the size limit")
-    }
-    return bytes.decodeToString()
+): String = httpDownloadPlaylist(url, headers, maxBytes).text
+
+internal actual suspend fun httpDownloadPlaylist(
+    url: String,
+    headers: Map<String, String>,
+    maxBytes: Long,
+): DownloadedText = download(url, headers) { response ->
+    val source = response.body.source()
+    // Stops right there, because the link can also lead to a whole video.
+    if (source.request(maxBytes + 1)) error("Downloaded playlist exceeds the size limit")
+    DownloadedText(response.request.url.toString(), source.readUtf8())
 }
 
 actual suspend fun httpDownloadBytes(
@@ -368,11 +412,11 @@ internal actual suspend fun httpDownloadRange(
     }
 }
 
-private suspend fun download(
+private suspend fun <T> download(
     url: String,
     headers: Map<String, String>,
-    read: (Response) -> ByteArray,
-): ByteArray {
+    read: (Response) -> T,
+): T {
     val requestBuilder = Request.Builder().url(url)
     headers.forEach { (key, value) ->
         requestBuilder.header(key, value)

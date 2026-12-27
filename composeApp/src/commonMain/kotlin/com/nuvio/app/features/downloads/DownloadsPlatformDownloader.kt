@@ -37,6 +37,9 @@ internal expect object DownloadsPlatformDownloader {
 
     fun resolveLocalFileUri(localFileUri: String?, destinationFileName: String): String?
 
+    /** The first [length] bytes of a saved file, or all of a shorter one. Null when it can't be read. */
+    fun readStart(localFileUri: String, length: Int): ByteArray?
+
     /** Shows the folder that other apps can read in the phone's file app. */
     fun openDownloadsDirectory(): OpenFolderResult
 }

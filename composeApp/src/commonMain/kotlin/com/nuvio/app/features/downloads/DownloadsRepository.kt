@@ -402,12 +402,27 @@ object DownloadsRepository {
     fun refreshMissingFiles() {
         ensureLoaded()
         scope.launch {
+            _uiState.value.completedItems.forEach(::deleteFileWithoutVideo)
             val missingIds = _uiState.value.completedItems
                 .filterNot { it.hasPlayableLocalFile() }
                 .mapTo(hashSetOf()) { it.id }
             _uiState.update { it.copy(missingIds = missingIds) }
         }
     }
+
+    /**
+     * Downloads used to end as finished when the server sent a playlist or a web page under a link that
+     * didn't show it. Without that file, the episode is offered for download again.
+     */
+    private fun deleteFileWithoutVideo(item: DownloadItem) {
+        if (!item.isSmallEnoughForText) return
+        val fileUri = DownloadsPlatformDownloader.resolveLocalFileUri(item.localFileUri, item.fileName) ?: return
+        val start = DownloadsPlatformDownloader.readStart(fileUri, DOWNLOAD_START_LENGTH) ?: return
+        if (downloadContentOf(start) != DownloadContent.Video) DownloadsPlatformDownloader.removeFile(fileUri)
+    }
+
+    private val DownloadItem.isSmallEnoughForText: Boolean
+        get() = (totalBytes ?: downloadedBytes) <= MAX_TEXT_DOWNLOAD_BYTES
 
     /** Downloads an episode again whose file is gone, with the subtitles that went with it. */
     fun downloadMissingAgain(downloadId: String, onStarted: () -> Unit) {
@@ -447,7 +462,8 @@ object DownloadsRepository {
 
     private suspend fun restoreSubtitles(item: DownloadItem): List<DownloadedSubtitle> {
         val left = item.subtitles.filter { it.isSaved() }
-        if (left.size == item.subtitles.size) return left
+        // Without a video, those that are part of the stream weren't saved either.
+        if (left.size == item.subtitles.size && !item.isSmallEnoughForText) return left
         val restored = saveStreamSubtitles(
             subtitles = item.subtitles.mapNotNull { subtitle ->
                 val url = subtitle.sourceUrl ?: return@mapNotNull null
@@ -909,8 +925,8 @@ object DownloadsRepository {
      */
     private fun DownloadItem.canContinueFrom(newSourceUrl: String): Boolean =
         status != DownloadStatus.Completed &&
-            sourceUrl.isHlsPlaylistUrl() &&
-            newSourceUrl.isHlsPlaylistUrl()
+            sourceUrl.mentionsHlsPlaylist() &&
+            newSourceUrl.mentionsHlsPlaylist()
 
     /** Stopped by the connection or by the app being closed, and not by the user. */
     private val DownloadItem.isInterrupted: Boolean
@@ -1016,32 +1032,18 @@ private fun buildFileName(
         title.ifBlank { fallbackTitle }
     }
 
-    val extension = sourceUrl.fileExtensionFromUrl()
-    val effectiveExtension = if (extension == "m3u8") "mp4" else extension
+    val extension = sourceUrl.videoFileExtension() ?: "mp4"
     return buildString {
         append(baseTitle.sanitizeFileName().ifBlank { "download" }.take(92))
         append('_')
         append(nowEpochMs.toString(36))
         append('.')
-        append(effectiveExtension)
+        append(extension)
     }
 }
 
 private fun String.sanitizeFileName(): String =
     trim().replace(Regex("[^A-Za-z0-9._ -]"), "_")
-
-private fun String.fileExtensionFromUrl(): String {
-    val withoutQuery = substringBefore('?').substringBefore('#')
-    val suffix = withoutQuery.substringAfterLast('.', missingDelimiterValue = "")
-        .lowercase()
-        .trim()
-
-    return if (suffix.length in 2..5 && suffix.all { it.isLetterOrDigit() }) {
-        suffix
-    } else {
-        "mp4"
-    }
-}
 
 private fun String.isSupportedDownloadUrl(): Boolean {
     val normalized = trim().lowercase()

@@ -47,6 +47,7 @@ import platform.posix.FILE
 import platform.posix.fclose
 import platform.posix.fflush
 import platform.posix.fopen
+import platform.posix.fread
 import platform.posix.fwrite
 import platform.posix.memcpy
 
@@ -89,9 +90,10 @@ internal actual object DownloadsPlatformDownloader {
             val effectiveHeaders = request.sourceHeaders.withDefaultDownloadHeaders()
 
             try {
+                val files = IosHlsDownloadFiles(downloadsDirectory, request.destinationFileName)
+
                 // HLS playlists are downloaded by segment and concatenated into a playable file.
-                if (request.sourceUrl.isHlsPlaylistUrl()) {
-                    val files = IosHlsDownloadFiles(downloadsDirectory, request.destinationFileName)
+                suspend fun downloadPlaylist() {
                     DownloadsHlsPipeline.run(
                         playlistUrl = request.sourceUrl,
                         headers = effectiveHeaders,
@@ -105,6 +107,11 @@ internal actual object DownloadsPlatformDownloader {
                     onSuccess(localFileUri, files.finishedLength())
                     ensureActive()
                     files.deleteRecord()
+                }
+
+                // Only a playlist has a record, so what is saved goes on as one whatever the link looks like.
+                if (request.sourceUrl.isHlsPlaylistUrl() || files.readRecord() != null) {
+                    downloadPlaylist()
                     return@launch
                 }
 
@@ -163,6 +170,20 @@ internal actual object DownloadsPlatformDownloader {
                 }
                 if (result.statusCode !in 200..299) {
                     error(runBlocking { getString(Res.string.network_request_failed_http, result.statusCode) })
+                }
+
+                // Playlists and error pages are small, so it is soon enough to look once they are saved.
+                when (downloadContentOf(readFileStart(tempPath, DOWNLOAD_START_LENGTH) ?: ByteArray(0))) {
+                    DownloadContent.HlsPlaylist -> {
+                        files.discard()
+                        downloadPlaylist()
+                        return@launch
+                    }
+                    DownloadContent.NotVideo -> {
+                        removePathIfExists(tempPath)
+                        throw DownloadFailure.NotVideo()
+                    }
+                    DownloadContent.Video -> Unit
                 }
 
                 val isPartialResume = attemptedRangeRequest && result.statusCode == 206 && resumeFromBytes > 0L
@@ -259,6 +280,9 @@ internal actual object DownloadsPlatformDownloader {
             null
         }
     }
+
+    actual fun readStart(localFileUri: String, length: Int): ByteArray? =
+        localFileUri.toLocalPath()?.let { readFileStart(it, length) }
 
     actual fun openDownloadsDirectory(): OpenFolderResult {
         val url = NSURL.fileURLWithPath(downloadsDirectoryPath())
@@ -556,6 +580,18 @@ internal fun fileSizeOrNull(path: String): Long? {
     }
 }
 
+@OptIn(ExperimentalForeignApi::class)
+private fun readFileStart(path: String, length: Int): ByteArray? {
+    val file = fopen(path, "rb") ?: return null
+    try {
+        val bytes = ByteArray(length)
+        val count = bytes.usePinned { fread(it.addressOf(0), 1.convert(), length.convert(), file) }
+        return bytes.copyOf(count.toInt())
+    } finally {
+        fclose(file)
+    }
+}
+
 private fun String.toLocalPath(): String? {
     val value = trim()
     if (value.startsWith("file:")) {
@@ -593,12 +629,21 @@ actual suspend fun httpDownloadText(
     url: String,
     headers: Map<String, String>,
     maxBytes: Long,
-): String = decodeUtf8(httpDownloadBytes(url, headers), maxBytes)
+): String = httpDownloadPlaylist(url, headers, maxBytes).text
+
+internal actual suspend fun httpDownloadPlaylist(
+    url: String,
+    headers: Map<String, String>,
+    maxBytes: Long,
+): DownloadedText {
+    val response = download(url, headers)
+    return DownloadedText(response.url, decodeUtf8(response.bytes, maxBytes))
+}
 
 actual suspend fun httpDownloadBytes(
     url: String,
     headers: Map<String, String>,
-): ByteArray = download(url, headers).second
+): ByteArray = download(url, headers).bytes
 
 internal actual suspend fun httpDownloadRange(
     url: String,
@@ -606,8 +651,9 @@ internal actual suspend fun httpDownloadRange(
     range: HlsByteRange,
 ): ByteArray {
     val last = range.offset + range.length - 1
-    val (statusCode, bytes) = download(url, headers + ("Range" to "bytes=${range.offset}-$last"))
-    if (statusCode == 206) return bytes
+    val response = download(url, headers + ("Range" to "bytes=${range.offset}-$last"))
+    val bytes = response.bytes
+    if (response.statusCode == 206) return bytes
     // A server that ignores the range sends the whole file from the start.
     return bytes.copyOfRange(
         range.offset.coerceAtMost(bytes.size.toLong()).toInt(),
@@ -617,12 +663,15 @@ internal actual suspend fun httpDownloadRange(
 
 private class IosNetworkException(message: String) : Exception(message)
 
-/** Returns the status code and the whole body of a successful response. */
+/** [url] is where the answer came from in the end, after any redirects. */
+private class IosDownloadResponse(val url: String, val statusCode: Int, val bytes: ByteArray)
+
+/** Returns the whole body of a successful response. */
 @OptIn(ExperimentalForeignApi::class)
 private suspend fun download(
     url: String,
     headers: Map<String, String>,
-): Pair<Int, ByteArray> = suspendCancellableCoroutine { continuation ->
+): IosDownloadResponse = suspendCancellableCoroutine { continuation ->
     val nativeRequest = NSMutableURLRequest(
         uRL = NSURL(string = url),
         cachePolicy = NSURLRequestReloadIgnoringLocalCacheData,
@@ -648,7 +697,7 @@ private suspend fun download(
                 if (expectedLength != null && bytes.size.toLong() != expectedLength) {
                     throw IosNetworkException("The connection closed before the download was complete")
                 }
-                statusCode to bytes
+                IosDownloadResponse(httpResponse?.URL?.absoluteString ?: url, statusCode, bytes)
             },
         )
     }
