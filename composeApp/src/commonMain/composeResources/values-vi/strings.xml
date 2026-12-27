@@ -1647,7 +1647,6 @@
     <string name="settings_debrid_per_quality_limit_desc">Thiết lập giới hạn số lượng cho mỗi chất lượng (BluRay, WEB-DL và Remux) sau khi sắp xếp</string>
     <string name="settings_debrid_size_range">Giới hạn dung lượng</string>
     <string name="settings_debrid_size_range_desc">Lọc kết quả theo dung lượng tệp</string>
-    <string name="settings_debrid_learn_more">Tìm hiểu thêm</string>
     <string name="settings_debrid_template_default_format">Định dạng mặc định</string>
     <string name="settings_debrid_template_original_format">Định dạng gốc</string>
     <string name="settings_debrid_release_groups_hint">Nhập mỗi nhóm trên một dòng</string>

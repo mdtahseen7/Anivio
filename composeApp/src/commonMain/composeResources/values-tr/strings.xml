@@ -1831,7 +1831,6 @@
     <string name="settings_debrid_size_range">Boyut aralığı</string>
     <string name="settings_debrid_size_range_desc">Sonuçları dosya boyutuna göre filtreleyin.</string>
     <!-- Debrid misc -->
-    <string name="settings_debrid_learn_more">Daha fazla bilgi edinin</string>
     <string name="settings_debrid_template_default_format">Varsayılan biçim</string>
     <string name="settings_debrid_template_original_format">Orijinal biçim</string>
     <string name="settings_debrid_release_groups_hint">Her satıra bir grup girin.</string>

@@ -22,8 +22,8 @@ private data class PolicySection(
 )
 
 /**
- * The policy, in the order it is worth reading: what never leaves the device first, then everything
- * that can, then what the app deliberately does not do.
+ * The policy, in the order it is worth reading: what stays on the device, everything that can leave it,
+ * then how to remove it. The website's /privacy-policy page says the same, so change both together.
  */
 private val policySections = listOf(
     PolicySection(
@@ -31,12 +31,24 @@ private val policySections = listOf(
         bodyRes = Res.string.privacy_section_on_device_body,
     ),
     PolicySection(
+        titleRes = Res.string.privacy_section_sync_title,
+        bodyRes = Res.string.privacy_section_sync_body,
+    ),
+    PolicySection(
         titleRes = Res.string.privacy_section_accounts_title,
         bodyRes = Res.string.privacy_section_accounts_body,
     ),
     PolicySection(
-        titleRes = Res.string.privacy_section_sync_title,
-        bodyRes = Res.string.privacy_section_sync_body,
+        titleRes = Res.string.privacy_section_comments_title,
+        bodyRes = Res.string.privacy_section_comments_body,
+    ),
+    PolicySection(
+        titleRes = Res.string.privacy_section_discord_title,
+        bodyRes = Res.string.privacy_section_discord_body,
+    ),
+    PolicySection(
+        titleRes = Res.string.privacy_section_party_title,
+        bodyRes = Res.string.privacy_section_party_body,
     ),
     PolicySection(
         titleRes = Res.string.privacy_section_metadata_title,
@@ -61,6 +73,10 @@ private val policySections = listOf(
     PolicySection(
         titleRes = Res.string.privacy_section_control_title,
         bodyRes = Res.string.privacy_section_control_body,
+    ),
+    PolicySection(
+        titleRes = Res.string.privacy_section_contact_title,
+        bodyRes = Res.string.privacy_section_contact_body,
     ),
 )
 
@@ -124,17 +140,6 @@ private fun PrivacyPolicyBody(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        }
-
-        PlainSettingsStack(
-            title = stringResource(Res.string.privacy_section_contact_title),
-            isTablet = isTablet,
-        ) {
-            Text(
-                text = stringResource(Res.string.privacy_section_contact_body),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

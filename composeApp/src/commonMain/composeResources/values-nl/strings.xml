@@ -1831,7 +1831,6 @@
     <string name="settings_debrid_size_range">Groottebereik</string>
     <string name="settings_debrid_size_range_desc">Filter resultaten op bestandsgrootte.</string>
     <!-- Debrid misc -->
-    <string name="settings_debrid_learn_more">Meer informatie</string>
     <string name="settings_debrid_template_default_format">Standaardformaat</string>
     <string name="settings_debrid_template_original_format">Oorspronkelijk formaat</string>
     <string name="settings_debrid_release_groups_hint">Voer één groep per regel in.</string>

@@ -1653,7 +1653,6 @@
     <string name="settings_debrid_per_quality_limit_desc">Maximalizálja az ismétlődő BluRay, WEB-DL, REMUX találatokat a rendezés után.</string>
     <string name="settings_debrid_size_range">Mérettartomány</string>
     <string name="settings_debrid_size_range_desc">Találatok szűrése fájlméret alapján.</string>
-    <string name="settings_debrid_learn_more">További információ</string>
     <string name="settings_debrid_template_default_format">Alapértelmezett formátum</string>
     <string name="settings_debrid_template_original_format">Eredeti formátum</string>
     <string name="settings_debrid_release_groups_hint">Soronként egy csoportot adj meg.</string>

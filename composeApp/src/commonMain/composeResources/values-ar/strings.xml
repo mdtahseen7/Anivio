@@ -1835,7 +1835,6 @@
     <string name="settings_debrid_per_quality_limit_desc">حدّ من تكرار نتائج BluRay وWEB-DL وREMUX بعد الفرز.</string>
     <string name="settings_debrid_size_range">نطاق الحجم</string>
     <string name="settings_debrid_size_range_desc">تصفية النتائج حسب حجم الملف.</string>
-    <string name="settings_debrid_learn_more">معرفة المزيد</string>
     <string name="settings_debrid_template_default_format">التنسيق الافتراضي</string>
     <string name="settings_debrid_template_original_format">التنسيق الأصلي</string>
     <string name="settings_debrid_release_groups_hint">أدخل اسم مجموعة إصدار واحدة في كل سطر.</string>

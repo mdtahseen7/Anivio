@@ -1666,7 +1666,6 @@
     <string name="settings_debrid_per_quality_limit_desc">Limitează rezultatele repetate de BluRay, WEB-DL, REMUX după sortare.</string>
     <string name="settings_debrid_size_range">Interval dimensiune</string>
     <string name="settings_debrid_size_range_desc">Filtrează rezultatele după dimensiunea fișierului.</string>
-    <string name="settings_debrid_learn_more">Află mai multe</string>
     <string name="settings_debrid_template_default_format">Format implicit</string>
     <string name="settings_debrid_template_original_format">Format original</string>
     <string name="settings_debrid_release_groups_hint">Introdu câte un grup pe rând.</string>

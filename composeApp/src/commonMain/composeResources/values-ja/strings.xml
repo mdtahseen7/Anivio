@@ -1646,7 +1646,6 @@
     <string name="settings_debrid_size_range">サイズ範囲</string>
     <string name="settings_debrid_size_range_desc">ファイルサイズで結果をフィルターします。</string>
     <!-- Debrid misc -->
-    <string name="settings_debrid_learn_more">詳しく見る</string>
     <string name="settings_debrid_template_default_format">デフォルト形式</string>
     <string name="settings_debrid_template_original_format">オリジナル形式</string>
     <string name="settings_debrid_release_groups_hint">1行に1グループずつ入力してください。</string>
