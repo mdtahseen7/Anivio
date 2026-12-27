@@ -19,6 +19,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.io.File
 import java.net.URI
+import java.net.URLEncoder
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -155,6 +156,92 @@ class DownloadKeepsRunningTest {
         } finally {
             DownloadLinkRenewer.search = search
         }
+    }
+
+    @Test
+    fun `a playlist behind a proxy link is downloaded as the whole video`() {
+        val proxied = publishBehindProxy(video)
+        add(episode = 1, path = proxied)
+
+        assertEquals(DownloadQueueResult.Done, runBlocking { withTimeout(20_000) { work().await() } })
+
+        assertEquals(DownloadStatus.Completed, item.status)
+        assertContentEquals(video.bytes, File(URI(item.localFileUri)).readBytes())
+    }
+
+    @Test
+    fun `a download that was stopped carries on behind a proxy link that does not name the playlist`() {
+        val proxied = publishBehindProxy(video, link = "/watch/1")
+        server.fault = { if ("seg9.ts" in it) HlsTestServer.stalled(video.segments[9]) else null }
+        add(episode = 1, path = proxied)
+        val work = work()
+        waitUntil { item.downloadedBytes > 0L && requestedSegments.any { "seg9.ts" in it } }
+        DownloadsRepository.pauseDownload(item.id)
+        server.recover()
+        server.clearLog()
+
+        DownloadsRepository.resumeDownload(item.id)
+        assertEquals(DownloadQueueResult.Done, runBlocking { withTimeout(20_000) { work.await(); work().await() } })
+
+        assertContentEquals(video.bytes, File(URI(item.localFileUri)).readBytes())
+        assertEquals(emptyList(), requestedSegments.filter { "seg1.ts" in it })
+    }
+
+    @Test
+    fun `an answer that is not a video fails and leaves no file`() {
+        listOf("<!DOCTYPE html><html></html>", "{\"error\":\"Forbidden\"}", "Forbidden", "").forEachIndexed { index, answer ->
+            server.files["/play/$index"] = answer.encodeToByteArray()
+            add(episode = index + 1, path = "/play/$index")
+        }
+
+        assertEquals(DownloadQueueResult.Done, runBlocking { withTimeout(20_000) { work().await() } })
+
+        assertEquals(List(4) { DownloadStatus.Failed }, items.map { it.status })
+        assertEquals(List(4) { null }, items.map { DownloadsPlatformDownloader.resolveLocalFileUri(null, it.fileName) })
+    }
+
+    @Test
+    fun `a playlist that was saved as an episode is offered for download again`() = withOwnPublicFolder {
+        add(episode = 1, path = publishBehindProxy(video))
+        runBlocking { withTimeout(20_000) { work().await() } }
+        waitUntil { PublicDownloadsFolder.contains(item.localFileUri) }
+        val saved = File(URI(item.localFileUri))
+        saved.writeText("#EXTM3U\n#EXTINF:4.0,\nseg0.ts\n")
+
+        DownloadsRepository.refreshMissingFiles()
+        waitUntil { item.id in DownloadsRepository.uiState.value.missingIds }
+        assertEquals(false, saved.exists())
+
+        DownloadsRepository.downloadMissingAgain(item.id) {}
+        waitUntil { item.status == DownloadStatus.Queued }
+        runBlocking { withTimeout(20_000) { work().await() } }
+        waitUntil { PublicDownloadsFolder.contains(item.localFileUri) }
+        assertContentEquals(video.bytes, File(URI(item.localFileUri)).readBytes())
+    }
+
+    /** The folder is set up once per process, for the files of whichever test came first. */
+    private fun withOwnPublicFolder(test: () -> Unit) {
+        val files = PublicDownloadsFolder::class.java.getDeclaredField("files").apply { isAccessible = true }
+        val shared = files.get(PublicDownloadsFolder)
+        files.set(PublicDownloadsFolder, null)
+        PublicDownloadsFolder.initialize(RuntimeEnvironment.getApplication())
+        try {
+            test()
+        } finally {
+            files.set(PublicDownloadsFolder, shared)
+        }
+    }
+
+    /** Publishes [video] the way a proxy does: every link in its playlist leads through the proxy again. */
+    private fun publishBehindProxy(video: HlsTestVideo, link: String? = null): String {
+        fun proxied(path: String) = "/proxy?url=" + URLEncoder.encode("https://cdn.example$path", "UTF-8") + "&raw=1"
+
+        val origin = video.publish(server, "/origin")
+        val playlist = server.files.getValue(origin).decodeToString().lines().joinToString("\n") { line ->
+            if (line.isEmpty() || line.startsWith("#")) return@joinToString line
+            proxied("/origin/$line").also { server.files[it] = server.files.getValue("/origin/$line") }
+        }
+        return (link ?: proxied(origin)).also { server.files[it] = playlist.encodeToByteArray() }
     }
 
     private fun stream(path: String) =

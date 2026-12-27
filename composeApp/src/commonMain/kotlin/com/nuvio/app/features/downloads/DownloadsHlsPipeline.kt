@@ -26,11 +26,6 @@ internal fun Map<String, String>.withDefaultDownloadHeaders(): Map<String, Strin
     return if (hasUserAgent) this else DownloadDefaultRequestHeaders + this
 }
 
-internal fun String.isHlsPlaylistUrl(): Boolean {
-    val withoutQuery = substringBefore('?').substringBefore('#').lowercase()
-    return withoutQuery.endsWith(".m3u8")
-}
-
 internal fun mergeDownloadHeaders(vararg layers: Map<String, String>?): Map<String, String> =
     layers
         .filterNotNull()
@@ -75,7 +70,7 @@ private class UnusableResponseException(message: String, cause: Throwable? = nul
  */
 internal object DownloadsHlsPipeline {
 
-    private const val MAX_PLAYLIST_BYTES = 4L * 1024L * 1024L
+    private const val MAX_PLAYLIST_BYTES = MAX_TEXT_DOWNLOAD_BYTES
     private const val MAX_SEGMENTS = 20_000
 
     /** How many segments to fetch concurrently. Bounded so memory stays modest while hiding latency. */
@@ -141,7 +136,8 @@ internal object DownloadsHlsPipeline {
         savedVariantBandwidth: Long?,
         retry: HlsRetryPolicy,
     ): HlsSource {
-        val body = fetchPlaylist(playlistUrl, headers, retry)
+        val opened = fetchPlaylist(playlistUrl, headers, retry)
+        val body = opened.text
         val variant = if (body.contains("#EXT-X-STREAM-INF")) {
             val variants = parseMasterPlaylist(body)
             variants.firstOrNull { it.bandwidth == savedVariantBandwidth }
@@ -150,15 +146,14 @@ internal object DownloadsHlsPipeline {
         } else {
             null
         }
-        val mediaPlaylistUrl = variant?.let { resolveSegmentUri(playlistUrl, it.uri) } ?: playlistUrl
-        val mediaBody = if (variant == null) body else fetchPlaylist(mediaPlaylistUrl, headers, retry)
-        val video = openStream(mediaPlaylistUrl, mediaBody, headers, retry)
-        val audio = variant?.let { openAudio(body, it, playlistUrl, mediaPlaylistUrl, headers, retry) }.orEmpty()
+        val variantUrl = variant?.let { resolvePlaylistLink(opened.url, it.uri) }
+        val video = openStream(if (variantUrl == null) opened else fetchPlaylist(variantUrl, headers, retry), headers, retry)
+        val audio = variant?.let { openAudio(opened, it, variantUrl, headers, retry) }.orEmpty()
         return HlsSource(video, audio, variant?.bandwidth)
     }
 
-    private fun openStream(url: String, body: String, headers: Map<String, String>, retry: HlsRetryPolicy): HlsStream {
-        val playlist = parseMediaPlaylist(body)
+    private fun openStream(source: DownloadedText, headers: Map<String, String>, retry: HlsRetryPolicy): HlsStream {
+        val playlist = parseMediaPlaylist(source.text)
             ?: throw DownloadFailure.Unsupported("Unsupported HLS playlist format")
 
         if (playlist.sampleAesEncrypted) {
@@ -170,29 +165,28 @@ internal object DownloadsHlsPipeline {
         if (playlist.segments.size > MAX_SEGMENTS) {
             throw DownloadFailure.Unsupported("HLS playlist has too many segments to download")
         }
-        return HlsStream(url, playlist, headers, retry)
+        return HlsStream(source.url, playlist, headers, retry)
     }
 
     /** The audio tracks that go with [variant] as streams of their own. A broken one is left out if another works. */
     private suspend fun openAudio(
-        masterBody: String,
+        master: DownloadedText,
         variant: MasterPlaylistVariant,
-        masterUrl: String,
-        videoUrl: String,
+        videoUrl: String?,
         headers: Map<String, String>,
         retry: HlsRetryPolicy,
     ): List<SeparateAudio> {
         val tracks = mutableListOf<SeparateAudio>()
         var failure: DownloadFailure? = null
-        parseAudioRenditions(masterBody, variant.audioGroup)
-            .map { it.copy(uri = resolveSegmentUri(masterUrl, it.uri)) }
+        parseAudioRenditions(master.text, variant.audioGroup)
+            .map { it.copy(uri = resolvePlaylistLink(master.url, it.uri)) }
             .distinctBy { it.uri }
             .filterNot { it.uri == videoUrl }
             .take(MAX_AUDIO_TRACKS)
             .forEach { rendition ->
                 try {
-                    val body = fetchPlaylist(rendition.uri, headers, retry)
-                    tracks += SeparateAudio(rendition.language, openStream(rendition.uri, body, headers, retry))
+                    val playlist = fetchPlaylist(rendition.uri, headers, retry)
+                    tracks += SeparateAudio(rendition.language, openStream(playlist, headers, retry))
                 } catch (error: DownloadFailure) {
                     if (error is DownloadFailure.ConnectionLost) throw error
                     failure = error
@@ -206,9 +200,9 @@ internal object DownloadsHlsPipeline {
         url: String,
         headers: Map<String, String>,
         retry: HlsRetryPolicy,
-    ): String = withRetry(retry) {
-        httpDownloadText(url = url, headers = headers, maxBytes = MAX_PLAYLIST_BYTES).also { body ->
-            if (!body.contains("#EXTM3U")) {
+    ): DownloadedText = withRetry(retry) {
+        httpDownloadPlaylist(url = url, headers = headers, maxBytes = MAX_PLAYLIST_BYTES).also { playlist ->
+            if (!playlist.text.contains("#EXTM3U")) {
                 throw UnusableResponseException("Downloaded playlist is not a valid M3U8 document")
             }
         }
@@ -224,7 +218,7 @@ internal object DownloadsHlsPipeline {
         private val retry: HlsRetryPolicy,
     ) {
         val segments = playlist.segments
-        val links = (listOfNotNull(playlist.initializationUri) + segments.map { it.uri }).map { resolveSegmentUri(playlistUrl, it) }
+        val links = (listOfNotNull(playlist.initializationUri) + segments.map { it.uri }).map { resolvePlaylistLink(playlistUrl, it) }
 
         // Fetched AES-128 keys by their URI, so a playlist that reuses one key fetches it once.
         private val keys = mutableMapOf<String, ByteArray>()
@@ -247,7 +241,7 @@ internal object DownloadsHlsPipeline {
             range: HlsByteRange?,
             decrypt: (ByteArray) -> ByteArray = { it },
         ): ByteArray = withRetry(retry) {
-            val url = resolveSegmentUri(playlistUrl, uri)
+            val url = resolvePlaylistLink(playlistUrl, uri)
             val raw = requests.withPermit {
                 if (range == null) {
                     httpDownloadBytes(url = url, headers = headers)
@@ -271,7 +265,7 @@ internal object DownloadsHlsPipeline {
         private suspend fun keyFor(keyUri: String): ByteArray = keysLock.withLock {
             keys.getOrPut(keyUri) {
                 withRetry(retry) {
-                    httpDownloadBytes(url = resolveSegmentUri(playlistUrl, keyUri), headers = headers).also {
+                    httpDownloadBytes(url = resolvePlaylistLink(playlistUrl, keyUri), headers = headers).also {
                         if (it.size != 16) throw UnusableResponseException("Unexpected AES-128 key length ${it.size}")
                     }
                 }
@@ -512,17 +506,17 @@ internal object DownloadsHlsPipeline {
         playlistUrl: String,
         headers: Map<String, String>,
     ): List<HlsSubtitleTrack> {
-        val masterBody = runCatching {
-            httpDownloadText(url = playlistUrl, headers = headers, maxBytes = MAX_PLAYLIST_BYTES)
+        val master = runCatching {
+            httpDownloadPlaylist(url = playlistUrl, headers = headers, maxBytes = MAX_PLAYLIST_BYTES)
         }.getOrNull() ?: return emptyList()
-        if (!masterBody.contains("#EXT-X-STREAM-INF")) return emptyList()
+        if (!master.text.contains("#EXT-X-STREAM-INF")) return emptyList()
 
-        val renditions = parseSubtitleRenditions(masterBody)
+        val renditions = parseSubtitleRenditions(master.text)
         if (renditions.isEmpty()) return emptyList()
 
         val tracks = mutableListOf<HlsSubtitleTrack>()
         renditions.forEachIndexed { index, rendition ->
-            val subtitlePlaylistUrl = resolveSegmentUri(playlistUrl, rendition.uri)
+            val subtitlePlaylistUrl = resolvePlaylistLink(master.url, rendition.uri)
             val text = runCatching {
                 downloadWebVttTrack(subtitlePlaylistUrl, headers)
             }.getOrNull()
@@ -566,7 +560,8 @@ internal object DownloadsHlsPipeline {
             return httpDownloadText(url = subtitleUri, headers = headers, maxBytes = MAX_PLAYLIST_BYTES)
         }
 
-        val playlistBody = httpDownloadText(url = subtitleUri, headers = headers, maxBytes = MAX_PLAYLIST_BYTES)
+        val playlist = httpDownloadPlaylist(url = subtitleUri, headers = headers, maxBytes = MAX_PLAYLIST_BYTES)
+        val playlistBody = playlist.text
         if (!playlistBody.contains("#EXTM3U")) {
             // Not a playlist after all — treat the body as the subtitle itself.
             return playlistBody
@@ -575,7 +570,7 @@ internal object DownloadsHlsPipeline {
         val segmentUris = playlistBody.lineSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() && !it.startsWith("#") }
-            .map { resolveSegmentUri(subtitleUri, it) }
+            .map { resolvePlaylistLink(playlist.url, it) }
             .toList()
         if (segmentUris.isEmpty()) return ""
 
@@ -721,37 +716,6 @@ internal object DownloadsHlsPipeline {
         }
     }
 
-    private fun resolveSegmentUri(playlistUrl: String, segmentUri: String): String {
-        val raw = segmentUri.trim()
-        if (raw.startsWith("http://") || raw.startsWith("https://")) {
-            return raw
-        }
-        if (raw.startsWith("//")) {
-            val scheme = playlistUrl.substringBefore(":", missingDelimiterValue = "")
-            if (scheme.startsWith("http")) {
-                return "$scheme:$raw"
-            }
-        }
-        if (raw.startsWith("/")) {
-            val schemeEnd = playlistUrl.indexOf("://")
-            if (schemeEnd > 0) {
-                val hostEnd = playlistUrl.indexOf('/', schemeEnd + 3)
-                if (hostEnd > 0) {
-                    return playlistUrl.substring(0, hostEnd) + raw
-                }
-                return playlistUrl + raw.trimStart('/')
-            }
-        }
-        // Relative path: strip everything after the last '/' of the playlist path.
-        val queryIndex = playlistUrl.indexOf('?')
-        val baseUrl = if (queryIndex > 0) playlistUrl.substring(0, queryIndex) else playlistUrl
-        val lastSlash = baseUrl.lastIndexOf('/')
-        if (lastSlash > 0) {
-            return baseUrl.substring(0, lastSlash + 1) + raw
-        }
-        error("Cannot resolve segment URI '$raw' against playlist '$playlistUrl'")
-    }
-
     private data class MasterPlaylistVariant(
         val uri: String,
         val bandwidth: Long,
@@ -820,6 +784,15 @@ expect suspend fun httpDownloadText(
     headers: Map<String, String>,
     maxBytes: Long = 8L * 1024L * 1024L,
 ): String
+
+/** A text and the address that it came from in the end, which its own links are relative to. */
+internal class DownloadedText(val url: String, val text: String)
+
+internal expect suspend fun httpDownloadPlaylist(
+    url: String,
+    headers: Map<String, String>,
+    maxBytes: Long,
+): DownloadedText
 
 expect suspend fun httpDownloadBytes(
     url: String,
