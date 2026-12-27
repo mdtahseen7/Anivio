@@ -1651,7 +1651,6 @@
     <string name="settings_debrid_size_range">Rango de tallas</string>
     <string name="settings_debrid_size_range_desc">Filtre los resultados por tamaño de archivo.</string>
     <!-- Debrid misc -->
-    <string name="settings_debrid_learn_more">Más información</string>
     <string name="settings_debrid_template_default_format">Formato predeterminado</string>
     <string name="settings_debrid_template_original_format">Formato original</string>
     <string name="settings_debrid_release_groups_hint">Introduzca un grupo por línea.</string>

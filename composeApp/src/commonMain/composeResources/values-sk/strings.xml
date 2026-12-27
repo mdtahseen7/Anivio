@@ -1622,7 +1622,6 @@
     <string name="settings_debrid_size_range">Rozsah veľkosti</string>
     <string name="settings_debrid_size_range_desc">Filtrovať výsledky podľa veľkosti súboru.</string>
     <!-- Debrid misc -->
-    <string name="settings_debrid_learn_more">Zistiť viac</string>
     <string name="settings_debrid_template_default_format">Predvolený formát</string>
     <string name="settings_debrid_template_original_format">Pôvodný formát</string>
     <string name="settings_debrid_release_groups_hint">Zadajte jednu skupinu na riadok.</string>

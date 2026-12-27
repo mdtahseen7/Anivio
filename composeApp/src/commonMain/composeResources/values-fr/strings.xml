@@ -1664,7 +1664,6 @@
     <string name="settings_debrid_size_range">Plage de taille</string>
     <string name="settings_debrid_size_range_desc">Filtre les résultats par taille de fichier.</string>
     <!-- Debrid misc -->
-    <string name="settings_debrid_learn_more">En savoir plus</string>
     <string name="settings_debrid_template_default_format">Format par défaut</string>
     <string name="settings_debrid_template_original_format">Format d’origine</string>
     <string name="settings_debrid_release_groups_hint">Saisissez un groupe par ligne.</string>

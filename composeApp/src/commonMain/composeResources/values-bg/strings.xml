@@ -1914,7 +1914,6 @@
     <string name="settings_debrid_size_range">Диапазон на размера</string>
     <string name="settings_debrid_size_range_desc">Филтрирай резултати по размер на файла.</string>
 <!--  Debrid misc  -->
-    <string name="settings_debrid_learn_more">Научи повече</string>
     <string name="settings_debrid_template_default_format">Формат по подразбиране</string>
     <string name="settings_debrid_template_original_format">Оригинален формат</string>
     <string name="settings_debrid_release_groups_hint">Въведете по една група на ред.</string>

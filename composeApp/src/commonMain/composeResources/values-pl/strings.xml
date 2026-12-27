@@ -1670,7 +1670,6 @@
     <string name="settings_advanced_section_startup">URUCHAMIANIE</string>
     <string name="settings_continue_watching_style_card">Karta</string>
     <string name="settings_continue_watching_style_card_description">Karta pozioma w stylu TV</string>
-    <string name="settings_debrid_learn_more">Dowiedz się więcej</string>
     <string name="settings_debrid_max_results">Maks. wyników</string>
     <string name="settings_debrid_max_results_desc">Ogranicz liczbę wyświetlanych wyników.</string>
     <string name="settings_debrid_per_quality_limit">Limit na jakość</string>

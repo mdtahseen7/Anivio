@@ -1708,7 +1708,6 @@
   <string name="settings_debrid_per_quality_limit_desc">Limita i risultati ripetuti BluRay, WEB-DL e REMUX dopo l’ordinamento.</string>
   <string name="settings_debrid_size_range">Intervallo dimensioni</string>
   <string name="settings_debrid_size_range_desc">Filtra i risultati in base alla dimensione del file.</string>
-  <string name="settings_debrid_learn_more">Scopri di più</string>
   <string name="settings_debrid_template_default_format">Formato predefinito</string>
   <string name="settings_debrid_template_original_format">Formato originale</string>
   <string name="settings_debrid_release_groups_hint">Inserisci un gruppo per riga.</string>
