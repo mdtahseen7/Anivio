@@ -111,29 +111,28 @@ private sealed interface PickerEntry {
 }
 
 private fun pickerEntries(uiState: StreamsUiState, withHeading: Boolean, shared: SharedStream?): List<PickerEntry> = buildList {
-    val bands = streamQualityBands(uiState.filteredGroups)
-    val searching = uiState.filteredGroups.any { it.isLoading } || (uiState.isAnyLoading && bands.isEmpty())
+    val streams = orderedStreams(uiState.filteredGroups)
+    val searching = uiState.filteredGroups.any { it.isLoading } || (uiState.isAnyLoading && streams.isEmpty())
     if (withHeading) add(PickerEntry.Heading)
     if (shared != null) add(PickerEntry.Shared(shared))
-    if (bands.isEmpty()) {
+    if (streams.isEmpty()) {
         add(if (searching) PickerEntry.Searching else PickerEntry.Nothing)
         return@buildList
     }
     // Two add-ons can return the very same link, and a list can't hold one key twice.
     val seen = mutableMapOf<String, Int>()
-    bands.forEach { band ->
-        band.streams.forEach { stream ->
-            val link = stream.url ?: stream.infoHash ?: stream.clientResolve?.infoHash ?: stream.externalUrl ?: stream.streamLabel
-            val id = "${stream.addonId}:${stream.originName}:$link:${stream.fileIdx}"
-            val copy = seen.getOrElse(id) { 0 }
-            seen[id] = copy + 1
-            add(PickerEntry.Source(stream, band.height, "$id:$copy"))
-        }
+    streams.forEach { ordered ->
+        val stream = ordered.stream
+        val link = stream.url ?: stream.infoHash ?: stream.clientResolve?.infoHash ?: stream.externalUrl ?: stream.streamLabel
+        val id = "${stream.addonId}:${stream.originName}:$link:${stream.fileIdx}"
+        val copy = seen.getOrElse(id) { 0 }
+        seen[id] = copy + 1
+        add(PickerEntry.Source(stream, ordered.height, "$id:$copy"))
     }
     if (searching) add(PickerEntry.StillSearching)
 }
 
-/** The sources of one episode or film, best picture first, in plain rows under its own artwork. */
+/** The sources of one episode or film, one add-on after the other, in plain rows under its own artwork. */
 @Composable
 internal fun StreamPickerPage(
     artwork: String?,
