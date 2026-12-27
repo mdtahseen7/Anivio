@@ -112,8 +112,8 @@ internal fun ContentModeTitle(
     val arrow by animateFloatAsState(if (open) 180f else 0f, label = "content_mode_arrow")
     val white = MaterialTheme.nuvio.colors.textPrimary
     val style = MaterialTheme.typography.headlineLarge.copy(
-        fontSize = 31.sp,
-        lineHeight = 38.sp,
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
         fontWeight = FontWeight.Bold,
         shadow = Shadow(Color.Black.copy(alpha = 0.5f), blurRadius = 16f),
     )
