@@ -29,7 +29,7 @@ The dev server binds to `127.0.0.1:5173`. Production output is `dist/`. All publ
 
 ## Backend setup
 
-Apply repository migrations in order. `0008_web_dashboard.sql` adds missing source/collection/credential contracts, optimistic settings writes, and device session listing/revocation. `0009_manual_supporters.sql` provides the app's existing `get_my_member_access` and `get_my_membership_overview` contracts. `0010_media_servers.sql` stores account-scoped server connections. `0011_community_collections.sql` adds moderated publications and profile imports. `0012_device_link.sql` adds expiring, single-use device approvals, protected by a device secret and nonce.
+Apply repository migrations in order. `0008_web_dashboard.sql` adds missing source/collection/credential contracts, optimistic settings writes, and device session listing/revocation. `0009_manual_supporters.sql` provides the app's existing `get_my_member_access` and `get_my_membership_overview` contracts. `0010_media_servers.sql` stores account-scoped server connections. `0011_community_collections.sql` adds moderated publications and profile imports. `0012_device_link.sql` adds expiring, single-use device approvals, protected by a device secret and nonce. `0013_delete_account_leftovers.sql` makes account deletion also remove watch party data and claimed imported history.
 
 Owner bootstrap is an explicit operation in the Supabase SQL console, replacing the example email below with the intended verified owner. Never grant access based on editable `user_metadata`.
 
