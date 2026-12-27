@@ -8,6 +8,7 @@ import com.nuvio.app.core.anilist.fanartSeasonPosters
 import com.nuvio.app.core.anilist.isFirstSeason
 import com.nuvio.app.core.anilist.isLaterSeason
 import com.nuvio.app.core.anilist.pickHeroPoster
+import com.nuvio.app.core.anilist.tvMazePosterArt
 import com.nuvio.app.features.home.components.homeHeroImageUrl
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -42,17 +43,31 @@ class HomeBannerPosterTest {
         assertFalse(AniZipResponse().isFirstSeason(), "an unknown season is not the first")
     }
 
-    @Test fun `the sharpest poster without a title wins and the wide picture comes after every poster`() {
+    @Test fun `the first source with a poster wins and the wide picture comes after every poster`() {
         val titled = PosterArt("titled", width = 2000, hasTitle = true)
         val small = PosterArt("tvdb", width = 680, hasTitle = false)
         val sharp = PosterArt("fanart", width = 1000, hasTitle = false)
-        assertEquals("fanart", pickHeroPoster(listOf(titled, small, sharp), "other", "wide"))
-        assertEquals("titled", pickHeroPoster(listOf(titled), "other", "wide"))
-        assertEquals("other", pickHeroPoster(emptyList(), "other", "wide"))
+        // Within a source the one without a title comes first, then the sharper one.
+        assertEquals("fanart", pickHeroPoster(listOf(listOf(titled, small, sharp)), "other", "wide"))
+        // Between sources only their order counts.
+        assertEquals("titled", pickHeroPoster(listOf(listOf(titled), listOf(sharp)), "other", "wide"))
+        assertEquals("tvdb", pickHeroPoster(listOf(emptyList(), listOf(small), listOf(titled)), "other", "wide"))
+        assertEquals("other", pickHeroPoster(listOf(emptyList()), "other", "wide"))
         assertEquals("wide", pickHeroPoster(emptyList(), null, "wide"))
         assertNull(pickHeroPoster(emptyList(), null, null))
         // Data saver: nothing is gained by the bigger file, so the first good enough one is taken.
-        assertEquals("tvdb", pickHeroPoster(listOf(small, sharp), null, null, usefulWidth = 680))
+        assertEquals("tvdb", pickHeroPoster(listOf(listOf(small, sharp)), null, null, usefulWidth = 680))
+    }
+
+    @Test fun `TVmaze gives a poster that fills the banner and no bigger than it needs`() {
+        fun poster(url: String, width: Int, main: Boolean = false, type: String = "poster") =
+            """{"type":"$type","main":$main,"resolutions":{"original":{"url":"$url","width":$width,"height":1}}}"""
+        fun pick(vararg images: String) = tvMazePosterArt(images.joinToString(",", "[", "]")).map { it.url }
+
+        assertEquals(listOf("main"), pick(poster("huge", 4084), poster("main", 2000, main = true)))
+        assertEquals(listOf("enough"), pick(poster("main", 1064, main = true), poster("huge", 2897), poster("enough", 2000)))
+        assertEquals(emptyList(), pick(poster("tiny", 299, main = true), poster("wide", 1920, type = "background")))
+        assertEquals(emptyList(), tvMazePosterArt("""[{"type":null,"main":false,"resolutions":{}}]"""))
     }
 
     @Test fun `only the banner uses the banner poster and AniList's cover comes last`() {

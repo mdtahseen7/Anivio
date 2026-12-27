@@ -4,6 +4,7 @@ import com.nuvio.app.core.anilist.AniZipClient
 import com.nuvio.app.core.anilist.FULL_POSTER_WIDTH
 import com.nuvio.app.core.anilist.FribbAnimeLists
 import com.nuvio.app.core.anilist.TvdbArtwork
+import com.nuvio.app.core.anilist.TvMazeClient
 import com.nuvio.app.core.anilist.TvdbClient
 import com.nuvio.app.core.anilist.fanartUrl
 import com.nuvio.app.core.anilist.hasArtwork
@@ -52,8 +53,8 @@ import kotlinx.coroutines.sync.withLock
  * needs a sharper portrait poster and a transparent title logo:
  *
  * - **poster**: TVDB's 680x1000 key art (series or movie) -> Anivio -> TMDB -> AniList.
- * - **hero poster**: the banner's own picture, sharp and without a printed title if there is one: TMDB
- *   -> fanart.tv -> TVDB, see [pickHeroPoster].
+ * - **hero poster**: the banner's own picture: TMDB -> TVDB -> TVmaze -> fanart.tv -> Anivio -> the wide
+ *   backdrop -> AniList, see [pickHeroPoster].
  * - **logo**: the order and the search shared with the details page, see [chooseAnimeLogo].
  * - **backdrop**: TVDB background -> TMDB -> fanart.tv -> ani.zip -> AniList -> Anivio.
  *
@@ -314,6 +315,15 @@ object AniListHeroArtwork {
             }.orEmpty()
             PlayerSettingsRepository.ensureLoaded()
             val dataSaver = PlayerSettingsRepository.uiState.value.dataSaverEnabled
+            // TVmaze is only asked when its turn comes. It has no size between a thumbnail and the full
+            // file, so not with Data saver on.
+            val tvMazePosters = if (firstSeason != null && !isMovie && !dataSaver && tvdbId != null &&
+                tmdbPosters.isNullOrEmpty() && tvdbPosters.isNullOrEmpty()
+            ) {
+                TvMazeClient.showPosters(tvdbId)
+            } else {
+                emptyList()
+            }
 
             val enriched = item.copy(
                 // TVDB's 680x1000 portrait is the point of this path; AniList's ~460px cover is the
@@ -323,11 +333,12 @@ object AniListHeroArtwork {
                     firstSeason, seasonPoster,
                     tvdbArtwork.posterUrl, anivioMedia?.posterUrl, tmdbArtwork.posterUrl),
                 heroPoster = pickHeroPoster(
-                    posters = if (dataSaver) {
-                        tmdbPosters.orEmpty() + tvdbPosters.orEmpty() + fanartPosters
-                    } else {
-                        tmdbPosters.orEmpty() + fanartPosters + tvdbPosters.orEmpty()
-                    },
+                    sources = listOf(
+                        tmdbPosters.orEmpty(),
+                        tvdbPosters.orEmpty(),
+                        tvMazePosters.orEmpty(),
+                        fanartPosters,
+                    ),
                     otherPoster = seasonPoster ?: anivioMedia?.fullPosterUrl,
                     wideArtwork = wideArtwork,
                     usefulWidth = if (dataSaver) DATA_SAVER_POSTER_WIDTH else FULL_POSTER_WIDTH,
@@ -340,7 +351,7 @@ object AniListHeroArtwork {
             Enriched(
                 enriched,
                 sourceFailed = tmdbAnswer == null || fanartAnswer.failed || tvdbAnswer == null ||
-                    tmdbPosters == null || tvdbPosters == null,
+                    tmdbPosters == null || tvdbPosters == null || tvMazePosters == null,
             )
         } catch (error: CancellationException) {
             throw error

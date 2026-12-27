@@ -43,8 +43,9 @@ internal object HomeCatalogCache {
      * 3: earlier versions could hold another show's logo (a fuzzy title search, or a film looked up
      * under a series id) and count a failed request as "no artwork".
      * 4: adds the banner's own poster, and drops the single-arc posters long shows were given.
+     * 5: the banner's poster comes from the first source that has one, in a new order.
      */
-    private const val ARTWORK_VERSION = 4
+    private const val ARTWORK_VERSION = 5
 
     /** Old enough that the rows are more likely wrong than useful; refetched from scratch instead. */
     private const val MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000

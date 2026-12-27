@@ -29,17 +29,18 @@ internal fun List<PosterArt>.bestOfEachKind(): List<PosterArt> =
 /**
  * The picture behind a title on the home banner:
  *
- * 1. a portrait poster without the title printed on it, the sharpest one;
- * 2. another good portrait poster ([posters] with a title, then [otherPoster]);
+ * 1. the best poster of the first source that has any, see [bestPostersFirst]; [sources] is in the
+ *    order they are preferred;
+ * 2. [otherPoster];
  * 3. the wide artwork, cropped by the banner.
  *
  * Null leaves the banner with the item's own cover, which for AniList is a small one.
  */
 internal fun pickHeroPoster(
-    posters: List<PosterArt>,
+    sources: List<List<PosterArt>>,
     otherPoster: String?,
     wideArtwork: String?,
     usefulWidth: Int = FULL_POSTER_WIDTH,
-): String? = posters.bestPostersFirst(usefulWidth).firstOrNull()?.url
+): String? = sources.firstOrNull { it.isNotEmpty() }?.bestPostersFirst(usefulWidth)?.first()?.url
     ?: otherPoster?.takeIf { it.isNotBlank() }
     ?: wideArtwork?.takeIf { it.isNotBlank() }
