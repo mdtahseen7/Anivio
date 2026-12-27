@@ -46,6 +46,7 @@ private const val FribbAnimeListsUrl = "https://github.com/Fribb/anime-lists"
 private const val KitsuUrl = "https://kitsu.app"
 private const val FanartUrl = "https://fanart.tv"
 private const val TvdbUrl = "https://thetvdb.com"
+private const val TvMazeUrl = "https://www.tvmaze.com"
 private const val MangaBakaUrl = "https://mangabaka.org"
 private const val ImdbDatasetsUrl = "https://developer.imdb.com/non-commercial-datasets/"
 private const val PremiumizeUrl = "https://www.premiumize.me"
@@ -464,6 +465,13 @@ private fun attributionItems(): List<AttributionItem> = listOf(
         logo = null,
         logoUrl = faviconUrl("fanart.tv"),
         link = FanartUrl,
+    ),
+    AttributionItem(
+        titleRes = Res.string.settings_licenses_attributions_tvmaze_title,
+        bodyRes = Res.string.settings_licenses_attributions_tvmaze_body,
+        logo = null,
+        logoUrl = faviconUrl("tvmaze.com"),
+        link = TvMazeUrl,
     ),
     AttributionItem(
         titleRes = Res.string.settings_licenses_attributions_tmdb_title,
