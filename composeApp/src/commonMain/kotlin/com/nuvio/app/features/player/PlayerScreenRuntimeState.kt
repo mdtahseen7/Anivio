@@ -222,7 +222,7 @@ internal class PlayerScreenRuntime(
     var isLoadingSeason by mutableStateOf(false)
     var seasonLoadJob: Job? = null
     var skipIntervals by mutableStateOf<List<SkipInterval>>(emptyList())
-    /** What the online services answered; [skipIntervals] adds Anivio's saved list to it. */
+    /** What the online services answered, now or for the download; [skipIntervals] adds Anivio's saved list to it. */
     var onlineSkipIntervals by mutableStateOf<List<SkipInterval>>(emptyList())
     var savedSkipTimes by mutableStateOf<List<SavedSkipTime>>(emptyList())
     var activeSkipInterval by mutableStateOf<SkipInterval?>(null)

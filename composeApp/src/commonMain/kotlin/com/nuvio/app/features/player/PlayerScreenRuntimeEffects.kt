@@ -20,6 +20,7 @@ import com.nuvio.app.features.details.isReleasedBy
 import com.nuvio.app.features.discord.DiscordAuth
 import com.nuvio.app.features.discord.DiscordWatchingActivity
 import com.nuvio.app.features.downloads.DownloadsRepository
+import com.nuvio.app.features.downloads.updating
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamRequest
 import com.nuvio.app.features.p2p.P2pStreamingEngine
@@ -548,37 +549,16 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         val vid = activeVideoId
         if (season == null || episode == null || vid == null) return@LaunchedEffect
 
-        // Read separately, so the saved times show at once while the online services answer or time out.
-        launch {
-            if (playerSettingsUiState.skipIntroEnabled) savedSkipTimes = SkipTimesList.find(vid, episode)
-        }
+        if (!playerSettingsUiState.skipIntroEnabled) return@LaunchedEffect
 
-        launch {
-            val intervals = when {
-                vid.startsWith("mal:") -> {
-                    val malId = vid.removePrefix("mal:").substringBefore(':')
-                    SkipIntroRepository.getSkipIntervalsForMal(malId = malId, episode = episode)
-                }
-                vid.startsWith("kitsu:") -> {
-                    val kitsuId = vid.removePrefix("kitsu:").substringBefore(':')
-                    SkipIntroRepository.getSkipIntervalsForKitsu(kitsuId = kitsuId, episode = episode)
-                }
-                vid.startsWith("anilist:") -> {
-                    val anilistId = vid.removePrefix("anilist:").substringBefore(':')
-                    SkipIntroRepository.getSkipIntervalsForAnilist(
-                        anilistId = anilistId,
-                        season = season,
-                        episode = episode,
-                    )
-                }
-                else -> SkipIntroRepository.getSkipIntervals(
-                    imdbId = vid.substringBefore(':').takeIf { it.startsWith("tt") },
-                    season = season,
-                    episode = episode,
-                )
-            }
-            onlineSkipIntervals = intervals
-        }
+        // Read separately, so the saved times show at once while the online services answer or time out.
+        launch { savedSkipTimes = SkipTimesList.find(vid, episode) }
+
+        val savedWithDownload = DownloadsRepository.savedSkipTimes(vid, episode)
+        onlineSkipIntervals = savedWithDownload
+        val lookup = SkipIntroRepository.lookUp(videoId = vid, season = season, episode = episode)
+        onlineSkipIntervals = lookup.updating(savedWithDownload)
+        DownloadsRepository.updateSkipTimes(vid, episode, lookup)
     }
 
     val videoSeconds = playbackSnapshot.durationMs / 1_000L

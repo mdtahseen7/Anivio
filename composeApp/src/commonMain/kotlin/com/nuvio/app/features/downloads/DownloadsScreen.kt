@@ -72,6 +72,7 @@ fun DownloadsScreen(
     LifecycleResumeEffect(Unit) {
         DownloadSettingsRepository.refreshPublicFolderAccess()
         DownloadsRepository.refreshMissingFiles()
+        DownloadsRepository.findMissingSkipTimes()
         onPauseOrDispose { }
     }
     val permissionRefusedText = stringResource(Res.string.downloads_public_folder_permission_refused)
