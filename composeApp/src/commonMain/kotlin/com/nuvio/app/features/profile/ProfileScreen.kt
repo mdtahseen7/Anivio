@@ -153,7 +153,7 @@ internal fun ProfilePage(
     val colors = MaterialTheme.nuvio.colors
     val stats = uiState.stats
     val listState = rememberLazyListState()
-    // The bell takes the corner that the app's search button floats over.
+    // The Settings button takes the corner that the app's search button floats over.
     LocalNuvioNavBarScrollState.current?.let { navBar ->
         DisposableEffect(navBar) {
             navBar.profilePageShown = true
@@ -175,19 +175,21 @@ internal fun ProfilePage(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                Row(Modifier.clip(CircleShape).background(openPageFrosted).padding(horizontal = 4.dp)) {
-                    if (onOpenSettings != null) {
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Rounded.Settings, stringResource(Res.string.compose_settings_page_root), tint = colors.textPrimary)
-                        }
+                // Beside the bell, Share is in a pill. Alone, it is a round button like the one in the corner.
+                Row(
+                    Modifier.clip(CircleShape).background(openPageFrosted)
+                        .padding(horizontal = if (onOpenNotifications != null) 4.dp else 0.dp),
+                ) {
+                    if (onOpenNotifications != null) {
+                        IconButton(onOpenNotifications) { NotificationsBellIcon(tint = colors.textPrimary) }
                     }
                     IconButton(onClick = onShare) {
                         Icon(Icons.Rounded.IosShare, stringResource(Res.string.profile_share), tint = colors.textPrimary)
                     }
                 }
-                if (onOpenNotifications != null) {
-                    IconButton(onOpenNotifications, Modifier.clip(CircleShape).background(openPageFrosted)) {
-                        NotificationsBellIcon(tint = colors.textPrimary)
+                if (onOpenSettings != null) {
+                    IconButton(onOpenSettings, Modifier.clip(CircleShape).background(openPageFrosted)) {
+                        Icon(Icons.Rounded.Settings, stringResource(Res.string.compose_settings_page_root), tint = colors.textPrimary)
                     }
                 }
             }
