@@ -54,6 +54,27 @@ class ThemeSettingsRepositoryTest {
     }
 
     @Test
+    fun homeTopBarStyleStartsAsButtonsAndIsSavedAndSynced() {
+        ThemeSettingsRepository.ensureLoaded()
+        assertEquals(HomeTopBarStyle.BUTTONS, ThemeSettingsRepository.homeTopBarStyle.value)
+
+        ThemeSettingsRepository.setHomeTopBarStyle(HomeTopBarStyle.TITLE)
+        ThemeSettingsRepository.clearLocalState()
+        ThemeSettingsRepository.ensureLoaded()
+        assertEquals(HomeTopBarStyle.TITLE, ThemeSettingsRepository.homeTopBarStyle.value)
+
+        val synced = ThemeSettingsStorage.exportToSyncPayload()
+        ThemeSettingsRepository.setHomeTopBarStyle(HomeTopBarStyle.BUTTONS)
+        ThemeSettingsStorage.replaceFromSyncPayload(synced)
+        ThemeSettingsRepository.onProfileChanged()
+        assertEquals(HomeTopBarStyle.TITLE, ThemeSettingsRepository.homeTopBarStyle.value)
+
+        ThemeSettingsStorage.replaceFromSyncPayload(kotlinx.serialization.json.buildJsonObject {})
+        ThemeSettingsRepository.onProfileChanged()
+        assertEquals(HomeTopBarStyle.BUTTONS, ThemeSettingsRepository.homeTopBarStyle.value)
+    }
+
+    @Test
     fun nonMembersCanSaveAndReloadASolidCustomTheme() {
         val colors = CustomThemeColors.solid(0x2255AA)
 

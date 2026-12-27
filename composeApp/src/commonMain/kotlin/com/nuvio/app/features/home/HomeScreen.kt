@@ -1,7 +1,6 @@
 package com.nuvio.app.features.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -11,14 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -28,9 +26,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -42,9 +38,6 @@ import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.core.anilist.AniListServiceStatus
 import com.nuvio.app.core.ui.AniListUnavailableCard
 import com.nuvio.app.core.ui.nuvio
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,8 +59,7 @@ import com.nuvio.app.features.anilist.AniListAuthRepository
 import com.nuvio.app.features.anilist.AniListEpisodeThumbnails
 import com.nuvio.app.features.anilist.withAniListEpisodeThumbnails
 import com.nuvio.app.features.anilist.AniListListRepository
-import com.nuvio.app.features.anilist.AniListNotificationsRepository
-import com.nuvio.app.features.anilist.NotificationSource
+import com.nuvio.app.features.anilist.NotificationsBellIcon
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.anilist.aniListContinueWatchingItems
 import com.nuvio.app.features.cloud.CloudLibraryContentType
@@ -91,6 +83,7 @@ import com.nuvio.app.features.home.components.HomeSkeletonHero
 import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.features.home.components.HomeContinueWatchingSectionBottomPadding
 import com.nuvio.app.features.home.components.ContinueWatchingLayout
+import com.nuvio.app.features.settings.HomeTopBarStyle
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tracking.WatchProgressSource
 import com.nuvio.app.features.watched.WatchedItem
@@ -147,7 +140,6 @@ import com.nuvio.app.features.home.components.homeSectionHorizontalPaddingForWid
 import com.nuvio.app.features.home.components.rememberContinueWatchingLayout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -915,13 +907,16 @@ fun HomeScreen(
         // Observe auth as state (not a one-shot .value read) so the bell appears as soon as the
         // AniList session is restored, even if Home composed before that finished.
         val isAniListAuthenticated by AniListAuthRepository.isAuthenticated.collectAsStateWithLifecycle()
-        val showNotificationsBell = onNotificationsClick != null && isAniListAuthenticated
+        val homeTopBarStyle by ThemeSettingsRepository.homeTopBarStyle.collectAsStateWithLifecycle()
+        val showNotificationsBell = homeTopBarStyle == HomeTopBarStyle.BUTTONS &&
+            onNotificationsClick != null && isAniListAuthenticated
         val homeTopBarEnabled by ThemeSettingsRepository.homeTopBarEnabled.collectAsStateWithLifecycle()
         val topBarVisibility = LocalNuvioNavBarScrollState.current?.labelVisibility ?: 1f
         val animatedTopBarVisibility by animateFloatAsState(
             targetValue = if (homeTopBarEnabled) topBarVisibility else 0f,
             label = "home_top_controls_visibility",
         )
+        val topBarShown by remember { derivedStateOf { animatedTopBarVisibility > 0.01f } }
         val topBarModifier = Modifier.graphicsLayer {
             alpha = animatedTopBarVisibility
             translationY = -56.dp.toPx() * (1f - animatedTopBarVisibility)
@@ -1133,16 +1128,6 @@ fun HomeScreen(
 
         // Rendered last so it floats on top of NuvioScreen's content (top-left, home only).
         if (showNotificationsBell) {
-            val unreadBadge = remember {
-                AniListListRepository.uiState.map { it.snapshot.unreadNotificationCount ?: 0 }.distinctUntilChanged()
-            }.collectAsStateWithLifecycle(initialValue = 0)
-            val hasUnreadComments = remember(activeProfileId) {
-                AniListNotificationsRepository.uiState.map { state ->
-                    state.profileId == activeProfileId && state.items.any { item ->
-                        item.source == NotificationSource.DANTOTSU && state.isNew(item)
-                    }
-                }.distinctUntilChanged()
-            }.collectAsStateWithLifecycle(initialValue = false)
             Box(modifier = topBarModifier) {
                 NuvioCircularGlassButton(
                     onClick = onNotificationsClick!!,
@@ -1150,26 +1135,9 @@ fun HomeScreen(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .statusBarsPadding()
-                    .padding(top = 12.dp, start = 16.dp),
+                        .padding(top = 12.dp, start = 16.dp),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Notifications,
-                            contentDescription = "Notifications",
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp),
-                        )
-                        if (unreadBadge.value > 0 || hasUnreadComments.value) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 1.dp, end = 1.dp)
-                                    .size(9.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.nuvio.colors.accent),
-                            )
-                        }
-                    }
+                    NotificationsBellIcon()
                 }
             }
         }
@@ -1181,42 +1149,28 @@ fun HomeScreen(
                 .fillMaxSize()
                 .then(topBarModifier),
         ) {
-            ContentModeToggle(
-                selected = contentMode,
-                onSelected = ContentModeRepository::select,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 12.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ContentModeToggle(
-    selected: ContentMode,
-    onSelected: (ContentMode) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(24.dp))
-            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.88f))
-            .padding(3.dp),
-    ) {
-        ContentMode.entries.forEach { mode ->
-            val active = mode == selected
-            Text(
-                text = if (mode == ContentMode.Anime) "Anime" else "Manga",
-                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(if (active) MaterialTheme.nuvio.colors.accent else Color.Transparent)
-                    .clickable { onSelected(mode) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            )
+            when (homeTopBarStyle) {
+                HomeTopBarStyle.BUTTONS -> ContentModeToggle(
+                    selected = contentMode,
+                    onSelected = ContentModeRepository::select,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 12.dp),
+                )
+                // Out of the tree while it is hidden, so that it can't catch taps meant for the page.
+                HomeTopBarStyle.TITLE -> if (topBarShown) {
+                    ContentModeTitle(
+                        selected = contentMode,
+                        onSelected = ContentModeRepository::select,
+                        visible = homeTopBarEnabled && topBarVisibility > 0f,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .statusBarsPadding()
+                            .padding(top = 12.dp),
+                    )
+                }
+            }
         }
     }
 }

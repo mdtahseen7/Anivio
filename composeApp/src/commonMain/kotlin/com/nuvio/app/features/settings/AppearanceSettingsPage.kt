@@ -174,6 +174,8 @@ internal fun LazyListScope.appearanceSettingsContent(
                         isTablet = isTablet,
                         onClick = { showNavBarStyleSheet = true },
                     )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    HomeTopBarSettingsRow(isTablet)
                 }
             }
         }
@@ -225,6 +227,10 @@ internal fun LazyListScope.appearanceSettingsContent(
                 isTablet = isTablet,
                 onClick = { showNavigation = true },
             )
+            if (!isIos) {
+                SettingsGroupDivider(isTablet = isTablet)
+                HomeTopBarSettingsRow(isTablet)
+            }
             if (liquidGlassNativeTabBarSupported) SettingsSwitchRow(
                 title = stringResource(Res.string.settings_appearance_liquid_glass),
                 description = stringResource(Res.string.settings_appearance_liquid_glass_description),

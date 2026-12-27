@@ -15,6 +15,13 @@
   },
   {
     "feature": "theme_settings",
+    "key": "home_top_bar_style",
+    "type": "string",
+    "group": "Appearance",
+    "title": "Home top bar style"
+  },
+  {
+    "feature": "theme_settings",
     "key": "liquid_glass_native_tab_bar_enabled",
     "type": "boolean",
     "group": "Appearance",
