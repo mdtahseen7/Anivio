@@ -1,5 +1,6 @@
 package com.nuvio.app.features.downloads
 
+import com.nuvio.app.features.player.skip.SkipInterval
 import kotlinx.serialization.Serializable
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
@@ -29,6 +30,15 @@ data class DownloadedSubtitle(
     val sourceHeaders: Map<String, String> = emptyMap(),
 )
 
+/** The skip times the online services gave for a downloaded episode, so its skip buttons work offline. */
+@Serializable
+data class DownloadedSkipTimes(
+    val intervals: List<SkipInterval> = emptyList(),
+    val checkedAtEpochMs: Long,
+    /** False when a service gave no answer, so that there may be more to find. */
+    val isComplete: Boolean = false,
+)
+
 @Serializable
 data class DownloadItem(
     val id: String,
@@ -47,6 +57,8 @@ data class DownloadItem(
     val streamTitle: String,
     val streamSubtitle: String? = null,
     val subtitles: List<DownloadedSubtitle> = emptyList(),
+    /** Null until they were looked up. Only episodes have them. */
+    val skipTimes: DownloadedSkipTimes? = null,
     val providerName: String,
     val providerAddonId: String? = null,
     val sourceUrl: String,

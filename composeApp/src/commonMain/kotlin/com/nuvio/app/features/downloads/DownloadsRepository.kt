@@ -1,5 +1,9 @@
 package com.nuvio.app.features.downloads
 
+import com.nuvio.app.core.network.NetworkStatusRepository
+import com.nuvio.app.features.player.skip.SkipInterval
+import com.nuvio.app.features.player.skip.SkipIntroRepository
+import com.nuvio.app.features.player.skip.SkipLookup
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamSubtitle
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -54,6 +58,12 @@ object DownloadsRepository {
         },
         startNext = ::startNextDownloads,
     )
+    private val skipTimesFinder = DownloadSkipTimesFinder(
+        scope = scope,
+        items = { _uiState.value.items },
+        lookUp = { SkipIntroRepository.lookUp(it.videoId, it.seasonNumber ?: 1, it.episodeNumber ?: 1) },
+        save = { item, lookup -> saveSkipTimes(lookup) { it.id == item.id } },
+    )
     private var loadedProfileId: Int? = null
     private var nextDownloadOrdinal = 0L
 
@@ -65,6 +75,12 @@ object DownloadsRepository {
     private val publicMovesLock = Mutex()
     private val restartingIds = MutableStateFlow<Set<String>>(emptySet())
     private val playback = DownloadPlaybackUse()
+
+    init {
+        scope.launch {
+            NetworkStatusRepository.uiState.collect { if (it.isOnline) findMissingSkipTimes() }
+        }
+    }
 
     fun ensureLoaded() {
         if (loadedProfileId != null) return
@@ -168,6 +184,44 @@ object DownloadsRepository {
 
         return resolvedUri
     }
+
+    /** Looks up the skip times of downloaded episodes that don't have them yet, in the background. */
+    fun findMissingSkipTimes() = skipTimesFinder.request()
+
+    /** The skip times saved with the download of [episode] of [videoId], or none. */
+    fun savedSkipTimes(videoId: String, episode: Int): List<SkipInterval> {
+        ensureLoaded()
+        return _uiState.value.items
+            .firstOrNull { it.isDownloadOf(videoId, episode) && it.skipTimes != null }
+            ?.skipTimes?.intervals.orEmpty()
+    }
+
+    /** Keeps what the services said about an episode that is being played, if it is downloaded. */
+    fun updateSkipTimes(videoId: String, episode: Int, lookup: SkipLookup) {
+        ensureLoaded()
+        if (lookup.isUnreachable || _uiState.value.items.none { it.isDownloadOf(videoId, episode) }) return
+        scope.launch { saveSkipTimes(lookup) { it.isDownloadOf(videoId, episode) } }
+    }
+
+    private fun saveSkipTimes(lookup: SkipLookup, isTarget: (DownloadItem) -> Boolean) {
+        val now = DownloadsClock.nowEpochMs()
+        updateItems { items ->
+            items.map { item ->
+                if (!isTarget(item)) return@map item
+                item.copy(
+                    skipTimes = DownloadedSkipTimes(
+                        intervals = lookup.updating(item.skipTimes?.intervals.orEmpty()),
+                        checkedAtEpochMs = now,
+                        isComplete = lookup.isComplete,
+                    ),
+                )
+            }
+        }
+        persist()
+    }
+
+    private fun DownloadItem.isDownloadOf(videoId: String, episode: Int): Boolean =
+        isEpisode && this.videoId == videoId && episodeNumber == episode
 
     /**
      * Fire-and-forget download entry point. Saves the stream's subtitle tracks (stream-carried,
@@ -303,6 +357,7 @@ object DownloadsRepository {
             streamTitle = stream.streamLabel,
             streamSubtitle = stream.streamSubtitle,
             subtitles = subtitles,
+            skipTimes = existing?.takeIf { it.videoId == videoId }?.skipTimes,
             providerName = stream.addonName,
             providerAddonId = stream.addonId,
             sourceUrl = sourceUrl,
@@ -321,6 +376,7 @@ object DownloadsRepository {
         updateItems { items -> listOf(item) + items }
         persist()
         queue.advance()
+        findMissingSkipTimes()
 
         return if (replacedExisting) {
             DownloadEnqueueResult.Replaced
@@ -719,6 +775,7 @@ object DownloadsRepository {
         refreshMissingFiles()
         moveFinishedDownloads()
         queue.advance()
+        findMissingSkipTimes()
     }
 
     private fun startNextDownloads() = synchronized(queueLock) {
