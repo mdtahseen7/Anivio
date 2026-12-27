@@ -125,7 +125,6 @@ open class MainActivity : AppCompatActivity() {
         ExternalPlayerPlatform.initialize(applicationContext)
         SubtitleFileCache.initialize(applicationContext)
         ProfileStorage.initialize(applicationContext)
-        com.nuvio.app.features.profile.ProfileStatsStorage.initialize(applicationContext)
         com.nuvio.app.features.profile.ProfileShare.initialize(applicationContext)
         ProfileShareSettingsStorage.initialize(applicationContext)
         ProfileBackgroundAppearanceStorage.initialize(applicationContext)

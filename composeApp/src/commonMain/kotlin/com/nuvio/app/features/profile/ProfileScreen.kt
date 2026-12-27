@@ -101,15 +101,6 @@ fun ProfileScreen(
 
     var showShareCard by rememberSaveable { mutableStateOf(false) }
 
-    // Achievement UI is intentionally absent from the profile. Consume those one-shot events so
-    // they do not block later level celebrations in the repository queue.
-    val hiddenAchievementCelebrations = uiState.pendingCelebrations
-        .filterIsInstance<ProfileCelebration.AchievementUnlocked>()
-    LaunchedEffect(hiddenAchievementCelebrations) {
-        hiddenAchievementCelebrations.forEach(ProfileStatsRepository::consumeCelebration)
-    }
-    val celebration = uiState.pendingCelebrations
-        .firstOrNull { it !is ProfileCelebration.AchievementUnlocked }
     val aniStats by AniListStatisticsRepository.uiState.collectAsStateWithLifecycle()
 
     // Keeps the place on the profile while the share page is open.
@@ -134,14 +125,6 @@ fun ProfileScreen(
                 modifier = modifier,
             )
         }
-    }
-
-    // Celebration overlay.
-    if (celebration != null) {
-        ProfileCelebrationOverlay(
-            celebration = celebration,
-            onDismiss = { ProfileStatsRepository.consumeCelebration(celebration) },
-        )
     }
 }
 
@@ -202,7 +185,7 @@ internal fun ProfilePage(
                 }
                 item("clock") {
                     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        WatchClock(stats.hourHistogram, stats.level.progress, avatar = avatar)
+                        WatchClock(stats.hourHistogram, avatar = avatar)
                         Text(
                             name, Modifier.padding(horizontal = 12.dp),
                             style = MaterialTheme.typography.headlineLarge.copy(fontSize = 38.sp, lineHeight = 44.sp),
@@ -210,18 +193,6 @@ internal fun ProfilePage(
                             maxLines = 2, overflow = TextOverflow.Ellipsis,
                         )
                         supporterLabel()
-                        Text(
-                            stringResource(
-                                Res.string.profile_level_line, stats.level.level, stats.level.title,
-                                groupThousands((stats.level.xpForNextLevel - stats.level.xpIntoLevel).coerceAtLeast(0)),
-                            ),
-                            Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = openPageDetailColor,
-                            textAlign = TextAlign.Center,
-                        )
-                        Text(
-                            stats.habit.blurb, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium,
-                            color = openPageDetailColor, textAlign = TextAlign.Center,
-                        )
                     }
                 }
                 item("totals") { Totals(stats.totals, uiState.aniListConnected) }
