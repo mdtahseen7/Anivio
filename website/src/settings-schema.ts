@@ -125,6 +125,7 @@ export const settingGroups: Record<string, Field[]> = {
 const selections: Record<string, string[]> = {
   subtitle_font_family: ["default", "sans", "serif", "monospace"],
   nav_bar_style: ["adaptive", "expanded", "compact", "classic"],
+  home_top_bar_style: ["buttons", "title"],
   video_enhancement: [
     "Off",
     "Light",

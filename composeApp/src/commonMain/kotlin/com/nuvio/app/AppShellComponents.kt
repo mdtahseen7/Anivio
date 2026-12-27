@@ -233,6 +233,7 @@ internal fun AppTabHost(
                             onBack = null,
                             onOpenStats = { showStats = true },
                             onOpenSettings = { showSettings = true },
+                            onOpenNotifications = actions.onNotificationsClick,
                         )
                     }
                 }

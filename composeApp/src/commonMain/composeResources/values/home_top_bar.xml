@@ -1,0 +1,8 @@
+<resources>
+    <string name="home_top_bar_setting">Home Top Bar</string>
+    <string name="home_top_bar_style_buttons">Style 1: Buttons</string>
+    <string name="home_top_bar_style_title">Style 2: Title</string>
+    <string name="home_top_bar_preview_buttons">Notifications, the Anime and Manga switch, and search.</string>
+    <string name="home_top_bar_preview_title">Only the title. Tap it to switch between Anime and Manga. Search is on Discover, and notifications are on Profile.</string>
+    <string name="home_top_bar_open_switch">Choose Anime or Manga</string>
+</resources>

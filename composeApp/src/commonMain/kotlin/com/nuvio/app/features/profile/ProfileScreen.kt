@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.runtime.DisposableEffect
+import com.nuvio.app.core.ui.LocalNuvioNavBarScrollState
 import com.nuvio.app.core.ui.fadeUnderHeader
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -52,6 +54,7 @@ import com.nuvio.app.core.ui.rememberArtworkBackdrop
 import com.nuvio.app.core.ui.textVeilFor
 import com.nuvio.app.features.anilist.AniListAuthRepository
 import com.nuvio.app.features.anilist.AniListStatisticsRepository
+import com.nuvio.app.features.anilist.NotificationsBellIcon
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.membership.ProfileBackgroundRepository
 import com.nuvio.app.features.membership.ProfileBackgroundSelection
@@ -78,6 +81,7 @@ fun ProfileScreen(
     modifier: Modifier = Modifier,
     onOpenStats: (() -> Unit)? = null,
     onOpenSettings: (() -> Unit)? = null,
+    onOpenNotifications: (() -> Unit)? = null,
 ) {
     val uiState by ProfileStatsRepository.uiState.collectAsStateWithLifecycle()
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
@@ -101,6 +105,7 @@ fun ProfileScreen(
 
     var showShareCard by rememberSaveable { mutableStateOf(false) }
 
+    val aniListConnected by AniListAuthRepository.isAuthenticated.collectAsStateWithLifecycle()
     val aniStats by AniListStatisticsRepository.uiState.collectAsStateWithLifecycle()
 
     // Keeps the place on the profile while the share page is open.
@@ -120,6 +125,7 @@ fun ProfileScreen(
                 supporterLabel = { SupporterProfileLabel(memberAccess.tier, openPageDetailColor) },
                 onBack = onBack,
                 onOpenSettings = onOpenSettings,
+                onOpenNotifications = onOpenNotifications.takeIf { aniListConnected },
                 onShare = { showShareCard = true },
                 onOpenStats = onOpenStats,
                 modifier = modifier,
@@ -139,6 +145,7 @@ internal fun ProfilePage(
     supporterLabel: @Composable () -> Unit,
     onBack: (() -> Unit)?,
     onOpenSettings: (() -> Unit)?,
+    onOpenNotifications: (() -> Unit)?,
     onShare: () -> Unit,
     onOpenStats: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -146,13 +153,20 @@ internal fun ProfilePage(
     val colors = MaterialTheme.nuvio.colors
     val stats = uiState.stats
     val listState = rememberLazyListState()
+    // The bell takes the corner that the app's search button floats over.
+    LocalNuvioNavBarScrollState.current?.let { navBar ->
+        DisposableEffect(navBar) {
+            navBar.profilePageShown = true
+            onDispose { navBar.profilePageShown = false }
+        }
+    }
     Box(modifier.fillMaxSize()) {
         backdrop()
         Column(Modifier.align(Alignment.TopCenter).widthIn(max = 720.dp).fillMaxSize()) {
             Row(
-                // In its own tab the app's search button floats over the end of this row.
                 Modifier.fillMaxWidth().statusBarsPadding()
-                    .padding(start = 8.dp, end = if (onBack == null) 76.dp else OpenPagePadding, top = 12.dp),
+                    .padding(start = 8.dp, end = if (onBack == null) 16.dp else OpenPagePadding, top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (onBack != null) {
@@ -169,6 +183,11 @@ internal fun ProfilePage(
                     }
                     IconButton(onClick = onShare) {
                         Icon(Icons.Rounded.IosShare, stringResource(Res.string.profile_share), tint = colors.textPrimary)
+                    }
+                }
+                if (onOpenNotifications != null) {
+                    IconButton(onOpenNotifications, Modifier.clip(CircleShape).background(openPageFrosted)) {
+                        NotificationsBellIcon(tint = colors.textPrimary)
                     }
                 }
             }

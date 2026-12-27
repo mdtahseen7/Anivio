@@ -2,6 +2,8 @@ package com.nuvio.app
 
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.animation.core.animateFloatAsState
+import com.nuvio.app.features.anilist.rememberHasUnreadNotifications
+import com.nuvio.app.features.settings.HomeTopBarStyle
 import nuvio.composeapp.generated.resources.compose_search_discover_title
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
@@ -86,6 +88,9 @@ internal fun MainTabsDestination(
         val navBarHazeState = rememberHazeState()
         val navBarStyleSetting by remember { ThemeSettingsRepository.navBarStyle }.collectAsStateWithLifecycle()
         val navBarGlowEnabled by ThemeSettingsRepository.navBarGlowEnabled.collectAsStateWithLifecycle()
+        val homeTopBarStyle by ThemeSettingsRepository.homeTopBarStyle.collectAsStateWithLifecycle()
+        // Home has no bell of its own in this style, so the tab that leads to it says when something is new.
+        val showProfileDot = rememberHasUnreadNotifications() && homeTopBarStyle == HomeTopBarStyle.TITLE
         val floatingNavigationItems = listOf(
             FloatingNavigationItem(
                 selected = selectedTab == AppScreenTab.Home,
@@ -115,6 +120,7 @@ internal fun MainTabsDestination(
                         onClick = { onTabSelected(AppScreenTab.Settings) },
                         onProfileSelected = onProfileSelected,
                         onAddProfileRequested = onAddProfileRequested,
+                        showDot = showProfileDot,
                     )
                 },
             ),
@@ -148,6 +154,7 @@ internal fun MainTabsDestination(
                         onClick = { onTabSelected(AppScreenTab.Settings) },
                         onProfileSelected = onProfileSelected,
                         onAddProfileRequested = onAddProfileRequested,
+                        showDot = showProfileDot,
                     )
                 },
             ),
@@ -189,6 +196,7 @@ internal fun MainTabsDestination(
                                 onClick = { onTabSelected(AppScreenTab.Settings) },
                                 onProfileSelected = onProfileSelected,
                                 onAddProfileRequested = onAddProfileRequested,
+                                showDot = showProfileDot,
                             )
                         }
                     }
@@ -218,7 +226,8 @@ internal fun MainTabsDestination(
                 if (!isTabletLayout &&
                     selectedTab != AppScreenTab.Search &&
                     selectedTab != AppScreenTab.Library &&
-                    !(selectedTab == AppScreenTab.Settings && navBarScrollState.settingsRootShown)
+                    !(selectedTab == AppScreenTab.Home && homeTopBarStyle == HomeTopBarStyle.TITLE) &&
+                    !(selectedTab == AppScreenTab.Settings && (navBarScrollState.settingsRootShown || navBarScrollState.profilePageShown))
                 ) {
                     val homeTopBarEnabled by ThemeSettingsRepository.homeTopBarEnabled.collectAsStateWithLifecycle()
                     val topBarVisibility = navBarScrollState.labelVisibility
