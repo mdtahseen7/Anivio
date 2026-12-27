@@ -262,7 +262,7 @@ class HlsDownloadResumeTest {
         server.fault = { HlsTestServer.status(403) }
         val failure = assertFailsWith<DownloadFailure.LinkExpired> { download(path) }
 
-        assertFalse(failure.canRetryDownloadAutomatically)
+        assertEquals(DownloadFailureReason.Link, failure.downloadFailureReason)
         assertContentEquals(saved, partial.readBytes())
         server.recover()
         download(path)
@@ -480,7 +480,7 @@ class HlsDownloadResumeTest {
         }
 
         val failure = assertFailsWith<DownloadFailure.StorageFull> { runBlocking { run(path, full) } }
-        assertFalse(failure.canRetryDownloadAutomatically)
+        assertEquals(DownloadFailureReason.User, failure.downloadFailureReason)
 
         server.clearLog()
         download(path)
@@ -506,7 +506,7 @@ class HlsDownloadResumeTest {
 
         val failure = assertFailsWith<DownloadFailure.Unsupported> { download("/a.m3u8") }
 
-        assertFalse(failure.canRetryDownloadAutomatically)
+        assertEquals(DownloadFailureReason.User, failure.downloadFailureReason)
     }
 
     private suspend fun run(path: String, files: HlsDownloadFiles = this.files) =

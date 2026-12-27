@@ -6,7 +6,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -64,6 +66,9 @@ private class UnusableResponseException(message: String, cause: Throwable? = nul
  * decrypted on the fly (key fetched from the EXT-X-KEY URI, IV explicit or derived from the
  * media sequence); SAMPLE-AES is rejected since it can only be undone inside the codec pipeline.
  *
+ * When the sound comes as streams of its own, every language is joined into the same file, so the
+ * download stays one file that any player can open.
+ *
  * Every finished segment is recorded, so a later run carries on after the last one. It only does so
  * when the playlist still describes the same video and the server still sends the same bytes for what
  * was saved. Otherwise it starts over, because joining two different versions gives a broken file.
@@ -76,9 +81,18 @@ internal object DownloadsHlsPipeline {
     /** How many segments to fetch concurrently. Bounded so memory stays modest while hiding latency. */
     private const val SEGMENT_CONCURRENCY = 6
 
+    /** How many segments all downloads together fetch at once, so that several don't overload a server. */
+    private const val TOTAL_CONCURRENCY = 12
+    private const val MAX_AUDIO_TRACKS = 8
+
+    private val requests = Semaphore(TOTAL_CONCURRENCY)
+
     /**
      * Returns once [files] holds the finished video. Throws a [DownloadFailure] when it can't get
      * there; what was saved so far stays, and the next run continues from it.
+     *
+     * With [onlySameVideo], a link that turns out to be another video than the saved part fails as
+     * [DownloadFailure.OtherVideo] instead of starting over.
      */
     suspend fun run(
         playlistUrl: String,
@@ -86,22 +100,32 @@ internal object DownloadsHlsPipeline {
         files: HlsDownloadFiles,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
         retry: HlsRetryPolicy = HlsRetryPolicy(),
+        onlySameVideo: Boolean = false,
     ) {
         if (files.wasFinished()) return
 
         var record = files.loadRecord()
         if (record?.complete != true) {
-            val source = openSource(playlistUrl, headers, record?.variantBandwidth, retry)
-            if (record != null && !source.stillMatches(record)) {
-                files.discard()
-                record = null
-                onProgress(0L, null)
+            try {
+                val source = openSource(playlistUrl, headers, record?.variantBandwidth, retry)
+                if (record != null && !source.stillMatches(record)) {
+                    if (onlySameVideo) throw DownloadFailure.OtherVideo()
+                    files.discard()
+                    record = null
+                    onProgress(0L, null)
+                }
+                record = source.downloadRemaining(record, files, onProgress)
+            } catch (error: HlsMuxException) {
+                throw DownloadFailure.SeparateAudio(error)
+            } catch (error: IndexOutOfBoundsException) {
+                // Only the joining looks inside the segments, and one that is broken points outside itself.
+                throw DownloadFailure.SeparateAudio(error)
             }
-            record = source.downloadRemaining(record, files, onProgress)
         }
 
         currentCoroutineContext().ensureActive()
         check(record.savedBytes > 0L) { "Empty response body" }
+        record.separateAudio?.index?.let { files.completeIndex(it, end = record.savedBytes) }
         files.finish()
     }
 
@@ -128,7 +152,13 @@ internal object DownloadsHlsPipeline {
         }
         val mediaPlaylistUrl = variant?.let { resolveSegmentUri(playlistUrl, it.uri) } ?: playlistUrl
         val mediaBody = if (variant == null) body else fetchPlaylist(mediaPlaylistUrl, headers, retry)
-        val playlist = parseMediaPlaylist(mediaBody)
+        val video = openStream(mediaPlaylistUrl, mediaBody, headers, retry)
+        val audio = variant?.let { openAudio(body, it, playlistUrl, mediaPlaylistUrl, headers, retry) }.orEmpty()
+        return HlsSource(video, audio, variant?.bandwidth)
+    }
+
+    private fun openStream(url: String, body: String, headers: Map<String, String>, retry: HlsRetryPolicy): HlsStream {
+        val playlist = parseMediaPlaylist(body)
             ?: throw DownloadFailure.Unsupported("Unsupported HLS playlist format")
 
         if (playlist.sampleAesEncrypted) {
@@ -140,7 +170,36 @@ internal object DownloadsHlsPipeline {
         if (playlist.segments.size > MAX_SEGMENTS) {
             throw DownloadFailure.Unsupported("HLS playlist has too many segments to download")
         }
-        return HlsSource(mediaPlaylistUrl, playlist, variant?.bandwidth, headers, retry)
+        return HlsStream(url, playlist, headers, retry)
+    }
+
+    /** The audio tracks that go with [variant] as streams of their own. A broken one is left out if another works. */
+    private suspend fun openAudio(
+        masterBody: String,
+        variant: MasterPlaylistVariant,
+        masterUrl: String,
+        videoUrl: String,
+        headers: Map<String, String>,
+        retry: HlsRetryPolicy,
+    ): List<SeparateAudio> {
+        val tracks = mutableListOf<SeparateAudio>()
+        var failure: DownloadFailure? = null
+        parseAudioRenditions(masterBody, variant.audioGroup)
+            .map { it.copy(uri = resolveSegmentUri(masterUrl, it.uri)) }
+            .distinctBy { it.uri }
+            .filterNot { it.uri == videoUrl }
+            .take(MAX_AUDIO_TRACKS)
+            .forEach { rendition ->
+                try {
+                    val body = fetchPlaylist(rendition.uri, headers, retry)
+                    tracks += SeparateAudio(rendition.language, openStream(rendition.uri, body, headers, retry))
+                } catch (error: DownloadFailure) {
+                    if (error is DownloadFailure.ConnectionLost) throw error
+                    failure = error
+                }
+            }
+        if (tracks.isEmpty()) failure?.let { throw it }
+        return tracks
     }
 
     private suspend fun fetchPlaylist(
@@ -155,97 +214,27 @@ internal object DownloadsHlsPipeline {
         }
     }
 
+    private class SeparateAudio(val language: String?, val stream: HlsStream)
+
     /** One opened media playlist, and how to get its pieces. */
-    private class HlsSource(
-        private val mediaPlaylistUrl: String,
-        private val playlist: MediaPlaylist,
-        private val variantBandwidth: Long?,
+    private class HlsStream(
+        private val playlistUrl: String,
+        val playlist: MediaPlaylist,
         private val headers: Map<String, String>,
         private val retry: HlsRetryPolicy,
     ) {
-        private val segments = playlist.segments
-        private val structureHash = sha256Hex(playlist.structure().encodeToByteArray())
-        private val linksHash = sha256Hex(
-            (listOfNotNull(playlist.initializationUri) + segments.map { it.uri })
-                .joinToString("\n") { resolveSegmentUri(mediaPlaylistUrl, it) }
-                .encodeToByteArray(),
-        )
+        val segments = playlist.segments
+        val links = (listOfNotNull(playlist.initializationUri) + segments.map { it.uri }).map { resolveSegmentUri(playlistUrl, it) }
 
         // Fetched AES-128 keys by their URI, so a playlist that reuses one key fetches it once.
         private val keys = mutableMapOf<String, ByteArray>()
         private val keysLock = Mutex()
 
-        /**
-         * Whether [record] was saved from this same video. The playlist has to look the same, and the
-         * last saved segment has to come back identical. With new links, the first one has to as well.
-         * The hashes are of the decrypted bytes, so this also shows that the key still works.
-         */
-        suspend fun stillMatches(record: HlsDownloadRecord): Boolean {
-            if (record.structureHash != structureHash) return false
-            if (record.initialization != null && record.initialization.sha256 != sha256Hex(fetchInitialization())) {
-                return false
-            }
-            val last = record.lastSegment ?: return true
-            if (sha256Hex(fetchSegment(segments[record.savedSegments - 1])) != last.sha256) return false
-            return record.linksHash == linksHash ||
-                record.savedSegments == 1 ||
-                sha256Hex(fetchSegment(segments.first())) == record.firstSegment?.sha256
-        }
-
-        suspend fun downloadRemaining(
-            saved: HlsDownloadRecord?,
-            files: HlsDownloadFiles,
-            onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
-        ): HlsDownloadRecord {
-            var record = saved?.copy(linksHash = linksHash, variantBandwidth = variantBandwidth)
-                ?: HlsDownloadRecord(
-                    structureHash = structureHash,
-                    linksHash = linksHash,
-                    variantBandwidth = variantBandwidth,
-                )
-            if (saved != null) onProgress(record.savedBytes, record.estimatedTotalBytes)
-
-            fun save(bytes: ByteArray, next: HlsDownloadRecord) {
-                try {
-                    files.writePartial(record.savedBytes, bytes)
-                    files.writeRecord(next.encode())
-                } catch (error: DownloadStorageFullException) {
-                    throw DownloadFailure.StorageFull(error)
-                }
-                record = next
-                onProgress(record.savedBytes, record.estimatedTotalBytes)
-            }
-
-            if (playlist.initializationUri != null && record.initialization == null) {
-                val bytes = fetchInitialization()
-                currentCoroutineContext().ensureActive()
-                save(bytes, record.plusInitialization(bytes))
-            }
-
-            // Fetch in bounded-concurrency windows, but save strictly in playlist order. A window that
-            // fails halfway keeps the segments before the failed one.
-            segments.drop(record.savedSegments).chunked(SEGMENT_CONCURRENCY).forEach { window ->
-                supervisorScope {
-                    val pending = window.map { segment -> async { fetchSegment(segment) } }
-                    try {
-                        pending.forEach { segment ->
-                            val bytes = segment.await()
-                            ensureActive()
-                            save(bytes, record.plusSegment(bytes, segments.size))
-                        }
-                    } finally {
-                        pending.forEach { it.cancel() }
-                    }
-                }
-            }
-            return record
-        }
-
         // The init segment is not encrypted even in an AES-128 playlist, so it is used as-is.
-        private suspend fun fetchInitialization(): ByteArray =
+        suspend fun fetchInitialization(): ByteArray =
             fetchVideoBytes(checkNotNull(playlist.initializationUri), playlist.initializationRange)
 
-        private suspend fun fetchSegment(segment: MediaSegment): ByteArray {
+        suspend fun fetchSegment(segment: MediaSegment): ByteArray {
             val encryption = segment.encryption ?: return fetchVideoBytes(segment.uri, segment.range)
             val key = keyFor(encryption.keyUri)
             return fetchVideoBytes(segment.uri, segment.range) { raw ->
@@ -258,13 +247,15 @@ internal object DownloadsHlsPipeline {
             range: HlsByteRange?,
             decrypt: (ByteArray) -> ByteArray = { it },
         ): ByteArray = withRetry(retry) {
-            val url = resolveSegmentUri(mediaPlaylistUrl, uri)
-            val raw = if (range == null) {
-                httpDownloadBytes(url = url, headers = headers)
-            } else {
-                httpDownloadRange(url = url, headers = headers, range = range).also {
-                    if (it.size.toLong() != range.length) {
-                        throw UnusableResponseException("The server ignored the byte range of a segment")
+            val url = resolveSegmentUri(playlistUrl, uri)
+            val raw = requests.withPermit {
+                if (range == null) {
+                    httpDownloadBytes(url = url, headers = headers)
+                } else {
+                    httpDownloadRange(url = url, headers = headers, range = range).also {
+                        if (it.size.toLong() != range.length) {
+                            throw UnusableResponseException("The server ignored the byte range of a segment")
+                        }
                     }
                 }
             }
@@ -280,11 +271,153 @@ internal object DownloadsHlsPipeline {
         private suspend fun keyFor(keyUri: String): ByteArray = keysLock.withLock {
             keys.getOrPut(keyUri) {
                 withRetry(retry) {
-                    httpDownloadBytes(url = resolveSegmentUri(mediaPlaylistUrl, keyUri), headers = headers).also {
+                    httpDownloadBytes(url = resolveSegmentUri(playlistUrl, keyUri), headers = headers).also {
                         if (it.size != 16) throw UnusableResponseException("Unexpected AES-128 key length ${it.size}")
                     }
                 }
             }
+        }
+    }
+
+    /** A video and the audio tracks to join it with, if they are separate. */
+    private class HlsSource(
+        private val video: HlsStream,
+        private val audio: List<SeparateAudio>,
+        private val variantBandwidth: Long?,
+    ) {
+        private val segments = video.segments
+        private val structureHash = sha256Hex(
+            (listOf(video) + audio.map { it.stream })
+                .joinToString("\naudio\n") { it.playlist.structure() }
+                .encodeToByteArray(),
+        )
+        private val linksHash = sha256Hex(
+            (video.links + audio.flatMap { it.stream.links }).joinToString("\n").encodeToByteArray(),
+        )
+
+        private var audioReaders: List<HlsAudioReader<*>> = emptyList()
+        private var savedMuxer: HlsAudioMuxer? = null
+
+        /**
+         * Whether [record] was saved from this same video. The playlist has to look the same, and the
+         * last saved segment has to come back identical. With new links, the first one has to as well.
+         * The hashes are of the decrypted bytes, so this also shows that the key still works.
+         */
+        suspend fun stillMatches(record: HlsDownloadRecord): Boolean {
+            if (record.structureHash != structureHash) return false
+            val muxer = muxer(record)
+            if (record.initialization != null) {
+                val initialization = if (muxer == null) video.fetchInitialization() else muxer.header
+                if (initialization == null || record.initialization.sha256 != sha256Hex(initialization)) return false
+            }
+            val last = record.lastSegment ?: return true
+            if (sha256Hex(video.fetchSegment(segments[record.savedSegments - 1])) != last.segmentSha256) return false
+            return record.linksHash == linksHash ||
+                record.savedSegments == 1 ||
+                sha256Hex(video.fetchSegment(segments.first())) == record.firstSegment?.segmentSha256
+        }
+
+        suspend fun downloadRemaining(
+            saved: HlsDownloadRecord?,
+            files: HlsDownloadFiles,
+            onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
+        ): HlsDownloadRecord {
+            var record = saved?.copy(linksHash = linksHash, variantBandwidth = variantBandwidth)
+                ?: HlsDownloadRecord(
+                    structureHash = structureHash,
+                    linksHash = linksHash,
+                    variantBandwidth = variantBandwidth,
+                )
+            if (saved != null) onProgress(record.savedBytes, record.estimatedTotalBytes)
+            val muxer = muxer(saved)
+
+            fun save(bytes: ByteArray, next: HlsDownloadRecord) {
+                try {
+                    files.writePartial(record.savedBytes, bytes)
+                    files.writeRecord(next.encode())
+                } catch (error: DownloadStorageFullException) {
+                    throw DownloadFailure.StorageFull(error)
+                }
+                record = next
+                onProgress(record.savedBytes, record.estimatedTotalBytes)
+            }
+
+            fun HlsDownloadRecord.withAudio() = if (muxer == null) this else copy(
+                separateAudio = HlsDownloadRecord.SavedAudio(muxer.cursors, (muxer as? HlsFmp4Muxer)?.index),
+            )
+
+            val initialization = if (muxer == null) {
+                if (video.playlist.initializationUri == null || record.initialization != null) null else video.fetchInitialization()
+            } else {
+                muxer.header?.takeIf { record.initialization == null }
+            }
+            if (initialization != null) {
+                val reserved = muxer?.reserved
+                currentCoroutineContext().ensureActive()
+                save(
+                    bytes = if (reserved == null) initialization else initialization + reserved,
+                    next = record.plusInitialization(initialization, reserved).withAudio(),
+                )
+            }
+
+            // Fetch in bounded-concurrency windows, but save strictly in playlist order. A window that
+            // fails halfway keeps the segments before the failed one.
+            segments.indices.drop(record.savedSegments).chunked(SEGMENT_CONCURRENCY).forEach { window ->
+                supervisorScope {
+                    val pending = window.map { index -> async { video.fetchSegment(segments[index]) } }
+                    val windowEnd = segments[window.last()].endSeconds
+                    audioReaders.forEachIndexed { track, reader ->
+                        reader.prefetch(this, audio[track].stream.segments.count { it.startSeconds < windowEnd })
+                    }
+                    pending.forEachIndexed { position, segment ->
+                        val source = segment.await()
+                        val bytes = muxer?.mux(window[position], source, record.savedBytes) ?: source
+                        ensureActive()
+                        save(bytes, record.plusSegment(bytes, segments.size, source).withAudio())
+                    }
+                }
+            }
+            return record
+        }
+
+        /** What joins the audio to the video, ready to carry on after [saved]. Null when nothing has to be joined. */
+        private suspend fun muxer(saved: HlsDownloadRecord?): HlsAudioMuxer? {
+            if (audio.isEmpty()) return null
+            savedMuxer?.let { if (saved != null) return it }
+            val cursors = saved?.separateAudio?.cursors
+            val languages = audio.map { it.language }
+            val fetch: suspend (Int, Int) -> ByteArray = { track, segment ->
+                audio[track].stream.run { fetchSegment(segments[segment]) }
+            }
+            val streams = listOf(video) + audio.map { it.stream }
+            var discontinuities = streams.map { it.playlist.discontinuities() }
+            // Without the same marks in every playlist, only the times can tell what belongs together.
+            if (discontinuities.distinctBy { it.last() }.size > 1) discontinuities = discontinuities.map { list -> list.map { 0 } }
+
+            val isFragmentedMp4 = streams.map { it.playlist.initializationUri != null }.distinct()
+            val (muxer, readers) = when (isFragmentedMp4.singleOrNull()) {
+                true -> HlsFmp4Muxer.create(
+                    videoInitialization = video.fetchInitialization(),
+                    audioInitializations = audio.map { it.stream.fetchInitialization() },
+                    cursors = cursors,
+                    languages = languages,
+                    videoDiscontinuities = discontinuities.first(),
+                    audioDiscontinuities = discontinuities.drop(1),
+                    fetch = fetch,
+                )
+                false -> HlsTsMuxer.create(
+                    cursors = cursors,
+                    languages = languages,
+                    videoDiscontinuities = discontinuities.first(),
+                    audioDiscontinuities = discontinuities.drop(1),
+                    firstSegments = audio.indices.map { fetch(it, 0) },
+                    fetch = fetch,
+                )
+                null -> throw HlsMuxException("The video and the audio have different formats")
+            }
+            savedMuxer = muxer
+            audioReaders = readers
+            return muxer
         }
     }
 
@@ -297,6 +430,8 @@ internal object DownloadsHlsPipeline {
                 return request()
             } catch (cancellation: CancellationException) {
                 throw cancellation
+            } catch (error: DownloadFailure) {
+                throw error
             } catch (error: Exception) {
                 // A cancelled request can surface as an ordinary network error.
                 currentCoroutineContext().ensureActive()
@@ -310,9 +445,9 @@ internal object DownloadsHlsPipeline {
         }
     }
 
-    /** True when the server answered and asking for longer won't help. Timeouts and overload are not refusals. */
+    /** True when the server answered and asking for longer won't help. */
     private fun Exception.isRefusal(): Boolean = when (this) {
-        is DownloadHttpException -> statusCode in 400..499 && statusCode !in setOf(408, 425, 429)
+        is DownloadHttpException -> statusCode.isRefusedDownloadStatus
         is UnusableResponseException -> true
         // A malformed link or an oversized playlist.
         is IllegalArgumentException, is IllegalStateException -> true
@@ -327,6 +462,7 @@ internal object DownloadsHlsPipeline {
     private fun parseMasterPlaylist(body: String): List<MasterPlaylistVariant> {
         val variants = mutableListOf<MasterPlaylistVariant>()
         var pendingBandwidth = 0L
+        var pendingAudioGroup: String? = null
         body.lineSequence().forEach { rawLine ->
             val line = rawLine.trim()
             when {
@@ -336,15 +472,34 @@ internal object DownloadsHlsPipeline {
                         ?.get(1)
                         ?.toLongOrNull()
                         ?: 0L
+                    pendingAudioGroup = Regex("[:,]AUDIO=\"([^\"]+)\"").find(line)?.groupValues?.get(1)
                 }
                 line.isNotEmpty() && !line.startsWith("#") -> {
-                    variants += MasterPlaylistVariant(uri = line, bandwidth = pendingBandwidth)
+                    variants += MasterPlaylistVariant(uri = line, bandwidth = pendingBandwidth, audioGroup = pendingAudioGroup)
                     pendingBandwidth = 0L
+                    pendingAudioGroup = null
                 }
             }
         }
         return variants
     }
+
+    /**
+     * The `#EXT-X-MEDIA:TYPE=AUDIO` lines with a playlist of their own, the default one first. Those
+     * without one are already part of the video.
+     */
+    private fun parseAudioRenditions(body: String, group: String?): List<HlsAudioRendition> = body.lineSequence()
+        .map { it.trim() }
+        .filter { it.startsWith("#EXT-X-MEDIA:") && Regex("[:,]TYPE=AUDIO(,|$)").containsMatchIn(it) }
+        .filter { group == null || Regex("GROUP-ID=\"([^\"]+)\"").find(it)?.groupValues?.get(1) == group }
+        .sortedByDescending { Regex("[:,]DEFAULT=YES(,|$)").containsMatchIn(it) }
+        .mapNotNull { line ->
+            HlsAudioRendition(
+                uri = Regex("[:,]URI=\"([^\"]+)\"").find(line)?.groupValues?.get(1) ?: return@mapNotNull null,
+                language = Regex("[:,]LANGUAGE=\"([^\"]+)\"").find(line)?.groupValues?.get(1),
+            )
+        }
+        .toList()
 
     /**
      * Downloads any in-manifest subtitle renditions (`#EXT-X-MEDIA:TYPE=SUBTITLES`) referenced by an
@@ -447,6 +602,7 @@ internal object DownloadsHlsPipeline {
         var discontinuity = false
         val rangeEnds = mutableMapOf<String, Long>()
         val segments = mutableListOf<MediaSegment>()
+        var startSeconds = 0.0
         var sampleAesEncrypted = false
 
         // The active EXT-X-KEY applies to every following segment until the next EXT-X-KEY. A
@@ -512,7 +668,9 @@ internal object DownloadsHlsPipeline {
                         range = range,
                         duration = duration,
                         discontinuity = discontinuity,
+                        startSeconds = startSeconds,
                     )
+                    startSeconds = segments.last().endSeconds
                     mediaSequence++
                     pendingRange = null
                     duration = ""
@@ -525,6 +683,7 @@ internal object DownloadsHlsPipeline {
             initializationUri = initializationUri,
             initializationRange = initializationRange,
             mediaSequence = parseStartMediaSequence(body),
+            discontinuitySequence = Regex("#EXT-X-DISCONTINUITY-SEQUENCE:(\\d+)").find(body)?.groupValues?.get(1)?.toIntOrNull() ?: 0,
             segments = segments,
             sampleAesEncrypted = sampleAesEncrypted,
         )
@@ -596,15 +755,24 @@ internal object DownloadsHlsPipeline {
     private data class MasterPlaylistVariant(
         val uri: String,
         val bandwidth: Long,
+        /** The `GROUP-ID` of the audio that goes with this video. */
+        val audioGroup: String?,
     )
 
     private data class MediaPlaylist(
         val initializationUri: String?,
         val initializationRange: HlsByteRange?,
         val mediaSequence: Long,
+        val discontinuitySequence: Int,
         val segments: List<MediaSegment>,
         val sampleAesEncrypted: Boolean,
     ) {
+        /** For each segment, the number of the part of the timeline that it belongs to. */
+        fun discontinuities(): List<Int> {
+            var number = discontinuitySequence
+            return segments.map { segment -> if (segment.discontinuity) ++number else number }
+        }
+
         /** Everything about the playlist that stays the same when only its links are refreshed. */
         fun structure(): String = buildString {
             append(mediaSequence).append('|').append(initializationUri != null).append('|').append(initializationRange)
@@ -623,7 +791,10 @@ internal object DownloadsHlsPipeline {
         val range: HlsByteRange?,
         val duration: String,
         val discontinuity: Boolean,
-    )
+        val startSeconds: Double,
+    ) {
+        val endSeconds: Double get() = startSeconds + (duration.toDoubleOrNull() ?: 0.0)
+    }
 
     private class SegmentEncryption(
         val keyUri: String,

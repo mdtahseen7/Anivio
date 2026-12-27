@@ -42,6 +42,11 @@ internal class IosHlsDownloadFiles(
         file.writeAndClose(offset, bytes)
     }
 
+    override fun patchPartial(offset: Long, bytes: ByteArray) {
+        val file = fopen(partial, "r+b") ?: failWriting()
+        file.writeAndClose(offset, bytes, endsFile = false)
+    }
+
     override fun truncatePartial(length: Long) {
         if (truncate(partial, length) != 0) failWriting()
     }
@@ -87,7 +92,7 @@ internal class IosHlsDownloadFiles(
         }
     }
 
-    private fun CPointer<FILE>.writeAndClose(offset: Long, bytes: ByteArray) {
+    private fun CPointer<FILE>.writeAndClose(offset: Long, bytes: ByteArray, endsFile: Boolean = true) {
         try {
             if (fseeko(this, offset, SEEK_SET) != 0) failWriting()
             if (bytes.isNotEmpty()) {
@@ -95,7 +100,7 @@ internal class IosHlsDownloadFiles(
                 if (count.toLong() != bytes.size.toLong()) failWriting()
             }
             if (fflush(this) != 0) failWriting()
-            if (ftruncate(fileno(this), offset + bytes.size) != 0) failWriting()
+            if (endsFile && ftruncate(fileno(this), offset + bytes.size) != 0) failWriting()
             if (fsync(fileno(this)) != 0) failWriting()
         } finally {
             fclose(this)

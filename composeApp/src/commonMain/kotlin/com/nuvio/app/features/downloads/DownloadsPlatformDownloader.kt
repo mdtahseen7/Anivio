@@ -4,6 +4,15 @@ internal data class DownloadPlatformRequest(
     val sourceUrl: String,
     val sourceHeaders: Map<String, String>,
     val destinationFileName: String,
+    /** Set when [sourceUrl] replaces a link that stopped working. */
+    val renewed: RenewedDownload? = null,
+)
+
+/** What is known about a video whose download goes on with another link. */
+internal data class RenewedDownload(
+    /** Fail rather than start over when the new link leads to another video than the saved part. */
+    val onlySameVideo: Boolean,
+    val totalBytes: Long?,
 )
 
 internal interface DownloadsTaskHandle {
@@ -15,7 +24,7 @@ internal expect object DownloadsPlatformDownloader {
         request: DownloadPlatformRequest,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
         onSuccess: (localFileUri: String, totalBytes: Long?) -> Unit,
-        onFailure: (message: String, canRetryAutomatically: Boolean) -> Unit,
+        onFailure: (message: String, reason: DownloadFailureReason) -> Unit,
     ): DownloadsTaskHandle
 
     fun removeFile(localFileUri: String?): Boolean

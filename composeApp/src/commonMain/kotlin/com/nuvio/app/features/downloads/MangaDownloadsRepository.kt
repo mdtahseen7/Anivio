@@ -5,6 +5,8 @@ import com.nuvio.app.features.plugins.MangaPluginPage
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.PluginScraper
 import com.nuvio.app.features.profiles.ProfileRepository
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -30,7 +32,17 @@ object MangaDownloadsRepository {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val activeJobs = mutableMapOf<String, Job>()
-    private var hasLoaded = false
+    private var loadedProfileId: Int? = null
+    private val hasLoaded get() = loadedProfileId != null
+    private val queueLock = SynchronizedObject()
+    private val queue = DownloadQueue(
+        kind = DownloadWorkKind.MANGA,
+        hasQueued = { _uiState.value.items.any { it.status == DownloadStatus.Queued } },
+        hasUnfinished = {
+            _uiState.value.items.any { it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading }
+        },
+        startNext = ::startNextDownloads,
+    )
     private var nextOrdinal = 0L
 
     fun ensureLoaded() {
@@ -44,7 +56,7 @@ object MangaDownloadsRepository {
 
     fun clearLocalState() {
         cancelActiveJobs()
-        hasLoaded = false
+        loadedProfileId = null
         _uiState.value = MangaDownloadsUiState()
     }
 
@@ -97,7 +109,7 @@ object MangaDownloadsRepository {
         )
         publish(_uiState.value.items.filterNot { it.logicalContentKey == logicalKey }.let { listOf(item) + it })
         persist()
-        pumpQueue()
+        queue.advance()
     }
 
     fun pauseDownload(downloadId: String) {
@@ -105,10 +117,10 @@ object MangaDownloadsRepository {
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
         if (item.status != DownloadStatus.Downloading && item.status != DownloadStatus.Queued) return
         activeJobs.remove(downloadId)?.cancel()
-        DownloadBackgroundExecution.cancel(ProfileRepository.activeProfileId, downloadId, DownloadWorkKind.MANGA)
         mutateItem(downloadId) { current ->
             current.copy(status = DownloadStatus.Paused, updatedAtEpochMs = DownloadsClock.nowEpochMs())
         }
+        queue.advance()
     }
 
     fun resumeDownload(downloadId: String) {
@@ -129,45 +141,42 @@ object MangaDownloadsRepository {
         val resumed = item.copy(
             status = DownloadStatus.Queued,
             errorMessage = null,
+            retryAutomatically = false,
             updatedAtEpochMs = DownloadsClock.nowEpochMs(),
         )
         replaceItem(resumed)
         persist()
-        pumpQueue()
+        queue.advance()
     }
 
     fun retryDownload(downloadId: String) = resumeDownload(downloadId)
 
-    internal fun runDownloadForWorker(downloadId: String): Boolean {
+    /** See [DownloadsRepository.workThroughQueue]. */
+    internal suspend fun workThroughQueue(): DownloadQueueResult {
         ensureLoaded()
-        val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return false
-        if (item.status == DownloadStatus.Completed) return true
-        val provider = findProvider(item.providerId) ?: return false
-        mutateItem(downloadId) { current ->
-            current.copy(status = DownloadStatus.Downloading, errorMessage = null)
-        }
-        if (activeJobs[downloadId] == null) {
-            val active = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return false
-            startDownload(active, provider)
-        }
-        return true
+        val profileId = loadedProfileId
+        publish(
+            _uiState.value.items.map { item ->
+                if (item.status != DownloadStatus.Failed || !item.retryAutomatically) return@map item
+                item.copy(status = DownloadStatus.Queued, errorMessage = null, retryAutomatically = false)
+            },
+        )
+        persist()
+        queue.work(isCurrent = { loadedProfileId == profileId })
+        val canGoOnLater = loadedProfileId == profileId &&
+            _uiState.value.items.any { it.status == DownloadStatus.Failed && it.retryAutomatically }
+        return if (canGoOnLater) DownloadQueueResult.TryAgainLater else DownloadQueueResult.Done
     }
 
-    /** See [DownloadsRepository.keepRunningForWorker]. */
-    internal fun keepRunningForWorker(downloadId: String): DownloadStatus? {
-        if (statusForWorker(downloadId) == DownloadStatus.Queued) runDownloadForWorker(downloadId)
-        return statusForWorker(downloadId)
-    }
-
-    private fun statusForWorker(downloadId: String): DownloadStatus? {
-        ensureLoaded()
-        return _uiState.value.items.firstOrNull { it.id == downloadId }?.status
-    }
+    /** See [DownloadsRepository.belongsToAnotherProfile]. */
+    internal fun belongsToAnotherProfile(profileId: Int): Boolean =
+        loadedProfileId.let { it != null && it != profileId }
 
     fun pauseActiveDownloads() {
         ensureLoaded()
         _uiState.value.items
             .filter { it.status == DownloadStatus.Downloading || it.status == DownloadStatus.Queued }
+            .sortedBy { it.status == DownloadStatus.Downloading }
             .map { it.id }
             .forEach(::pauseDownload)
     }
@@ -178,6 +187,11 @@ object MangaDownloadsRepository {
             .filter { it.status == DownloadStatus.Paused }
             .map { it.id }
             .forEach(::resumeDownload)
+    }
+
+    internal fun retryIfFailed(downloadId: String) {
+        ensureLoaded()
+        if (_uiState.value.items.any { it.id == downloadId && it.status == DownloadStatus.Failed }) retryDownload(downloadId)
     }
 
     fun retryFailedDownloads() {
@@ -192,10 +206,10 @@ object MangaDownloadsRepository {
         ensureLoaded()
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
         activeJobs.remove(downloadId)?.cancel()
-        DownloadBackgroundExecution.cancel(ProfileRepository.activeProfileId, downloadId, DownloadWorkKind.MANGA)
         removeLocalPages(item)
         publish(_uiState.value.items.filterNot { it.id == downloadId })
         persist()
+        queue.advance()
     }
 
     fun localPageUris(item: MangaDownloadItem): List<String> {
@@ -281,12 +295,13 @@ object MangaDownloadsRepository {
                     current.copy(
                         status = DownloadStatus.Failed,
                         errorMessage = error.message ?: "Manga download failed.",
+                        retryAutomatically = true,
                         updatedAtEpochMs = DownloadsClock.nowEpochMs(),
                     )
                 }
             } finally {
                 if (isCurrentJob()) activeJobs.remove(item.id)
-                pumpQueue()
+                queue.advance()
             }
         }
         activeJobs[item.id] = job
@@ -299,37 +314,25 @@ object MangaDownloadsRepository {
     }
 
     private fun loadFromDisk() {
-        hasLoaded = true
+        loadedProfileId = ProfileRepository.activeProfileId
         val payload = DownloadsStorage.loadMangaPayload().orEmpty().trim()
         val loaded = if (payload.isBlank()) emptyList() else MangaDownloadsCodec.decodeItems(payload)
         val normalized = loaded.map { item ->
-            if (item.status == DownloadStatus.Downloading) {
-                item.copy(status = DownloadStatus.Queued, errorMessage = null)
+            if (item.status == DownloadStatus.Downloading || (item.status == DownloadStatus.Failed && item.retryAutomatically)) {
+                item.copy(status = DownloadStatus.Queued, errorMessage = null, retryAutomatically = false)
             } else {
                 item
             }
         }
         _uiState.value = MangaDownloadsUiState(normalized)
         if (normalized != loaded) persist()
-        pumpQueue()
+        queue.advance()
     }
 
-    private fun pumpQueue() {
-        if (!hasLoaded) return
-        if (DownloadBackgroundExecution.isSupported) {
-            _uiState.value.items
-                .filter { it.status == DownloadStatus.Queued }
-                .forEach { queued ->
-                    DownloadBackgroundExecution.schedule(
-                        profileId = ProfileRepository.activeProfileId,
-                        downloadId = queued.id,
-                        kind = DownloadWorkKind.MANGA,
-                    )
-                }
-            return
-        }
+    private fun startNextDownloads(): Unit = synchronized(queueLock) {
+        if (!hasLoaded) return@synchronized
         val availableSlots = (MAX_CONCURRENT_DOWNLOADS - activeJobs.size).coerceAtLeast(0)
-        if (availableSlots == 0) return
+        if (availableSlots == 0) return@synchronized
 
         _uiState.value.items
             .filter { it.status == DownloadStatus.Queued }

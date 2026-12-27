@@ -52,7 +52,7 @@ internal actual object DownloadsPlatformDownloader {
         request: DownloadPlatformRequest,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
         onSuccess: (localFileUri: String, totalBytes: Long?) -> Unit,
-        onFailure: (message: String, canRetryAutomatically: Boolean) -> Unit,
+        onFailure: (message: String, reason: DownloadFailureReason) -> Unit,
     ): DownloadsTaskHandle {
         val job = SupervisorJob()
         val scope = CoroutineScope(job + Dispatchers.IO)
@@ -64,7 +64,10 @@ internal actual object DownloadsPlatformDownloader {
         runs.launch(scope, request.destinationFileName) {
             val context = appContext
             if (context == null) {
-                onFailure(runBlocking { getString(Res.string.downloads_error_not_initialized) }, true)
+                onFailure(
+                    runBlocking { getString(Res.string.downloads_error_not_initialized) },
+                    DownloadFailureReason.Connection,
+                )
                 return@launch
             }
 
@@ -82,6 +85,7 @@ internal actual object DownloadsPlatformDownloader {
                         headers = effectiveHeaders,
                         files = files,
                         onProgress = onProgress,
+                        onlySameVideo = request.renewed?.onlySameVideo == true,
                     )
                     // Paused right here: the record stays, so resuming finds the finished file.
                     ensureActive()
@@ -108,6 +112,24 @@ internal actual object DownloadsPlatformDownloader {
                 var httpRequest = buildRequest(if (attemptedRangeRequest) resumeFromBytes else null)
                 var response = execute(httpRequest)
 
+                // Another link can lead to another file, and only the size can tell. Never join two of them.
+                val renewed = request.renewed
+                if (attemptedRangeRequest && renewed != null && response.isSuccessful) {
+                    val size = if (response.code == 206) {
+                        parseContentRangeTotal(response.header("Content-Range"))
+                    } else {
+                        response.body.contentLength()
+                    }
+                    if (size == null || size != renewed.totalBytes) {
+                        response.close()
+                        if (renewed.onlySameVideo) throw DownloadFailure.OtherVideo()
+                        resumeFromBytes = 0L
+                        attemptedRangeRequest = false
+                        httpRequest = buildRequest(null)
+                        response = execute(httpRequest)
+                    }
+                }
+
                 if (attemptedRangeRequest && response.code == 416) {
                     response.close()
                     tempFile.delete()
@@ -118,9 +140,9 @@ internal actual object DownloadsPlatformDownloader {
                 }
 
                 if (attemptedRangeRequest && response.code == 403) {
-                    // Some CDNs reject Range requests outright; retry the full body without it.
+                    // Some CDNs reject Range requests outright; retry the full body without it. What is saved
+                    // stays until that works, because the link can also have stopped working altogether.
                     response.close()
-                    tempFile.delete()
                     resumeFromBytes = 0L
                     attemptedRangeRequest = false
                     httpRequest = buildRequest(null)
@@ -128,6 +150,9 @@ internal actual object DownloadsPlatformDownloader {
                 }
 
                 response.use { response ->
+                    if (response.code.isRefusedDownloadStatus) {
+                        throw DownloadFailure.LinkExpired(DownloadHttpException(response.code))
+                    }
                     if (!response.isSuccessful) {
                         error(
                             runBlocking {
@@ -189,7 +214,7 @@ internal actual object DownloadsPlatformDownloader {
             } catch (error: Throwable) {
                 // Pausing cancels the request, which surfaces here as a network error.
                 ensureActive()
-                onFailure(error.downloadFailureMessage(), error.canRetryDownloadAutomatically)
+                onFailure(error.downloadFailureMessage(), error.downloadFailureReason)
             }
         }
 

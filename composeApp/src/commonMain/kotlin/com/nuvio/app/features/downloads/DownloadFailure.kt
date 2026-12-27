@@ -1,9 +1,11 @@
 package com.nuvio.app.features.downloads
 
+import com.nuvio.app.features.streams.runCatchingUnlessCancelled
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.download_failed
 import nuvio.composeapp.generated.resources.downloads_error_connection_lost
 import nuvio.composeapp.generated.resources.downloads_error_link_expired
+import nuvio.composeapp.generated.resources.downloads_error_separate_audio
 import nuvio.composeapp.generated.resources.downloads_error_storage_full
 import org.jetbrains.compose.resources.getString
 
@@ -26,19 +28,50 @@ internal sealed class DownloadFailure(message: String?, cause: Throwable? = null
     class StorageFull(cause: Throwable) : DownloadFailure(cause.message, cause)
 
     class Unsupported(message: String) : DownloadFailure(message)
+
+    /** The sound is a stream of its own, in a format that can't be joined to the video. */
+    class SeparateAudio(cause: Throwable) : DownloadFailure(cause.message, cause)
+
+    /** A renewed link leads to another video than the part that is already saved. */
+    class OtherVideo : DownloadFailure("The link leads to another video")
 }
 
-/** Only a lost connection can fix itself. Everything else needs the user before a retry can work. */
-internal val Throwable.canRetryDownloadAutomatically: Boolean
-    get() = this !is DownloadFailure || this is DownloadFailure.ConnectionLost
+/** What has to happen before a failed download can go on. */
+internal enum class DownloadFailureReason {
+    /** Only a lost connection can fix itself. */
+    Connection,
 
-internal suspend fun Throwable.downloadFailureMessage(): String = when (this) {
+    /** Another link to the same video. */
+    Link,
+
+    /** Something that only the user can do, such as freeing up storage. */
+    User,
+}
+
+internal val Throwable.downloadFailureReason: DownloadFailureReason
+    get() = when (this) {
+        !is DownloadFailure, is DownloadFailure.ConnectionLost -> DownloadFailureReason.Connection
+        is DownloadFailure.LinkExpired, is DownloadFailure.OtherVideo -> DownloadFailureReason.Link
+        else -> DownloadFailureReason.User
+    }
+
+/** True for an answer that asking for longer won't change. Timeouts and overload are not refusals. */
+internal val Int.isRefusedDownloadStatus: Boolean
+    get() = this in 400..499 && this !in setOf(408, 425, 429)
+
+/** A text that can't be loaded must never keep a download from being marked as failed. */
+internal suspend fun Throwable.downloadFailureMessage(): String =
+    runCatchingUnlessCancelled { localizedDownloadFailure() }.getOrElse { message.orEmpty() }
+
+private suspend fun Throwable.localizedDownloadFailure(): String = when (this) {
     is DownloadFailure.ConnectionLost -> getString(Res.string.downloads_error_connection_lost)
     is DownloadFailure.LinkExpired -> {
         val message = getString(Res.string.downloads_error_link_expired)
         val status = (cause as? DownloadHttpException)?.statusCode
         if (status == null) message else "$message (HTTP $status)"
     }
+    is DownloadFailure.OtherVideo -> getString(Res.string.downloads_error_link_expired)
+    is DownloadFailure.SeparateAudio -> getString(Res.string.downloads_error_separate_audio)
     is DownloadFailure.StorageFull -> getString(Res.string.downloads_error_storage_full)
     else -> message?.takeIf { it.isNotBlank() } ?: getString(Res.string.download_failed)
 }

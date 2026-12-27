@@ -25,6 +25,8 @@ data class MangaDownloadItem(
     val status: DownloadStatus,
     val totalPages: Int = 0,
     val errorMessage: String? = null,
+    /** See [DownloadItem.retryAutomatically]. */
+    val retryAutomatically: Boolean = false,
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
 ) {
