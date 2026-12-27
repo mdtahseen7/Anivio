@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -19,9 +20,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
@@ -33,11 +31,8 @@ import com.nuvio.app.core.build.AppVersionConfig
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.NuvioSurfaceCard
-import com.nuvio.app.features.discord.DiscordAuth
-import com.nuvio.app.features.discord.DiscordUser
-import coil3.compose.AsyncImage
-import kotlinx.coroutines.delay
 import nuvio.composeapp.generated.resources.*
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -69,15 +64,6 @@ internal fun LazyListScope.aboutContent(
 private fun AboutBody(
     isTablet: Boolean,
 ) {
-    val ownerProfile = remember { mutableStateOf<DiscordUser?>(null) }
-    LaunchedEffect(Unit) {
-        DiscordAuth.ensureLoaded()
-        while (true) {
-            ownerProfile.value = DiscordAuth.fetchUser(DISCORD_OWNER_ID)
-                ?: DiscordAuth.uiState.value.user?.takeIf { it.id == DISCORD_OWNER_ID }
-            delay(DISCORD_OWNER_REFRESH_INTERVAL_MS)
-        }
-    }
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(if (isTablet) 28.dp else 24.dp),
@@ -111,12 +97,12 @@ private fun AboutBody(
             }
         }
 
-        CreatorSpotlight(owner = ownerProfile.value)
+        CreatorSpotlight()
     }
 }
 
 @Composable
-private fun CreatorSpotlight(owner: DiscordUser?) {
+private fun CreatorSpotlight() {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(28.dp)
     Box(
@@ -135,32 +121,20 @@ private fun CreatorSpotlight(owner: DiscordUser?) {
                 fontWeight = FontWeight.Bold,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
+                Image(
+                    painter = painterResource(Res.drawable.creator_stella),
+                    contentDescription = "Anivio creator profile picture",
                     modifier = Modifier
                         .size(82.dp)
-                        .clip(CircleShape)
-                        .background(colors.surface.copy(alpha = 0.86f))
-                        .border(2.dp, colors.primary.copy(alpha = 0.72f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    owner?.avatarUrl?.let { avatarUrl ->
-                        AsyncImage(
-                            model = avatarUrl,
-                            contentDescription = "Anivio creator profile picture",
-                            modifier = Modifier.size(78.dp).clip(CircleShape),
-                            contentScale = ContentScale.Crop,
-                        )
-                    } ?: Text(
-                        text = "MT",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.primary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                        .border(2.dp, colors.primary.copy(alpha = 0.72f), CircleShape)
+                        .padding(2.dp)
+                        .clip(CircleShape),
+                    contentScale = ContentScale.Crop,
+                )
                 Spacer(modifier = Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
-                        text = owner?.globalName ?: owner?.username ?: "Md Tahseen Hussain",
+                        text = stringResource(Res.string.about_author_title),
                         style = MaterialTheme.typography.titleLarge,
                         color = colors.onSurface,
                         fontWeight = FontWeight.Bold,
@@ -181,6 +155,3 @@ private fun CreatorSpotlight(owner: DiscordUser?) {
         }
     }
 }
-
-private const val DISCORD_OWNER_ID = "1015817994292711608"
-private const val DISCORD_OWNER_REFRESH_INTERVAL_MS = 5 * 60 * 1_000L
