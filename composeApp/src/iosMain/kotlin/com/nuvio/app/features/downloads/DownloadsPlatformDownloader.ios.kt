@@ -76,7 +76,7 @@ internal actual object DownloadsPlatformDownloader {
         request: DownloadPlatformRequest,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
         onSuccess: (localFileUri: String, totalBytes: Long?) -> Unit,
-        onFailure: (message: String, canRetryAutomatically: Boolean) -> Unit,
+        onFailure: (message: String, reason: DownloadFailureReason) -> Unit,
     ): DownloadsTaskHandle {
         val job = SupervisorJob()
         val scope = CoroutineScope(job + Dispatchers.Default)
@@ -97,6 +97,7 @@ internal actual object DownloadsPlatformDownloader {
                         headers = effectiveHeaders,
                         files = files,
                         onProgress = onProgress,
+                        onlySameVideo = request.renewed?.onlySameVideo == true,
                     )
                     val localFileUri = NSURL.fileURLWithPath(destinationPath).absoluteString ?: "file://$destinationPath"
                     // Paused right here: the record stays, so resuming finds the finished file.
@@ -108,6 +109,12 @@ internal actual object DownloadsPlatformDownloader {
                 }
 
                 var resumeFromBytes = fileSizeOrNull(tempPath)?.coerceAtLeast(0L) ?: 0L
+
+                // Another link can lead to another file, so nothing of the old one is kept.
+                if (request.renewed != null && resumeFromBytes > 0L) {
+                    if (request.renewed.onlySameVideo) throw DownloadFailure.OtherVideo()
+                    resumeFromBytes = 0L
+                }
 
                 var attemptedRangeRequest = resumeFromBytes > 0L
                 var result = performDownloadRequest(
@@ -136,8 +143,8 @@ internal actual object DownloadsPlatformDownloader {
                 }
 
                 if (attemptedRangeRequest && result.statusCode == 403) {
-                    // Some CDNs reject Range requests outright; retry the full body without it.
-                    removePathIfExists(tempPath)
+                    // Some CDNs reject Range requests outright; retry the full body without it. What is saved
+                    // stays until that works, because the link can also have stopped working altogether.
                     resumeFromBytes = 0L
                     attemptedRangeRequest = false
                     result = performDownloadRequest(
@@ -151,6 +158,9 @@ internal actual object DownloadsPlatformDownloader {
                     )
                 }
 
+                if (result.statusCode.isRefusedDownloadStatus) {
+                    throw DownloadFailure.LinkExpired(DownloadHttpException(result.statusCode))
+                }
                 if (result.statusCode !in 200..299) {
                     error(runBlocking { getString(Res.string.network_request_failed_http, result.statusCode) })
                 }
@@ -182,7 +192,7 @@ internal actual object DownloadsPlatformDownloader {
             } catch (error: Throwable) {
                 // Pausing cancels the request, which surfaces here as a network error.
                 ensureActive()
-                onFailure(error.downloadFailureMessage(), error.canRetryDownloadAutomatically)
+                onFailure(error.downloadFailureMessage(), error.downloadFailureReason)
             }
         }
 

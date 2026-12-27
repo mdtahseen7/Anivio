@@ -15,6 +15,9 @@ internal interface HlsDownloadFiles {
      */
     fun writePartial(offset: Long, bytes: ByteArray)
 
+    /** Replaces [bytes] at [offset] of the partial video, without ending the file there. */
+    fun patchPartial(offset: Long, bytes: ByteArray)
+
     fun truncatePartial(length: Long)
 
     fun readRecord(): String?
@@ -53,15 +56,25 @@ internal data class HlsDownloadRecord(
     val lastSegment: SavedPiece? = null,
     val estimatedTotalBytes: Long? = null,
     val complete: Boolean = false,
+    /** Only for a video whose sound comes from streams of its own. */
+    val separateAudio: SavedAudio? = null,
 ) {
+    /** [sourceSha256] is the hash of the segment as the server sent it, where that isn't what was saved. */
     @Serializable
-    data class SavedPiece(val offset: Long, val length: Int, val sha256: String)
+    data class SavedPiece(val offset: Long, val length: Int, val sha256: String, val sourceSha256: String? = null) {
+        val segmentSha256: String get() = sourceSha256 ?: sha256
+    }
 
-    fun plusInitialization(bytes: ByteArray): HlsDownloadRecord =
-        copy(initialization = pieceOf(bytes), savedBytes = savedBytes + bytes.size)
+    @Serializable
+    data class SavedAudio(val cursors: List<HlsAudioCursor>, val index: HlsReservedIndex? = null)
 
-    fun plusSegment(bytes: ByteArray, totalSegments: Int): HlsDownloadRecord {
-        val piece = pieceOf(bytes)
+    /** [reserved] follows [bytes] in the file. It isn't part of the piece, because it changes at the end. */
+    fun plusInitialization(bytes: ByteArray, reserved: ByteArray? = null): HlsDownloadRecord =
+        copy(initialization = pieceOf(bytes), savedBytes = savedBytes + bytes.size + (reserved?.size ?: 0))
+
+    /** [source] is the video segment that [bytes] was made from, where the two differ. */
+    fun plusSegment(bytes: ByteArray, totalSegments: Int, source: ByteArray = bytes): HlsDownloadRecord {
+        val piece = pieceOf(bytes).copy(sourceSha256 = if (source === bytes) null else sha256Hex(source))
         val segmentCount = savedSegments + 1
         val byteCount = savedBytes + bytes.size
         val otherBytes = initialization?.length ?: 0

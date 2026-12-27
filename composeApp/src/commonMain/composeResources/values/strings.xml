@@ -1961,6 +1961,8 @@
     <string name="downloads_live_downloading">Downloading %1$s • %2$s</string>
     <string name="downloads_live_downloading_with_total">Downloading %1$s • %2$s / %3$s</string>
     <string name="downloads_live_failed">Download failed</string>
+    <string name="downloads_live_queue">Downloading: %1$d</string>
+    <string name="downloads_live_queue_waiting">Downloading: %1$d • Waiting: %2$d</string>
     <string name="downloads_live_paused">Paused %1$s</string>
     <string name="library_remove_confirm">Remove</string>
     <string name="library_remove_from_list_message">Remove %1$s from %2$s?</string>
@@ -2175,6 +2177,7 @@
     <string name="downloads_error_open_partial_failed">Failed to open partial download file</string>
     <string name="downloads_error_partial_not_open">Partial download file is not open</string>
     <string name="downloads_error_request_failed">Download request failed</string>
+    <string name="downloads_error_separate_audio">Anivio can&apos;t save the sound of this source. Pick another source to download it.</string>
     <string name="downloads_error_storage_full">Not enough storage. Your progress is saved, so free up some space and retry.</string>
     <string name="downloads_error_write_partial_failed">Failed to write partial download file</string>
     <string name="anilist_source_name">AniList</string>

@@ -20,6 +20,7 @@ import kotlin.math.abs
 
 internal actual object DownloadsLiveStatusPlatform {
     private const val channelId = "downloads_live_status"
+    private const val firstQueueNotificationId = 0x616E69
     private const val notificationsPrefName = "nuvio_download_live_notifications"
     private const val trackedDownloadIdsKey = "tracked_download_ids"
 
@@ -41,9 +42,9 @@ internal actual object DownloadsLiveStatusPlatform {
             .orEmpty()
             .toMutableSet()
 
+        // Those that wait are only counted, or a season would fill the screen.
         val activeItems = items.filter { item ->
             item.status == DownloadStatus.Downloading ||
-                item.status == DownloadStatus.Queued ||
                 item.status == DownloadStatus.Paused ||
                 item.status == DownloadStatus.Failed
         }
@@ -81,8 +82,39 @@ internal actual object DownloadsLiveStatusPlatform {
             .apply()
     }
 
-    private fun buildNotification(context: Context, item: DownloadItem): android.app.Notification {
-        val subtitle = buildSubtitle(item)
+    fun queueNotificationId(kind: DownloadWorkKind): Int = firstQueueNotificationId + kind.ordinal
+
+    private fun groupKey(kind: DownloadWorkKind): String = "downloads_${kind.name.lowercase()}"
+
+    /** Says how a whole queue is doing. Android wants one while downloads run in the background. */
+    fun queueNotification(context: Context, kind: DownloadWorkKind, counts: DownloadCounts): android.app.Notification {
+        val text = runBlocking {
+            if (counts.waiting == 0) {
+                getString(Res.string.downloads_live_queue, counts.downloading)
+            } else {
+                getString(Res.string.downloads_live_queue_waiting, counts.downloading, counts.waiting)
+            }
+        }
+        return NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(com.nuvio.app.R.drawable.ic_notification_small)
+            .setContentTitle(runBlocking { getString(Res.string.downloads_channel_name) })
+            .setContentText(text.takeIf { counts != DownloadCounts() })
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setContentIntent(openDownloadsIntent(context, queueNotificationId(kind)))
+            .setGroup(groupKey(kind))
+            .setGroupSummary(true)
+            .build()
+    }
+
+    fun updateQueueNotification(context: Context, kind: DownloadWorkKind, counts: DownloadCounts) {
+        if (counts == DownloadCounts() || !canPostNotifications(context)) return
+        NotificationManagerCompat.from(context).notify(queueNotificationId(kind), queueNotification(context, kind, counts))
+    }
+
+    private fun openDownloadsIntent(context: Context, requestCode: Int): PendingIntent {
         val launchIntent = Intent().apply {
             component = AppIconPlatform.currentLauncherComponent(context)
             action = Intent.ACTION_VIEW
@@ -91,12 +123,16 @@ internal actual object DownloadsLiveStatusPlatform {
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
-        val launchPendingIntent = PendingIntent.getActivity(
+        return PendingIntent.getActivity(
             context,
-            notificationId(item.id),
+            requestCode,
             launchIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+    }
+
+    private fun buildNotification(context: Context, item: DownloadItem): android.app.Notification {
+        val subtitle = buildSubtitle(item)
 
         val notificationBuilder = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(com.nuvio.app.R.drawable.ic_notification_small)
@@ -104,8 +140,9 @@ internal actual object DownloadsLiveStatusPlatform {
             .setContentText(subtitle)
             .setStyle(NotificationCompat.BigTextStyle().bigText(subtitle))
             .setOnlyAlertOnce(true)
-            .setContentIntent(launchPendingIntent)
+            .setContentIntent(openDownloadsIntent(context, notificationId(item.id)))
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setGroup(groupKey(DownloadWorkKind.ANIME))
 
         when (item.status) {
             DownloadStatus.Queued -> {

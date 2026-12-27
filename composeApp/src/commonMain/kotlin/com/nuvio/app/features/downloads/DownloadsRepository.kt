@@ -7,10 +7,12 @@ import com.nuvio.app.features.settings.IncognitoModeRepository
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,8 +29,11 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
 object DownloadsRepository {
-    private const val MAX_CONCURRENT_DOWNLOADS = 2
+    private const val MAX_CONCURRENT_DOWNLOADS = 3
     private const val PLAYBACK_CHECK_MS = 2_000L
+
+    /** Enough for links that only last minutes, and an end to a source that never works for long. */
+    private const val MAX_LINK_RENEWALS = 40
     private val _uiState = MutableStateFlow(DownloadsUiState())
     val uiState: StateFlow<DownloadsUiState> = _uiState.asStateFlow()
 
@@ -37,10 +42,18 @@ object DownloadsRepository {
     // subtitle saving mid-flight ("rememberCoroutineScope left the composition").
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    // Downloads start and end on several threads, so the queue and its handles are only touched under this lock.
+    private val queueLock = SynchronizedObject()
     private val activeHandles = mutableMapOf<String, DownloadsTaskHandle>()
-
-    // Failed downloads that need the user first, such as a new link or free storage.
-    private val waitingForUser = MutableStateFlow<Set<String>>(emptySet())
+    private val linkRenewals = mutableMapOf<String, DownloadLinkRenewal>()
+    private val queue = DownloadQueue(
+        kind = DownloadWorkKind.ANIME,
+        hasQueued = { _uiState.value.items.any { it.status == DownloadStatus.Queued } },
+        hasUnfinished = {
+            _uiState.value.items.any { it.status == DownloadStatus.Queued || it.status == DownloadStatus.Downloading }
+        },
+        startNext = ::startNextDownloads,
+    )
     private var loadedProfileId: Int? = null
     private var nextDownloadOrdinal = 0L
 
@@ -59,17 +72,34 @@ object DownloadsRepository {
     }
 
     fun onProfileChanged() {
-        activeHandles.values.forEach(DownloadsTaskHandle::cancel)
-        activeHandles.clear()
+        stopAll()
         loadFromDisk()
     }
 
     fun clearLocalState() {
-        activeHandles.values.forEach(DownloadsTaskHandle::cancel)
-        activeHandles.clear()
+        stopAll()
         loadedProfileId = null
         _uiState.value = DownloadsUiState()
         notifyLiveStatusPlatform()
+    }
+
+    private fun stopAll() = synchronized(queueLock) {
+        activeHandles.values.forEach(DownloadsTaskHandle::cancel)
+        activeHandles.clear()
+        linkRenewals.clear()
+    }
+
+    private fun stop(downloadId: String) = synchronized(queueLock) {
+        activeHandles.remove(downloadId)?.cancel()
+        linkRenewals.remove(downloadId)
+        Unit
+    }
+
+    /** For a download that ended by itself. */
+    private fun freeSlot(downloadId: String) = synchronized(queueLock) {
+        activeHandles.remove(downloadId)
+        linkRenewals.remove(downloadId)
+        Unit
     }
 
     fun findPlayableDownloadByVideoId(videoId: String?): DownloadItem? {
@@ -232,8 +262,7 @@ object DownloadsRepository {
         val existing = _uiState.value.items.firstOrNull { it.logicalContentKey == logicalKey }
         if (existing != null) {
             replacedExisting = true
-            activeHandles.remove(existing.id)?.cancel()
-            DownloadBackgroundExecution.cancel(ProfileRepository.activeProfileId, existing.id, DownloadWorkKind.ANIME)
+            stop(existing.id)
             if (existing.canContinueFrom(sourceUrl)) {
                 continuedFileName = existing.fileName
             }
@@ -291,7 +320,7 @@ object DownloadsRepository {
 
         updateItems { items -> listOf(item) + items }
         persist()
-        pumpQueue()
+        queue.advance()
 
         return if (replacedExisting) {
             DownloadEnqueueResult.Replaced
@@ -305,8 +334,6 @@ object DownloadsRepository {
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
         if (item.status != DownloadStatus.Downloading && item.status != DownloadStatus.Queued) return
 
-        activeHandles.remove(downloadId)?.cancel()
-        DownloadBackgroundExecution.cancel(ProfileRepository.activeProfileId, downloadId, DownloadWorkKind.ANIME)
         mutateItem(downloadId) { current ->
             current.copy(
                 status = DownloadStatus.Paused,
@@ -314,12 +341,16 @@ object DownloadsRepository {
                 errorMessage = null,
             )
         }
+        stop(downloadId)
+        queue.advance()
     }
 
     fun pauseActiveDownloads() {
         ensureLoaded()
         _uiState.value.items
             .filter { it.status == DownloadStatus.Downloading || it.status == DownloadStatus.Queued }
+            // The waiting ones first, or each would start as soon as the one before it is paused.
+            .sortedBy { it.status == DownloadStatus.Downloading }
             .map { it.id }
             .forEach(::pauseDownload)
     }
@@ -330,6 +361,11 @@ object DownloadsRepository {
             .filter { it.status == DownloadStatus.Paused }
             .map { it.id }
             .forEach(::resumeDownload)
+    }
+
+    internal fun retryIfFailed(downloadId: String) {
+        ensureLoaded()
+        if (_uiState.value.items.any { it.id == downloadId && it.status == DownloadStatus.Failed }) retryDownload(downloadId)
     }
 
     fun retryFailedDownloads() {
@@ -345,21 +381,17 @@ object DownloadsRepository {
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
         if (item.status != DownloadStatus.Paused && item.status != DownloadStatus.Failed) return
 
-        waitingForUser.update { it - downloadId }
-        // A failed download can still have a scheduled retry that is waiting for its next turn, and
-        // scheduling again would keep that one. Drop it, so this retry starts right away.
-        DownloadBackgroundExecution.cancel(ProfileRepository.activeProfileId, downloadId, DownloadWorkKind.ANIME)
-
         val reset = item.copy(
             status = DownloadStatus.Queued,
             errorMessage = null,
+            retryAutomatically = false,
             localFileUri = null,
             updatedAtEpochMs = DownloadsClock.nowEpochMs(),
         )
 
         replaceItem(reset)
         persist()
-        pumpQueue()
+        queue.advance()
     }
 
     fun retryDownload(downloadId: String) {
@@ -406,7 +438,7 @@ object DownloadsRepository {
                 }
                 persist()
                 onStarted()
-                pumpQueue()
+                queue.advance()
             } finally {
                 restartingIds.update { it - downloadId }
             }
@@ -440,47 +472,39 @@ object DownloadsRepository {
     private fun DownloadedSubtitle.isSaved(): Boolean =
         DownloadsPlatformDownloader.resolveLocalFileUri(localFileUri, destinationFileName = "") != null
 
-    internal fun runDownloadForWorker(downloadId: String): Boolean {
+    /** Downloads everything that waits, a few at a time, for as long as the caller lets it. */
+    internal suspend fun workThroughQueue(): DownloadQueueResult {
         ensureLoaded()
-        val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return false
-        if (item.status == DownloadStatus.Completed) return true
-        if (item.status != DownloadStatus.Downloading) {
-            replaceItem(item.copy(status = DownloadStatus.Downloading, errorMessage = null))
-            persist()
+        val profileId = loadedProfileId
+        updateItems { items ->
+            items.map { item ->
+                if (item.status != DownloadStatus.Failed || !item.isInterrupted) return@map item
+                item.copy(status = DownloadStatus.Queued, errorMessage = null, retryAutomatically = false)
+            }
         }
-        val active = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return false
-        if (activeHandles[downloadId] == null) startDownload(active)
-        return true
+        persist()
+        queue.work(isCurrent = { loadedProfileId == profileId })
+        if (loadedProfileId != profileId) return DownloadQueueResult.Done
+        // Saving to the public folder is part of the work: without a worker the app may be closed.
+        moveFinishedDownloads().join()
+        val canGoOnLater = _uiState.value.items.any { it.status == DownloadStatus.Failed && it.retryAutomatically }
+        return if (canGoOnLater) DownloadQueueResult.TryAgainLater else DownloadQueueResult.Done
     }
 
-    /**
-     * The status of a download whose worker is still waiting for it to end. Opening a profile loads the
-     * list again and puts running downloads back in the queue. Their worker stays, so scheduling them does
-     * nothing, and only that worker can start them again.
-     */
-    internal fun keepRunningForWorker(downloadId: String): DownloadStatus? {
-        if (statusForWorker(downloadId) == DownloadStatus.Queued) runDownloadForWorker(downloadId)
-        return statusForWorker(downloadId)
-    }
-
-    private fun statusForWorker(downloadId: String): DownloadStatus? {
-        ensureLoaded()
-        return _uiState.value.items.firstOrNull { it.id == downloadId }?.status
-    }
-
-    /** False when a failed download can't succeed until the user does something about it. */
-    internal fun canRetryAutomatically(downloadId: String): Boolean = downloadId !in waitingForUser.value
+    /** True when the app is open with another profile, whose downloads must not be mixed with those of [profileId]. */
+    internal fun belongsToAnotherProfile(profileId: Int): Boolean =
+        loadedProfileId.let { it != null && it != profileId }
 
     fun cancelDownload(downloadId: String) {
         ensureLoaded()
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
 
-        activeHandles.remove(downloadId)?.cancel()
-        DownloadBackgroundExecution.cancel(ProfileRepository.activeProfileId, downloadId, DownloadWorkKind.ANIME)
         // Gone from the list first, so that nothing saves the files again while they are being deleted.
         updateItems { items -> items.filterNot { it.id == downloadId } }
         persist()
+        stop(downloadId)
         deleteFiles(item)
+        queue.advance()
     }
 
     private fun deleteFiles(item: DownloadItem, newSubtitles: List<DownloadedSubtitle> = emptyList()) {
@@ -654,10 +678,11 @@ object DownloadsRepository {
         var shouldPersistNormalized = false
         val normalized = DownloadsCodec.decodeItems(payload)
             .map { item ->
-                val statusNormalized = if (item.status == DownloadStatus.Downloading) {
+                val statusNormalized = if (item.isInterrupted) {
                     item.copy(
                         status = DownloadStatus.Queued,
                         errorMessage = null,
+                        retryAutomatically = false,
                     )
                 } else {
                     item
@@ -677,30 +702,15 @@ object DownloadsRepository {
         }
         refreshMissingFiles()
         moveFinishedDownloads()
-        pumpQueue()
+        queue.advance()
     }
 
-    private fun pumpQueue() {
-        if (loadedProfileId == null) return
-        if (DownloadBackgroundExecution.isSupported) {
-            _uiState.value.items
-                .filter { it.status == DownloadStatus.Queued }
-                .forEach { queued ->
-                    DownloadBackgroundExecution.schedule(
-                        profileId = ProfileRepository.activeProfileId,
-                        downloadId = queued.id,
-                        kind = DownloadWorkKind.ANIME,
-                    )
-                }
-            return
-        }
-        val availableSlots = (MAX_CONCURRENT_DOWNLOADS - activeHandles.size).coerceAtLeast(0)
-        if (availableSlots == 0) return
-
+    private fun startNextDownloads() = synchronized(queueLock) {
+        if (loadedProfileId == null) return@synchronized
         _uiState.value.items
             .filter { it.status == DownloadStatus.Queued }
             .sortedWith(compareBy<DownloadItem> { it.createdAtEpochMs }.thenBy { it.id })
-            .take(availableSlots)
+            .take((MAX_CONCURRENT_DOWNLOADS - activeHandles.size).coerceAtLeast(0))
             .forEach { queued ->
                 mutateItem(queued.id) { current ->
                     current.copy(
@@ -709,16 +719,17 @@ object DownloadsRepository {
                         errorMessage = null,
                     )
                 }
-                val active = _uiState.value.items.firstOrNull { it.id == queued.id } ?: return@forEach
-                startDownload(active)
+                startDownload(queued)
             }
     }
 
-    private fun startDownload(item: DownloadItem) {
+    /** With [link], the download goes on from there instead of its own link, and keeps it once it works. */
+    private fun startDownload(item: DownloadItem, link: RenewedLink? = null) {
         val request = DownloadPlatformRequest(
-            sourceUrl = item.sourceUrl,
-            sourceHeaders = item.sourceHeaders,
+            sourceUrl = link?.sourceUrl ?: item.sourceUrl,
+            sourceHeaders = link?.sourceHeaders ?: item.sourceHeaders,
             destinationFileName = item.fileName,
+            renewed = link?.let { RenewedDownload(it.onlySameVideo, item.totalBytes) },
         )
 
         val handle = DownloadsPlatformDownloader.start(
@@ -729,6 +740,9 @@ object DownloadsRepository {
                         current
                     } else {
                         current.copy(
+                            sourceUrl = request.sourceUrl,
+                            sourceHeaders = request.sourceHeaders,
+                            sourceResponseHeaders = link?.sourceResponseHeaders ?: current.sourceResponseHeaders,
                             downloadedBytes = downloadedBytes.coerceAtLeast(0L),
                             totalBytes = totalBytes?.takeIf { it > 0L },
                             updatedAtEpochMs = DownloadsClock.nowEpochMs(),
@@ -738,7 +752,6 @@ object DownloadsRepository {
                 }
             },
             onSuccess = { localFileUri, totalBytes ->
-                activeHandles.remove(item.id)
                 DownloadSettingsRepository.refreshPublicFolderAccess()
                 val saveToPublicFolder = DownloadSettingsRepository.uiState.value.saveToPublicFolder
                 mutateItem(item.id) { current ->
@@ -763,28 +776,66 @@ object DownloadsRepository {
                     }
                 }
                 _uiState.update { it.copy(missingIds = it.missingIds - item.id) }
+                freeSlot(item.id)
                 moveFinishedDownloads()
-                pumpQueue()
+                queue.advance()
             },
-            onFailure = { message, canRetryAutomatically ->
-                activeHandles.remove(item.id)
-                waitingForUser.update { if (canRetryAutomatically) it - item.id else it + item.id }
-                mutateItem(item.id) { current ->
-                    if (current.status != DownloadStatus.Downloading) {
-                        current
-                    } else {
-                        current.copy(
-                            status = DownloadStatus.Failed,
-                            errorMessage = message.ifBlank { runBlocking { getString(Res.string.download_failed) } },
-                            updatedAtEpochMs = DownloadsClock.nowEpochMs(),
-                        )
-                    }
+            onFailure = { message, reason ->
+                if (reason != DownloadFailureReason.Link || !renewLink(item.id, message)) {
+                    fail(item.id, message, retryAutomatically = reason == DownloadFailureReason.Connection)
                 }
-                pumpQueue()
             },
         )
 
-        activeHandles[item.id] = handle
+        synchronized(queueLock) { activeHandles[item.id] = handle }
+    }
+
+    private fun fail(downloadId: String, message: String, retryAutomatically: Boolean) {
+        mutateItem(downloadId) { current ->
+            if (current.status != DownloadStatus.Downloading) {
+                current
+            } else {
+                current.copy(
+                    status = DownloadStatus.Failed,
+                    errorMessage = message.ifBlank { runBlocking { getString(Res.string.download_failed) } },
+                    retryAutomatically = retryAutomatically,
+                    updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                )
+            }
+        }
+        freeSlot(downloadId)
+        queue.advance()
+    }
+
+    /**
+     * Asks the provider for a new link to the same source and goes on with that. Returns false when that
+     * was tried since the last progress and didn't help. The download keeps its place in the meantime.
+     */
+    private fun renewLink(downloadId: String, message: String): Boolean = synchronized(queueLock) {
+        val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return@synchronized false
+        // Paused or deleted while its last request failed.
+        if (item.status != DownloadStatus.Downloading || downloadId !in activeHandles) return@synchronized true
+        val renewals = linkRenewals[downloadId]?.count ?: 0
+        if (renewals >= MAX_LINK_RENEWALS) return@synchronized false
+        val earlier = linkRenewals[downloadId]?.takeIf { it.savedBytes == item.downloadedBytes }
+
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val links = earlier?.untried ?: DownloadLinkRenewer.findLinks(item)
+            val link = links.firstOrNull()
+            synchronized(queueLock) {
+                ensureActive()
+                if (link != null) {
+                    linkRenewals[downloadId] = DownloadLinkRenewal(item.downloadedBytes, links.drop(1), renewals + 1)
+                    startDownload(item, link)
+                }
+            }
+            if (link == null) fail(downloadId, message, retryAutomatically = false)
+        }
+        activeHandles[downloadId] = object : DownloadsTaskHandle {
+            override fun cancel() = job.cancel()
+        }
+        job.start()
+        true
     }
 
     private fun mutateItem(downloadId: String, transform: (DownloadItem) -> DownloadItem) {
@@ -861,6 +912,10 @@ object DownloadsRepository {
             sourceUrl.isHlsPlaylistUrl() &&
             newSourceUrl.isHlsPlaylistUrl()
 
+    /** Stopped by the connection or by the app being closed, and not by the user. */
+    private val DownloadItem.isInterrupted: Boolean
+        get() = status == DownloadStatus.Downloading || (status == DownloadStatus.Failed && retryAutomatically)
+
     private fun DownloadItem.hasPlayableLocalFile(): Boolean =
         status == DownloadStatus.Completed &&
             DownloadsPlatformDownloader.resolveLocalFileUri(
@@ -893,7 +948,7 @@ private object DownloadsCodec {
         )
 }
 
-private fun sanitizeRequestHeaders(headers: Map<String, String>?): Map<String, String> =
+internal fun sanitizeRequestHeaders(headers: Map<String, String>?): Map<String, String> =
     headers
         .orEmpty()
         .mapNotNull { (key, value) ->
@@ -912,7 +967,7 @@ private fun sanitizeRequestHeaders(headers: Map<String, String>?): Map<String, S
         }
         .toMap()
 
-private fun sanitizeResponseHeaders(headers: Map<String, String>?): Map<String, String> =
+internal fun sanitizeResponseHeaders(headers: Map<String, String>?): Map<String, String> =
     headers
         .orEmpty()
         .mapNotNull { (key, value) ->

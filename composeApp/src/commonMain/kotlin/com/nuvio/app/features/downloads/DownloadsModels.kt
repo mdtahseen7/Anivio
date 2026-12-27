@@ -60,6 +60,8 @@ data class DownloadItem(
     val downloadedBytes: Long = 0L,
     val totalBytes: Long? = null,
     val errorMessage: String? = null,
+    /** Failed because of the connection, so the next chance in the background starts it again. */
+    val retryAutomatically: Boolean = false,
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
 ) {

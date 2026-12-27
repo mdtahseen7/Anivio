@@ -2,9 +2,10 @@ package com.nuvio.app.features.downloads
 
 internal enum class DownloadWorkKind { ANIME, MANGA }
 
-/** Platform scheduler for durable download continuation. Non-Android targets may be a no-op. */
+/** Keeps downloads going while the app is closed. Non-Android targets may be a no-op. */
 internal expect object DownloadBackgroundExecution {
     val isSupported: Boolean
-    fun schedule(profileId: Int, downloadId: String, kind: DownloadWorkKind)
-    fun cancel(profileId: Int, downloadId: String, kind: DownloadWorkKind)
+
+    /** Has the queue of [profileId] worked through as soon as there is a connection, in place of an earlier plan. */
+    fun schedule(profileId: Int, kind: DownloadWorkKind)
 }

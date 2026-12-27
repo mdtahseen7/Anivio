@@ -31,6 +31,14 @@ internal class AndroidHlsDownloadFiles(
         }
     }
 
+    override fun patchPartial(offset: Long, bytes: ByteArray) {
+        RandomAccessFile(partial, "rw").use { file ->
+            file.seek(offset)
+            file.write(bytes)
+            file.fd.sync()
+        }
+    }
+
     override fun truncatePartial(length: Long) {
         RandomAccessFile(partial, "rw").use { it.setLength(length) }
     }
