@@ -2,6 +2,7 @@ package com.nuvio.app.features.profile
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,7 +30,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -54,7 +56,6 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioTypeScale
 import com.nuvio.app.core.ui.prepareArtworkBackdrop
 import com.nuvio.app.core.ui.textVeilFor
-import com.nuvio.app.features.profile.components.LevelRing
 import com.nuvio.app.features.profiles.ProfileEditAvatar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -125,7 +126,7 @@ internal fun ShareCardFrame(layer: GraphicsLayer, modifier: Modifier = Modifier,
     }
 }
 
-/** The top of the profile on a card: the picture in its level ring, the name, and three numbers under them. */
+/** The top of the profile on a card: the picture in a ring, the name, and three numbers under them. */
 @Composable
 internal fun ShareCard(stats: ProfileStats, owner: ShareCardOwner, settings: ProfileShareSettings) {
     val ink = MaterialTheme.nuvio.colors.textPrimary
@@ -146,16 +147,8 @@ internal fun ShareCard(stats: ProfileStats, owner: ShareCardOwner, settings: Pro
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 34.dp, bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            LevelRing(
-                progress = stats.level.progress, ringSize = 98.dp, stroke = 3.6.dp,
-                trackColor = ink.copy(alpha = 0.25f), ringBrush = SolidColor(ink),
-            ) {
-                if (hidden) {
-                    Text(
-                        "${stats.level.level}", style = MaterialTheme.typography.headlineLarge.copy(fontSize = 36.sp, lineHeight = 42.sp, shadow = shadow),
-                        fontWeight = FontWeight.Bold, color = ink, maxLines = 1,
-                    )
-                } else {
+            if (!hidden) {
+                Box(Modifier.size(98.dp).border(3.6.dp, ink, CircleShape), contentAlignment = Alignment.Center) {
                     ProfileEditAvatar(owner.pictureFor(settings.avatarSource), owner.name, owner.color, size = 82.dp)
                 }
             }
@@ -168,10 +161,9 @@ internal fun ShareCard(stats: ProfileStats, owner: ShareCardOwner, settings: Pro
                 measurer.measure(owner.name, nameStyle, maxLines = 1, softWrap = false, density = density).size.width / density.density
             }
             Text(
-                owner.name, Modifier.padding(top = 6.dp),
+                owner.name, Modifier.padding(top = if (hidden) 14.dp else 6.dp),
                 style = nameStyle.copy(fontSize = shareCardNameSize(nameWidth).sp), color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Text(shareCardLine(stats, settings.showRank, levelShown = hidden), style = body, color = ink.copy(alpha = 0.86f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             for (username in listOf(
                 "AniList" to owner.aniListName.takeIf { settings.showAniListUsername },
                 "MAL" to owner.malName.takeIf { settings.showMalUsername },
@@ -193,17 +185,6 @@ internal fun ShareCard(stats: ProfileStats, owner: ShareCardOwner, settings: Pro
             }
         }
     }
-}
-
-/** Level, rank and habit in one line. The level is left out where the ring already shows it. */
-@Composable
-private fun shareCardLine(stats: ProfileStats, showRank: Boolean, levelShown: Boolean): String {
-    val level = when {
-        levelShown -> stats.level.title.takeIf { showRank }
-        showRank -> stringResource(Res.string.profile_share_level_rank, stats.level.level, stats.level.title)
-        else -> stringResource(Res.string.profile_share_level, stats.level.level)
-    }
-    return if (level == null) stats.habit.label else stringResource(Res.string.profile_share_with_habit, level, stats.habit.label)
 }
 
 /** The banner, softly blurred and dark enough for white text, or the profile's own color where there is none. */

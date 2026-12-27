@@ -82,11 +82,6 @@ internal object DiscordAuthRepository : DiscordAuthController {
         }
     }
 
-    override suspend fun fetchUser(userId: String): DiscordUser? {
-        val accountToken = token ?: return null
-        return fetchDiscordUser(accountToken, userId)
-    }
-
     override suspend fun connectWithToken(rawToken: String): Boolean {
         val trimmed = rawToken.trim()
         if (trimmed.isEmpty()) return false

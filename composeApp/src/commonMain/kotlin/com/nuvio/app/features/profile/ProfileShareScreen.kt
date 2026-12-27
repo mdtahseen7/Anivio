@@ -87,7 +87,7 @@ internal fun ProfileShareScreen(stats: ProfileStats, onBack: () -> Unit, modifie
                     ProfileShare.shareImage(
                         image = layer.toImageBitmap(),
                         fileName = "anivio-profile",
-                        caption = getString(Res.string.profile_share_caption, stats.level.level, stats.level.title) + "\n$ANIVIO_WEBSITE_URL",
+                        caption = getString(Res.string.profile_share_caption) + "\n$ANIVIO_WEBSITE_URL",
                     )
                 }.getOrDefault(false)
                 if (!shared) NuvioToastController.show(getString(Res.string.profile_share_failed))
@@ -101,7 +101,7 @@ internal fun ProfileShareScreen(stats: ProfileStats, onBack: () -> Unit, modifie
             ShareCardFrame(
                 layer, Modifier.align(Alignment.CenterHorizontally).padding(start = OpenPagePadding, end = OpenPagePadding, top = 8.dp).widthIn(max = 460.dp),
             ) { ShareCard(stats, owner, settings) }
-            ShareCardOptions(settings, owner, stats.level.title, OpenPagePadding, ProfileShareSettingsRepository::update)
+            ShareCardOptions(settings, owner, OpenPagePadding, ProfileShareSettingsRepository::update)
         }
     }
 }
@@ -112,7 +112,7 @@ internal fun ShareCardSettings(
     settings: ProfileShareSettings,
     onSettingsChange: ((ProfileShareSettings) -> ProfileShareSettings) -> Unit,
 ) {
-    Column { ShareCardOptions(settings, rememberShareCardOwner(), rank = null, sidePadding = 0.dp, onSettingsChange) }
+    Column { ShareCardOptions(settings, rememberShareCardOwner(), sidePadding = 0.dp, onSettingsChange) }
 }
 
 @Composable
@@ -147,8 +147,6 @@ private fun rememberShareCardOwner(): ShareCardOwner {
 internal fun ColumnScope.ShareCardOptions(
     settings: ProfileShareSettings,
     owner: ShareCardOwner,
-    /** The rank there is now, where it is known. */
-    rank: String?,
     sidePadding: Dp,
     onChange: ((ProfileShareSettings) -> ProfileShareSettings) -> Unit,
 ) {
@@ -162,10 +160,6 @@ internal fun ColumnScope.ShareCardOptions(
         stringResource(Res.string.profile_share_stats), stringResource(Res.string.profile_share_stats_detail),
         checked = settings.showStats, sidePadding = sidePadding,
     ) { on -> onChange { it.copy(showStats = on) } }
-    ProfileEditSwitch(
-        stringResource(Res.string.profile_share_rank), rank ?: stringResource(Res.string.profile_share_rank_detail),
-        checked = settings.showRank, sidePadding = sidePadding,
-    ) { on -> onChange { it.copy(showRank = on) } }
     ProfileEditSwitch(
         stringResource(Res.string.profile_share_anilist_username), owner.aniListName ?: stringResource(Res.string.profile_share_not_connected),
         checked = settings.showAniListUsername && owner.aniListName != null, enabled = owner.aniListName != null, sidePadding = sidePadding,
