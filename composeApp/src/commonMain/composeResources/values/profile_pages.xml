@@ -37,9 +37,8 @@
     <string name="profile_title">Profile</string>
     <string name="profile_share">Share</string>
     <string name="profile_you">You</string>
-    <string name="profile_level_line">Level %1$d %2$s, %3$s XP to go</string>
-    <string name="profile_clock_description">You watch most between %1$s and %2$s. Level progress %3$d%%.</string>
-    <string name="profile_clock_description_empty">Your watch clock fills in as you watch. Level progress %1$d%%.</string>
+    <string name="profile_clock_description">You watch most between %1$s and %2$s.</string>
+    <string name="profile_clock_description_empty">Your watch clock fills in as you watch.</string>
     <string name="profile_episodes">episodes</string>
     <string name="profile_days">days</string>
     <string name="profile_completed">completed</string>

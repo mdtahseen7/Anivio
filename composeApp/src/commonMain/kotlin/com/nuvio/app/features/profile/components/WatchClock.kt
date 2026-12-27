@@ -21,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -77,18 +76,17 @@ internal fun DrawScope.drawClockBar(bar: Int, inner: Float, length: Float, width
 
 /**
  * A 24-hour ring around [avatar]: midnight at the top, one bar for every half hour, as long as the watching done
- * then. The three best hours are lit. The thin ring inside is the way to the next level.
+ * then. The three best hours are lit.
  */
 @Composable
-internal fun WatchClock(hours: List<Int>, levelProgress: Float, modifier: Modifier = Modifier, avatar: @Composable () -> Unit) {
+internal fun WatchClock(hours: List<Int>, modifier: Modifier = Modifier, avatar: @Composable () -> Unit) {
     val ink = MaterialTheme.nuvio.colors.textPrimary
     val peak = peakHourStart(hours)
     var started by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { started = true }
     val grown by animateFloatAsState(if (started) 1f else 0f, tween(900, easing = FastOutSlowInEasing), label = "watch_clock")
-    val percent = (levelProgress * 100).toInt()
-    val description = if (peak == null) stringResource(Res.string.profile_clock_description_empty, percent) else stringResource(
-        Res.string.profile_clock_description, formatHourLabel(peak), formatHourLabel(peak + PEAK_HOURS), percent,
+    val description = if (peak == null) stringResource(Res.string.profile_clock_description_empty) else stringResource(
+        Res.string.profile_clock_description, formatHourLabel(peak), formatHourLabel(peak + PEAK_HOURS),
     )
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
         // Everything is laid out for a ring 340 wide, and shrinks as one on a narrower screen.
@@ -108,13 +106,7 @@ internal fun WatchClock(hours: List<Int>, levelProgress: Float, modifier: Modifi
                         width = 5.dp.toPx() * fit, color = if (lit) ClockLight else ink.copy(alpha = 0.5f),
                     )
                 }
-                val radius = 72.dp.toPx() * fit
-                val ring = Stroke(4.dp.toPx() * fit, cap = StrokeCap.Round)
-                drawCircle(ink.copy(alpha = 0.22f), radius, style = ring)
-                drawArc(
-                    ink, -90f, 360f * levelProgress.coerceIn(0f, 1f) * grown, useCenter = false,
-                    topLeft = center - Offset(radius, radius), size = Size(radius * 2, radius * 2), style = ring,
-                )
+                drawCircle(ink, 72.dp.toPx() * fit, style = Stroke(4.dp.toPx() * fit))
             }
             Box(Modifier.graphicsLayer { scaleX = fit; scaleY = fit }) { avatar() }
             for (hour in listOf(0, 6, 12, 18)) {
