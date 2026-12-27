@@ -44,8 +44,8 @@ import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamNameWithInstantService
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.streams.isSelectableForPlayback
+import com.nuvio.app.features.streams.orderedStreams
 import com.nuvio.app.features.streams.streamDetails
-import com.nuvio.app.features.streams.streamQualityBands
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_no_streams_found
 import nuvio.composeapp.generated.resources.compose_player_playing
@@ -53,13 +53,11 @@ import org.jetbrains.compose.resources.stringResource
 
 private class SourceEntry(val stream: StreamItem, val key: String, val height: Int?)
 
-/** The rows in the source picker's order: the best picture first, and the ones that don't say last. */
+/** The rows in the source picker's order. */
 private fun List<AddonStreamGroup>.toSourceEntries(): List<SourceEntry> {
-    val bands = streamQualityBands(this)
-    val keys = bands.flatMap { it.streams }.stablePlayerKeys().iterator()
-    return bands.flatMap { band ->
-        band.streams.map { stream -> SourceEntry(stream, keys.next(), band.height) }
-    }
+    val streams = orderedStreams(this)
+    val keys = streams.map { it.stream }.stablePlayerKeys()
+    return streams.mapIndexed { index, ordered -> SourceEntry(ordered.stream, keys[index], ordered.height) }
 }
 
 @Composable
@@ -99,7 +97,7 @@ internal fun PlayerStreamList(
 
         else -> {
             val listState = rememberLazyListState()
-            // Sharper sources can arrive above the first row. Until the list is scrolled, stay at its top.
+            // Sources can arrive above the first row. Until the list is scrolled, stay at its top.
             val atTop = Snapshot.withoutReadObservation { !listState.canScrollBackward }
             remember(entries) { ScrollToTopOnce(atTop) }.let { pending ->
                 SideEffect { if (pending.take()) listState.requestScrollToItem(0) }
