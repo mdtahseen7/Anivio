@@ -151,7 +151,28 @@ fun AniZipResponse.tmdbSeasonNumber(): Int? = fallback?.tmdbSeason ?: mappedSeas
  * to an earlier season than this entry.
  */
 fun AniZipResponse.isLaterSeason(): Boolean =
-    (mappedSeasonNumber() ?: 1) > 1 || (tmdbSeasonNumber() ?: 1) > 1
+    if (startsWithTheShow()) {
+        (fallback?.tmdbSeason ?: 1) > 1
+    } else {
+        (mappedSeasonNumber() ?: 1) > 1 || (tmdbSeasonNumber() ?: 1) > 1
+    }
+
+/** Whether this entry is known to be the show's start, so that show-level artwork is its own. */
+fun AniZipResponse.isFirstSeason(): Boolean =
+    !isLaterSeason() && (startsWithTheShow() || mappedSeasonNumber() == 1)
+
+/**
+ * Whether the entry opens with the show's very first episodes.
+ *
+ * AniList files a long runner such as One Piece as one entry where TheTVDB cuts it into twenty-odd
+ * seasons. Its most common season is then merely its longest arc, and going by that gave the whole
+ * show one arc's poster. A sequel never holds the show's first episode; three are asked for, so that
+ * one mislabelled episode does not make a sequel look like the start.
+ */
+private fun AniZipResponse.startsWithTheShow(): Boolean =
+    (1..3).all { number ->
+        episodes[number.toString()]?.let { it.seasonNumber == 1 && (it.episodeNumber ?: number) == number } == true
+    }
 
 /** The season ani.zip's own episode list maps this entry to, ignoring any fallback. */
 internal fun AniZipResponse.episodeDerivedSeason(): Int? =

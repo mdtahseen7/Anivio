@@ -169,6 +169,48 @@ class AnimeLogoLookupTest {
     }
 
     @Test
+    fun `the banner takes the whole show's sharpest untitled poster for a long show`(): Unit = runBlocking {
+        val seasons = (1..8).map { 1 to it } + (1..30).map { 21 to it }
+        val episodes = seasons.withIndex().joinToString(",", "{", "}") { (index, episode) ->
+            """"${index + 1}":{"seasonNumber":${episode.first},"episodeNumber":${episode.second}}"""
+        }
+        answers["anilist_id=8100009"] = { mapping(8100009, 710009, episodes = episodes) }
+        answers["/series/710009/artworks"] = {
+            """{"data":{"artworks":[
+                {"type":2,"image":"https://tvdb-titled","language":"eng","score":9,"width":680},
+                {"type":2,"image":"https://tvdb-clean","language":null,"score":5,"width":680},
+                {"type":3,"image":"https://wide","language":null,"score":5}]}}"""
+        }
+        answers["/tv/710009"] = { """{"tvposter":[{"url":"https://fanart-clean","lang":"00","likes":"2"}]}""" }
+        val item = MetaPreview("anilist:8100009", "series", "Long Show", poster = "cover")
+
+        AniListHeroArtwork.resolve(listOf(item))
+        val found = assertNotNull(AniListHeroArtwork.snapshot()[item.stableKey()])
+        assertEquals("https://fanart-clean", found.heroPoster)
+        assertEquals("https://tvdb-titled", found.poster, "not season 21's")
+        assertEquals("https://wide", found.banner)
+    }
+
+    @Test
+    fun `a sequel's banner only takes its own season's posters`(): Unit = runBlocking {
+        answers["anilist_id=8100010"] = { mapping(8100010, 710010, season = 2) }
+        answers["/seasons/55/extended"] = {
+            """{"data":{"artwork":[{"type":7,"image":"https://season-two","language":null,"score":1,"width":680}]}}"""
+        }
+        answers["/series/710010/extended"] = {
+            """{"data":{"seasons":[{"id":55,"number":2,"type":{"name":"Aired Order"},"image":"https://season-titled"}]}}"""
+        }
+        answers["/series/710010/artworks"] = {
+            """{"data":{"artworks":[{"type":2,"image":"https://season-one","language":null,"score":5,"width":680}]}}"""
+        }
+        answers["/tv/710010"] = { """{"tvposter":[{"url":"https://fanart-one","lang":"00"}]}""" }
+        val item = MetaPreview("anilist:8100010", "series", "Example II", poster = "cover")
+
+        AniListHeroArtwork.resolve(listOf(item))
+        assertEquals("https://season-two", AniListHeroArtwork.snapshot()[item.stableKey()]?.heroPoster)
+    }
+
+    @Test
     fun `a title nobody has a logo for is recorded as a miss`(): Unit = runBlocking {
         answers["anilist_id=8100006"] = { mapping(8100006, 710006) }
         answers["/series/710006/artworks"] = { noArtwork }
