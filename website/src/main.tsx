@@ -3739,10 +3739,13 @@ function PublicPage({ path }: { path: string }) {
           <h2>Discord</h2>
           <p>
             Connecting Discord is optional and shows what you are
-            watching on your Discord profile. It uses your Discord
-            account token, which is kept on your device and sent only to
-            Discord. Discord does not allow apps to use an account this
-            way and may suspend or ban the account for it.
+            watching on your Discord profile. Signing in with Discord
+            gives Anivio a login that is kept on your device and sent only
+            to Discord. That login also covers your friends list and
+            activity invites, which Anivio does not use. If you enter your
+            account token by hand instead, it is kept and sent the same
+            way, but Discord does not allow apps to use an account like
+            that and may suspend or ban the account for it.
           </p>
           <h2>Watch parties</h2>
           <p>
@@ -3831,7 +3834,7 @@ function PublicPage({ path }: { path: string }) {
           <p>
             AniList, Dantotsu’s comments, Discord and the other services have
             their own rules, and those apply when you connect them. Discord does
-            not allow apps to use an account token the way Anivio does, and it
+            not allow apps to use an account token entered by hand, and it
             may suspend or ban the account for it.
           </p>
           <h2>Open source</h2>

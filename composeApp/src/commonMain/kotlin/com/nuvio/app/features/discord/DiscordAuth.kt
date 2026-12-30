@@ -16,12 +16,18 @@ enum class DiscordGatewayStatus {
     CONNECTING,
     ONLINE,
     ERROR,
+
+    /** Discord turned the login down. Nothing is retried until the person signs in again. */
+    SIGN_IN_AGAIN,
 }
 
 enum class DiscordAuthError {
     TOKEN_INVALID,
     VERIFICATION_FAILED,
     OAUTH_FAILED,
+
+    /** The Discord app behind Anivio may not ask for showing an activity yet (its Social SDK is off). */
+    OAUTH_NOT_ENABLED,
     MISSING_CLIENT_ID,
 }
 
@@ -75,6 +81,7 @@ interface DiscordAuthController {
  *
  * @param smallImageKey the round badge on the corner of the large image; left out when there is no
  *   large image, because Discord has nothing to put it on.
+ * @param platform where the activity comes from; Discord requires it for a signed-in app's activity.
  * @param startEpochMs playback start anchored to [DiscordWatchingActivity.positionMs], or null
  *   when the position is unknown (elapsed time is omitted from the activity).
  */
@@ -84,6 +91,7 @@ fun buildDiscordWatchingActivity(
     largeImageKey: String?,
     startEpochMs: Long?,
     smallImageKey: String? = null,
+    platform: String? = null,
 ): JsonObject {
     val appName = activity.contentTitle.ifBlank { DEFAULT_ACTIVITY_NAME }
     val details = buildList {
@@ -103,6 +111,7 @@ fun buildDiscordWatchingActivity(
         put("details", details)
         put("state", if (activity.isPlaying) PLAYING_STATE else PAUSED_STATE)
         put("application_id", applicationId)
+        platform?.let { put("platform", it) }
         startEpochMs?.let { start ->
             put("timestamps", buildJsonObject { put("start", start) })
         }

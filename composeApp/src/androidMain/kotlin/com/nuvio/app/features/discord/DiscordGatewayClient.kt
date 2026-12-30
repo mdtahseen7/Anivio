@@ -23,7 +23,8 @@ import okhttp3.WebSocketListener
 import java.util.concurrent.TimeUnit
 
 /**
- * Discord Rich Presence over the user Gateway (Kizzy-style), ported from Luna-Native.
+ * Discord Rich Presence over the user Gateway (Kizzy-style), ported from Luna-Native. Only for a
+ * token entered by hand; "Sign in with Discord" goes through [DiscordActivitySession] instead.
  *
  * Connects to the Discord Gateway with the captured account token, keeps the heartbeat alive and
  * pushes presence (op 3) updates. There is no official mobile RPC API, so this drives presence by
@@ -59,7 +60,16 @@ internal class DiscordGatewayClient(
     @Volatile
     private var identified = false
 
+    /** The token Discord turned down. It isn't tried again. */
+    @Volatile
+    private var refusedToken: String? = null
+
     fun connect(accountToken: String) {
+        if (accountToken == refusedToken) {
+            onStatus(DiscordGatewayStatus.SIGN_IN_AGAIN)
+            return
+        }
+        refusedToken = null
         token = accountToken
         intentionalClose = false
         if (socketOpen) return
@@ -110,8 +120,17 @@ internal class DiscordGatewayClient(
     }
 
     private fun openSocket() {
-        if (socketOpen) return
         val accountToken = token ?: return
+        // Held until the socket is stored, so that its first answer can't come before that.
+        synchronized(this) {
+            if (webSocket != null) return
+            openSocketLocked(accountToken)
+        }
+    }
+
+    private fun isCurrent(socket: WebSocket): Boolean = synchronized(this) { socket === webSocket }
+
+    private fun openSocketLocked(accountToken: String) {
         identified = false
         onStatus(DiscordGatewayStatus.CONNECTING)
         val request = Request.Builder()
@@ -122,30 +141,54 @@ internal class DiscordGatewayClient(
             request,
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
+                    if (!isCurrent(webSocket)) return
                     socketOpen = true
                     log.i { "gateway socket open" }
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
-                    handleGatewayMessage(accountToken, text)
+                    if (isCurrent(webSocket)) handleGatewayMessage(accountToken, text)
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    socketOpen = false
-                    identified = false
                     log.i { "gateway failure: ${t.message}" }
-                    onStatus(DiscordGatewayStatus.ERROR)
-                    scheduleReconnect()
+                    handleSocketGone(webSocket, code = null)
+                }
+
+                // When Discord closes first, onClosed only follows once we close too.
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, null)
+                    log.i { "gateway closing code=$code" }
+                    handleSocketGone(webSocket, code)
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    socketOpen = false
-                    identified = false
                     log.i { "gateway closed code=$code" }
-                    if (!intentionalClose) scheduleReconnect()
+                    handleSocketGone(webSocket, code)
                 }
             },
         )
+    }
+
+    /** One socket can report its end more than once, and a replaced one may still do so late. */
+    private fun handleSocketGone(socket: WebSocket, code: Int?) {
+        synchronized(this) {
+            if (socket !== webSocket) return
+            webSocket = null
+        }
+        socketOpen = false
+        identified = false
+        heartbeatJob?.cancel()
+        heartbeatJob = null
+        if (intentionalClose) return
+        if (code in REFUSED_CLOSE_CODES) {
+            refusedToken = token
+            token = null
+            onStatus(DiscordGatewayStatus.SIGN_IN_AGAIN)
+        } else {
+            onStatus(DiscordGatewayStatus.ERROR)
+            scheduleReconnect()
+        }
     }
 
     private fun handleGatewayMessage(accountToken: String, text: String) {
@@ -187,12 +230,12 @@ internal class DiscordGatewayClient(
 
             OP_RECONNECT -> {
                 log.i { "gateway requested reconnect" }
-                reconnectSoon()
+                dropAndReconnect()
             }
 
             OP_INVALID_SESSION -> {
                 log.i { "gateway invalid session" }
-                reconnectSoon()
+                dropAndReconnect()
             }
 
             OP_DISPATCH -> when (payload["t"]?.jsonPrimitive?.content) {
@@ -237,6 +280,12 @@ internal class DiscordGatewayClient(
         runCatching { socket.send(payload.toString()) }
     }
 
+    private fun dropAndReconnect() {
+        val socket = webSocket ?: return
+        handleSocketGone(socket, code = null)
+        runCatching { socket.close(1000, null) }
+    }
+
     private fun scheduleReconnect() {
         if (intentionalClose) return
         reconnectAttempts = (reconnectAttempts + 1).coerceAtMost(6)
@@ -265,7 +314,9 @@ internal class DiscordGatewayClient(
         private const val OP_RECONNECT = 7
         private const val OP_INVALID_SESSION = 9
         private const val HEARTBEAT_FALLBACK_MS = 41_250L
-        private const val ACTIVITY_WATCHING = 3
+
+        /** Discord's close codes that say the login itself is no good, so trying again can't help. */
+        private val REFUSED_CLOSE_CODES = setOf(4004, 4010, 4011, 4012, 4013, 4014)
 
         private val IDLE_PRESENCE: JsonObject = buildJsonObject {
             put("since", 0)
