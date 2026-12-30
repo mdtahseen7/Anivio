@@ -52,6 +52,43 @@ jobs:
           RELEASE_VERSION: ${{ inputs.version }}
           RELEASE_VERSION_CODE: ${{ inputs.version_code }}
         run: ./composeApp/installer/windows/package.ps1
+      - name: Update from the published version
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force evidence | Out-Null
+          $old = Join-Path $env:RUNNER_TEMP 'old.exe'
+          Invoke-WebRequest 'https://github.com/mdtahseen7/Anivio/releases/download/v4.2.0/Anivio-Windows-x64.exe' -OutFile $old
+          function Entries { Get-ItemProperty HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*, HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* -ErrorAction SilentlyContinue | Where-Object DisplayName -like '*Anivio*' | Select-Object DisplayName, DisplayVersion, DisplayIcon, InstallLocation }
+          $a = Start-Process $old -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
+          "old exit $($a.ExitCode)" ; Entries | Format-List | Out-String
+          $new = (Get-Item build/windows-release/Anivio-Windows-x64.exe).FullName
+          $b = Start-Process $new -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-' -Wait -PassThru
+          "new exit $($b.ExitCode)" ; $e = Entries; $e | Format-List | Out-String
+          Add-Type -AssemblyName System.Drawing
+          [System.Drawing.Icon]::ExtractAssociatedIcon($new).ToBitmap().Save("$pwd\evidence\setup-icon.png")
+          $exe = Get-ChildItem 'C:\Program Files','C:\Program Files (x86)',$env:LOCALAPPDATA -Recurse -Filter 'Anivio.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          "app $($exe.FullName)"
+          [System.Drawing.Icon]::ExtractAssociatedIcon($exe.FullName).ToBitmap().Save("$pwd\evidence\app-icon.png")
+          $sh = New-Object -ComObject WScript.Shell
+          Get-ChildItem "$env:PUBLIC\Desktop","$env:USERPROFILE\Desktop","$env:ProgramData\Microsoft\Windows\Start Menu","$env:APPDATA\Microsoft\Windows\Start Menu" -Recurse -Filter '*Anivio*.lnk' -ErrorAction SilentlyContinue | ForEach-Object { $l = $sh.CreateShortcut($_.FullName); "shortcut $($_.FullName) -> $($l.TargetPath) icon $($l.IconLocation)" }
+          $p = Start-Process $exe.FullName -PassThru
+          Add-Type -AssemblyName System.Windows.Forms
+          foreach ($s in 8,20,15) {
+            Start-Sleep $s
+            $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $m = New-Object System.Drawing.Bitmap $r.Width,$r.Height
+            $g = [System.Drawing.Graphics]::FromImage($m); $g.CopyFromScreen(0,0,0,0,$m.Size)
+            $m.Save("$pwd\evidence\app-$s.png")
+          }
+          "running after 43 s: $([bool](Get-Process Anivio -ErrorAction SilentlyContinue))"
+          Get-Process Anivio -ErrorAction SilentlyContinue | Stop-Process -Force
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-evidence
+          path: evidence
+          if-no-files-found: ignore
       - name: Smoke test the installer
         shell: pwsh
         run: |
