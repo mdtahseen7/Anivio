@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   package:
-    uses: mdtahseen7/Anivio/.github/workflows/windows-package.yml@main
+    uses: ./.github/workflows/windows-package.yml
     with:
       source_ref: ${{ github.sha }}
     secrets: inherit
