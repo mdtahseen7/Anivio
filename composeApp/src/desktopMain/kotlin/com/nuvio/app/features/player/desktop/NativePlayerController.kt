@@ -17,6 +17,7 @@ import com.nuvio.app.features.player.ParentalWarning
 import com.nuvio.app.features.player.PlayerControlsAction
 import com.nuvio.app.features.player.PlayerControlsState
 import com.nuvio.app.features.player.PlayerEngineController
+import com.nuvio.app.features.player.NightMode
 import com.nuvio.app.features.player.PlayerChapter
 import com.nuvio.app.features.player.EnhancementResolution
 import com.nuvio.app.features.player.EnhancementResult
@@ -1111,6 +1112,13 @@ internal class NativePlayerController(
         withContext(Dispatchers.IO) {
             val current = handle.takeIf { it != 0L } ?: return@withContext
             runCatching { NativePlayerBridge.setAudioTuning(current, delayMs, gainDb) }
+        }
+    }
+
+    override suspend fun configureNightMode(mode: NightMode) {
+        withContext(Dispatchers.IO) {
+            val current = handle.takeIf { it != 0L } ?: return@withContext
+            runCatching { NativePlayerBridge.setNightMode(current, mode.ordinal) }
         }
     }
 

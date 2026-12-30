@@ -1191,6 +1191,26 @@ public:
         }
     }
 
+    // Lifts quiet sounds by up to 6, 10 or 15 dB and leaves full scale where it is, with the same
+    // levels as the phone's night mode. An empty filter list turns it off.
+    void setNightMode(int level) {
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        if (!mpv) return;
+        const char *compressor = "";
+        if (level == 1) compressor = "threshold=-12dB:ratio=2:makeup=6dB";
+        else if (level == 2) compressor = "threshold=-15dB:ratio=3:makeup=10dB";
+        else if (level >= 3) compressor = "threshold=-20dB:ratio=4:makeup=15dB";
+        std::string filter;
+        if (*compressor) {
+            filter = std::string("lavfi=[acompressor=") + compressor +
+                ":attack=5:release=300:knee=2:detection=peak:link=maximum,alimiter=limit=0.98:level=false]";
+        }
+        if (filter == nightModeFilter) return;
+        if (mpvApi().setPropertyString(mpv, "af", filter.c_str()) >= 0) nightModeFilter = filter;
+    }
+
+    std::string nightModeFilter;
+
     std::string chaptersJson() {
         const auto count = std::clamp(int64Property("chapter-list/count", 0), (int64_t)0, (int64_t)500);
         std::ostringstream json;
@@ -2637,6 +2657,14 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setAudioTuning(
 ) {
     auto player = playerFromHandle(handle);
     if (player) player->setAudioTuning(delayMs, gainDb);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setNightMode(
+    JNIEnv *, jobject, jlong handle, jint level
+) {
+    auto player = playerFromHandle(handle);
+    if (player) player->setNightMode(level);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
