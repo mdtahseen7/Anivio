@@ -5,6 +5,24 @@ import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+internal fun isHomeRowFresh(
+    source: HomeCatalogSource,
+    recencyBased: Boolean,
+    fetchedAtMs: Long?,
+    nowMs: Long,
+    catalogId: String? = null,
+): Boolean {
+    if (fetchedAtMs == null || fetchedAtMs <= 0L) return false
+    val maxAgeHours = when {
+        source != HomeCatalogSource.ANILIST -> 1L
+        catalogId == "trending" -> 3L
+        catalogId == "upcoming" -> 6L
+        recencyBased -> 1L
+        else -> 24L
+    }
+    return nowMs - fetchedAtMs in 0L until (maxAgeHours * 60 * 60 * 1_000)
+}
+
 /**
  * The home screen's rows and hero artwork, kept on disk between launches.
  *
@@ -20,6 +38,13 @@ import kotlinx.serialization.json.Json
  */
 internal object HomeCatalogCache {
     private const val VERSION = 2
+    /**
+     * 3: earlier versions could hold another show's logo (a fuzzy title search, or a film looked up
+     * under a series id) and count a failed request as "no artwork".
+     * 4: adds the banner's own poster, and drops the single-arc posters long shows were given.
+     * 5: the banner's poster comes from the first source that has one, in a new order.
+     */
+    private const val ARTWORK_VERSION = 5
 
     /** Old enough that the rows are more likely wrong than useful; refetched from scratch instead. */
     private const val MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
@@ -31,7 +56,7 @@ internal object HomeCatalogCache {
      * be up to seven days out of date on the first frame, and stale-while-revalidate means the user
      * reads them before the refresh lands. Better to show that row's skeleton and wait.
      */
-    private const val VOLATILE_MAX_AGE_MS = 60L * 60 * 1000
+    private const val VOLATILE_MAX_AGE_MS = 3 * 60L * 60 * 1000
 
     private const val MAX_ROWS = 48
 
@@ -40,6 +65,9 @@ internal object HomeCatalogCache {
 
     /** The hero shows 8 at a time, but shuffles from the whole pool, so keep a healthy margin. */
     private const val MAX_HERO_ARTWORK_ENTRIES = 160
+
+    /** Mirrors AniListHeroArtwork's miss cap, so recorded attempts never grow unbounded on disk. */
+    private const val MAX_ATTEMPT_ENTRIES = 320
 
     private val log = Logger.withTag("HomeCatalogCache")
     private val json = Json {
@@ -64,12 +92,16 @@ internal object HomeCatalogCache {
         sections: Map<String, HomeCatalogSection>,
         heroArtwork: Map<String, MetaPreview>,
         volatileCacheKeys: Set<String> = emptySet(),
+        attemptedArtwork: Map<String, Long> = emptyMap(),
+        fetchedAtByKey: Map<String, Long> = emptyMap(),
     ) {
         val payload = encodePayload(
             sections = sections,
             heroArtwork = heroArtwork,
             nowEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
             volatileCacheKeys = volatileCacheKeys,
+            attemptedArtwork = attemptedArtwork,
+            fetchedAtByKey = fetchedAtByKey,
         ) ?: return
 
         runCatching { HomeCatalogCacheStorage.savePayload(payload) }
@@ -90,20 +122,25 @@ internal object HomeCatalogCache {
         if (stored.version != VERSION) return null
         if (stored.storedAtEpochMs <= 0L || nowEpochMs - stored.storedAtEpochMs > MAX_AGE_MS) return null
 
-        val age = nowEpochMs - stored.storedAtEpochMs
         return HomeCatalogCacheSnapshot(
             rows = stored.rows
-                .filter { row -> row.cacheKey.isNotBlank() && row.items.isNotEmpty() }
-                // Dropped rather than served: a recency row is worth nothing once it is not recent.
-                .filterNot { row -> row.isVolatile && age > VOLATILE_MAX_AGE_MS }
-                .associate { row ->
+                .filter { row -> row.cacheKey.isNotBlank() }
+                .mapNotNull { row ->
+                    val fetchedAt = row.fetchedAtEpochMs ?: stored.storedAtEpochMs
+                    val maxAge = if (row.isVolatile) VOLATILE_MAX_AGE_MS else MAX_AGE_MS
+                    if (nowEpochMs - fetchedAt !in 0L until maxAge) return@mapNotNull null
                     row.cacheKey to HomeCatalogCachedRow(
                         items = row.items,
                         availableItemCount = row.availableItemCount,
                         hasMore = row.hasMore,
+                        fetchedAtEpochMs = fetchedAt,
                     )
-                },
-            heroArtwork = stored.heroArtwork.associate { entry -> entry.key to entry.item },
+                }.toMap(),
+            heroArtwork = stored.heroArtwork.takeIf { stored.artworkVersion == ARTWORK_VERSION }.orEmpty()
+                .associate { entry -> entry.key to entry.item },
+            attemptedArtwork = stored.attemptedArtwork.takeIf { stored.artworkVersion == ARTWORK_VERSION }.orEmpty()
+                .associate { entry -> entry.key to entry.attemptedAtEpochMs },
+            storedAtEpochMs = stored.storedAtEpochMs,
         )
     }
 
@@ -113,10 +150,14 @@ internal object HomeCatalogCache {
         heroArtwork: Map<String, MetaPreview>,
         nowEpochMs: Long,
         volatileCacheKeys: Set<String> = emptySet(),
+        attemptedArtwork: Map<String, Long> = emptyMap(),
+        fetchedAtByKey: Map<String, Long> = emptyMap(),
     ): String? {
         val rows = sections.entries
             .asSequence()
-            .filter { (cacheKey, section) -> cacheKey.isNotBlank() && section.items.isNotEmpty() }
+            .filter { (cacheKey, section) ->
+                cacheKey.isNotBlank() && (section.items.isNotEmpty() || cacheKey in fetchedAtByKey)
+            }
             .take(MAX_ROWS)
             .map { (cacheKey, section) ->
                 StoredHomeCatalogRow(
@@ -125,6 +166,7 @@ internal object HomeCatalogCache {
                     availableItemCount = section.availableItemCount,
                     hasMore = section.hasMore,
                     isVolatile = cacheKey in volatileCacheKeys,
+                    fetchedAtEpochMs = fetchedAtByKey[cacheKey] ?: nowEpochMs,
                 )
             }
             .toList()
@@ -134,11 +176,19 @@ internal object HomeCatalogCache {
         return json.encodeToString(
             StoredHomeCatalogCache(
                 version = VERSION,
+                artworkVersion = ARTWORK_VERSION,
                 storedAtEpochMs = nowEpochMs,
                 rows = rows,
-                heroArtwork = heroArtwork.entries
-                    .take(MAX_HERO_ARTWORK_ENTRIES)
+                // Newest last, so past the cap it is the oldest that go: keeping the oldest instead
+                // meant that what was found today was forgotten by the next launch.
+                heroArtwork = heroArtwork.entries.toList()
+                    .takeLast(MAX_HERO_ARTWORK_ENTRIES)
                     .map { (key, item) -> StoredHomeHeroArtwork(key = key, item = item) },
+                attemptedArtwork = attemptedArtwork.entries.toList()
+                    .takeLast(MAX_ATTEMPT_ENTRIES)
+                    .map { (key, attemptedAt) ->
+                        StoredHeroArtworkAttempt(key = key, attemptedAtEpochMs = attemptedAt)
+                    },
             ),
         )
     }
@@ -148,6 +198,7 @@ internal data class HomeCatalogCachedRow(
     val items: List<MetaPreview>,
     val availableItemCount: Int,
     val hasMore: Boolean,
+    val fetchedAtEpochMs: Long = 0L,
 )
 
 internal data class HomeCatalogCacheSnapshot(
@@ -155,6 +206,10 @@ internal data class HomeCatalogCacheSnapshot(
     val rows: Map<String, HomeCatalogCachedRow>,
     /** Keyed by [MetaPreview.stableKey], as [com.nuvio.app.features.anilist.AniListHeroArtwork] keys it. */
     val heroArtwork: Map<String, MetaPreview>,
+    /** Last artwork-attempt timestamps, keyed like [heroArtwork]. Survives process death. */
+    val attemptedArtwork: Map<String, Long> = emptyMap(),
+    /** When this snapshot was written, so callers can judge its freshness. 0 when unknown. */
+    val storedAtEpochMs: Long = 0L,
 ) {
     val isEmpty: Boolean get() = rows.isEmpty() && heroArtwork.isEmpty()
 }
@@ -162,9 +217,12 @@ internal data class HomeCatalogCacheSnapshot(
 @Serializable
 private data class StoredHomeCatalogCache(
     val version: Int = 0,
+    val artworkVersion: Int = 0,
     val storedAtEpochMs: Long = 0L,
     val rows: List<StoredHomeCatalogRow> = emptyList(),
     val heroArtwork: List<StoredHomeHeroArtwork> = emptyList(),
+    // Defaults to empty so payloads written before this field existed still decode.
+    val attemptedArtwork: List<StoredHeroArtworkAttempt> = emptyList(),
 )
 
 @Serializable
@@ -178,10 +236,17 @@ private data class StoredHomeCatalogRow(
      * they are one refresh away from being re-marked correctly.
      */
     val isVolatile: Boolean = false,
+    val fetchedAtEpochMs: Long? = null,
 )
 
 @Serializable
 private data class StoredHomeHeroArtwork(
     val key: String = "",
     val item: MetaPreview,
+)
+
+@Serializable
+private data class StoredHeroArtworkAttempt(
+    val key: String = "",
+    val attemptedAtEpochMs: Long = 0L,
 )

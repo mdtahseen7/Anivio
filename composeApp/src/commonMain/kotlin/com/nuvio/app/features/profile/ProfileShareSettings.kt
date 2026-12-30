@@ -20,7 +20,6 @@ data class ProfileShareSettings(
     val backgroundOpacity: Float = 0.78f,
     val avatarSource: ShareAvatarSource = ShareAvatarSource.ANIVIO,
     val showStats: Boolean = true,
-    val showRank: Boolean = true,
     val showAniListUsername: Boolean = true,
     val showMalUsername: Boolean = false,
 ) {

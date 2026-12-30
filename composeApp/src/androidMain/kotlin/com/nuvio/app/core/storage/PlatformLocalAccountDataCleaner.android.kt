@@ -1,10 +1,11 @@
 package com.nuvio.app.core.storage
 
 import android.content.Context
+import com.nuvio.app.features.profiles.AndroidFingerprintVault
+import com.nuvio.app.features.widget.HomeWidgetStorage
 
 internal actual object PlatformLocalAccountDataCleaner {
     private val preferenceNames = listOf(
-        "episode_shuffle",
         "nuvio_addons",
         "nuvio_library",
         "nuvio_library_display_settings",
@@ -19,12 +20,12 @@ internal actual object PlatformLocalAccountDataCleaner {
         "nuvio_profile_cache",
         "nuvio_avatar_cache",
         "nuvio_profile_pin_cache",
+        AndroidFingerprintVault.PREFERENCES_NAME,
+        "nuvio_profile_background_appearance",
         "nuvio_theme_settings",
         "nuvio_poster_card_style",
         "nuvio_debrid_settings",
         "nuvio_mdblist_settings",
-        "nuvio_mdblist_auth",
-        "nuvio_mdblist_sync",
         "nuvio_auth",
         "nuvio_trakt_auth",
         "nuvio_simkl_auth",
@@ -44,6 +45,7 @@ internal actual object PlatformLocalAccountDataCleaner {
         "nuvio_collections",
         "nuvio_plugins",
         "nuvio_member_access",
+        HomeWidgetStorage.PREFERENCES_NAME,
     )
 
     private var appContext: Context? = null

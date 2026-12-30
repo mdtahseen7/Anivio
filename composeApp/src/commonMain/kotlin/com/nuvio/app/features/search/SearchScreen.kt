@@ -1,6 +1,7 @@
 package com.nuvio.app.features.search
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,8 +17,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -45,6 +49,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.core.ui.NuvioInputField
+import com.nuvio.app.core.ui.NuvioDropdownChip
+import com.nuvio.app.core.ui.NuvioDropdownOption
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioNetworkOfflineCard
 import com.nuvio.app.core.ui.NuvioScreenHeader
@@ -56,7 +62,11 @@ import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.firstEnabledManifestError
 import com.nuvio.app.features.addons.hasPendingEnabledManifests
 import com.nuvio.app.features.search.AniListSearchRepository
+import com.nuvio.app.features.content.ContentModeRepository
+import com.nuvio.app.features.content.ContentMode
+import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
+import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.buildAddonCatalogRefreshSignature
 import com.nuvio.app.features.home.components.HomeCatalogRowSection
@@ -89,7 +99,14 @@ import nuvio.composeapp.generated.resources.compose_search_empty_no_search_catal
 import nuvio.composeapp.generated.resources.compose_search_placeholder
 import nuvio.composeapp.generated.resources.compose_search_recent_searches
 import nuvio.composeapp.generated.resources.compose_search_remove_recent_search
+import nuvio.composeapp.generated.resources.screenshot_search_title
 import org.jetbrains.compose.resources.stringResource
+
+private val searchGenres = listOf(
+    "Action", "Adventure", "Comedy", "Drama", "Fantasy", "Horror", "Mahou Shoujo",
+    "Mecha", "Music", "Mystery", "Psychological", "Romance", "Sci-Fi",
+    "Slice of Life", "Sports", "Supernatural", "Thriller",
+)
 
 @Composable
 fun SearchScreen(
@@ -100,9 +117,12 @@ fun SearchScreen(
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
     searchFocusRequestCount: Int = 0,
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
+    onCatalogClick: ((HomeCatalogSection) -> Unit)? = null,
 ) {
     val focusRequester = remember { FocusRequester() }
     var isSearchFocused by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    var showScreenshotSearch by remember { mutableStateOf(false) }
 
     ScreenActivityEffect(listState) { screenActive ->
         if (!screenActive) {
@@ -126,6 +146,10 @@ fun SearchScreen(
 
     val addonsUiState by AddonRepository.uiState.collectAsStateWithLifecycle()
     val uiState by AniListSearchRepository.uiState.collectAsStateWithLifecycle()
+    val contentMode by ContentModeRepository.mode.collectAsStateWithLifecycle()
+    if (showScreenshotSearch && contentMode != ContentMode.Manga && onPosterClick != null) {
+        ScreenshotSearchSheet(onDismiss = { showScreenshotSearch = false }, onOpen = onPosterClick)
+    }
     val homeCatalogSettingsUiState by remember {
         HomeCatalogSettingsRepository.snapshot()
         HomeCatalogSettingsRepository.uiState
@@ -135,6 +159,9 @@ fun SearchScreen(
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
+    var selectedType by rememberSaveable { mutableStateOf("") }
+    var selectedSort by rememberSaveable { mutableStateOf("relevance") }
+    var selectedGenre by rememberSaveable { mutableStateOf("") }
     var lastRequestedQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var observedOfflineState by remember { mutableStateOf(false) }
     LaunchedEffect(scrollToTopRequests) {
@@ -148,16 +175,20 @@ fun SearchScreen(
     }
     val addonManifestsLoading = addonsUiState.addons.hasPendingEnabledManifests()
 
-    LaunchedEffect(query, addonRefreshKey, homeCatalogSettingsUiState.hideUnreleasedContent) {
+    LaunchedEffect(query, selectedType, selectedSort, selectedGenre, addonRefreshKey, homeCatalogSettingsUiState.hideUnreleasedContent, contentMode) {
         val normalizedQuery = query.trim()
         if (normalizedQuery.isBlank()) {
             lastRequestedQuery = null
             AniListSearchRepository.clear()
         } else {
+            lastRequestedQuery = null
             delay(350)
             lastRequestedQuery = normalizedQuery
             AniListSearchRepository.search(
                 query = normalizedQuery,
+                selectedType = selectedType.takeIf { it.isNotBlank() && contentMode != ContentMode.Manga },
+                genre = selectedGenre.takeIf(String::isNotBlank),
+                sort = selectedSort,
             )
         }
     }
@@ -189,6 +220,9 @@ fun SearchScreen(
                     AniListSearchRepository.search(
                         query = normalizedQuery,
                         forceRefresh = true,
+                        selectedType = selectedType.takeIf { it.isNotBlank() && contentMode != ContentMode.Manga },
+                        genre = selectedGenre.takeIf(String::isNotBlank),
+                        sort = selectedSort,
                     )
                 }
             }
@@ -244,22 +278,84 @@ fun SearchScreen(
                                     isSearchFocused = it.isFocused
                                     if (query.isNotBlank()) focusRequester.captureFocus()
                                 },
-                            trailingContent = if (query.isNotBlank()) {
-                                {
-                                    IconButton(onClick = { query = "" }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = stringResource(Res.string.compose_search_clear),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                            trailingContent = {
+                                Row {
+                                    if (query.isNotBlank()) {
+                                        IconButton(onClick = { query = "" }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = stringResource(Res.string.compose_search_clear),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    if (contentMode != ContentMode.Manga && onPosterClick != null) {
+                                        IconButton(onClick = {
+                                            focusManager.clearFocus()
+                                            showScreenshotSearch = true
+                                        }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Image,
+                                                contentDescription = stringResource(Res.string.screenshot_search_title),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
-                            } else {
-                                null
                             },
                         )
                     }
                     androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val mangaMode = contentMode == ContentMode.Manga
+                        val typeOptions = if (mangaMode) {
+                            listOf(NuvioDropdownOption("", "Manga"))
+                        } else {
+                            listOf(
+                                NuvioDropdownOption("", "All"),
+                                NuvioDropdownOption("series", "Series"),
+                                NuvioDropdownOption("movie", "Movies"),
+                            )
+                        }
+                        NuvioDropdownChip(
+                            title = "Type",
+                            label = typeOptions.firstOrNull { it.key == selectedType }?.label ?: typeOptions.first().label,
+                            selectedKey = selectedType,
+                            options = typeOptions,
+                            enabled = !mangaMode,
+                            onSelected = { selectedType = it.key },
+                        )
+                        val sortOptions = listOf(
+                            NuvioDropdownOption("relevance", "Relevance"),
+                            NuvioDropdownOption("trending", "Trending"),
+                            NuvioDropdownOption("popular", "Popular"),
+                            NuvioDropdownOption("top-rated", "Top rated"),
+                            NuvioDropdownOption("newest", "Newest"),
+                        )
+                        NuvioDropdownChip(
+                            title = "Sort results",
+                            label = sortOptions.first { it.key == selectedSort }.label,
+                            selectedKey = selectedSort,
+                            options = sortOptions,
+                            onSelected = { selectedSort = it.key },
+                        )
+                        NuvioDropdownChip(
+                            title = "Genre",
+                            label = selectedGenre.ifBlank { "All genres" },
+                            selectedKey = selectedGenre,
+                            options = listOf(NuvioDropdownOption("", "All genres")) + searchGenres.map {
+                                NuvioDropdownOption(it, it)
+                            },
+                            onSelected = { selectedGenre = it.key },
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
             }
         }
@@ -307,6 +403,9 @@ fun SearchScreen(
                                         AniListSearchRepository.search(
                                             query = normalizedQuery,
                                             forceRefresh = true,
+                                            selectedType = selectedType.takeIf { it.isNotBlank() && contentMode != ContentMode.Manga },
+                                            genre = selectedGenre.takeIf(String::isNotBlank),
+                                            sort = selectedSort,
                                         )
                                     }
                                 },
@@ -326,6 +425,9 @@ fun SearchScreen(
                                 modifier = Modifier.padding(bottom = 12.dp),
                                 watchedKeys = watchedUiState.watchedKeys,
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                onViewAllClick = onCatalogClick?.takeIf { section.hasMore }?.let { open ->
+                                    { open(section) }
+                                },
                                 onPosterClick = onPosterClick,
                                 onPosterLongClick = onPosterLongClick,
                             )

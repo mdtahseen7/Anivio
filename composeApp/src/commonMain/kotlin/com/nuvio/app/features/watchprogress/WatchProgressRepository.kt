@@ -241,6 +241,10 @@ object WatchProgressRepository {
 
     private val _uiState = MutableStateFlow(WatchProgressUiState())
     val uiState: StateFlow<WatchProgressUiState> = _uiState.asStateFlow()
+    internal data class UploadQueue(val profileId: Int, val pendingCount: Int)
+
+    private val _uploadQueue = MutableStateFlow<UploadQueue?>(null)
+    internal val uploadQueue = _uploadQueue.asStateFlow()
 
     private var hasLoaded = false
     private var hasLoadedNuvioRemoteProgress = false
@@ -360,6 +364,7 @@ object WatchProgressRepository {
         remoteWriteDeduplicator.clear()
         TrackingProviderRegistry.progressProviders().forEach(TrackingProgressProvider::clearLocalState)
         _uiState.value = WatchProgressUiState()
+        _uploadQueue.value = null
     }
 
     private fun loadFromDisk(profileId: Int) {
@@ -1043,6 +1048,9 @@ object WatchProgressRepository {
                         providerFingerprint = providerReadiness.fingerprint,
                     )
                 }
+                needsResolution.keys.groupBy { it.metaType }.forEach { (type, keys) ->
+                    MetaDetailsRepository.prefetch(type, keys.map { it.metaId })
+                }
                 val semaphore = Semaphore(WATCH_PROGRESS_METADATA_RESOLUTION_CONCURRENCY)
                 val resolutionResults = Channel<RemoteMetadataResolutionResult>(Channel.UNLIMITED)
                 needsResolution.forEach { (key, entries) ->
@@ -1464,6 +1472,7 @@ object WatchProgressRepository {
     }
 
     private fun publish() {
+        publishPendingUploadCount()
         val entries = currentEntries()
         val sortedEntries = entries.sortedByDescending { it.lastUpdatedEpochMs }
         val providerSnapshot = activeProgressProvider()?.snapshot()
@@ -1476,6 +1485,8 @@ object WatchProgressRepository {
     }
 
     private fun persist() {
+        publishPendingUploadCount()
+        if (IncognitoModeRepository.enabled.value) return
         WatchProgressStorage.savePayload(
             currentProfileId,
             WatchProgressCodec.encodePayload(
@@ -1486,6 +1497,12 @@ object WatchProgressRepository {
                 dirtyProgressKeys = dirtyProgressKeysSnapshot(),
             ),
         )
+    }
+
+    private fun publishPendingUploadCount() {
+        synchronized(entriesLock) {
+            _uploadQueue.value = if (hasLoaded) UploadQueue(currentProfileId, dirtyProgressKeys.size) else null
+        }
     }
 
     private fun recordSuccessfulPush(

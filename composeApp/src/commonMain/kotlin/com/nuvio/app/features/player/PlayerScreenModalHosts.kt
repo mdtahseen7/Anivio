@@ -1,5 +1,8 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.anime.AnimeEpisodeIds
+import com.nuvio.app.features.anime.AnimeSeason
+
 import androidx.compose.runtime.Composable
 import com.nuvio.app.features.details.MetaDetailsUiState
 import com.nuvio.app.features.details.MetaVideo
@@ -30,7 +33,9 @@ internal fun PlayerScreenModalHosts(
     addonSubtitles: List<AddonSubtitle>,
     selectedAddonSubtitleId: String?,
     isLoadingAddonSubtitles: Boolean,
+    addonSubtitleSearchError: String?,
     subtitleStyle: SubtitleStyleState,
+    supportsAssStyleCustomization: Boolean,
     subtitleDelayMs: Int,
     selectedAddonSubtitle: AddonSubtitle?,
     subtitleAutoSyncState: SubtitleAutoSyncUiState,
@@ -62,8 +67,14 @@ internal fun PlayerScreenModalHosts(
     isSeries: Boolean,
     showEpisodesPanel: Boolean,
     allEpisodes: List<MetaVideo>,
+    animeEpisodeIds: AnimeEpisodeIds?,
     parentMetaType: String,
     parentMetaId: String,
+    /** The title that [allEpisodes] are of: [parentMetaId], or another season of it. */
+    panelMetaId: String,
+    animeSeasons: List<AnimeSeason>,
+    isLoadingSeason: Boolean,
+    onAnimeSeasonSelected: (AnimeSeason) -> Unit,
     activeSeasonNumber: Int?,
     activeSeasonForDisplay: Int?,
     activeEpisodeNumber: Int?,
@@ -131,9 +142,11 @@ internal fun PlayerScreenModalHosts(
         addonSubtitles = addonSubtitles,
         selectedAddonSubtitleId = selectedAddonSubtitleId,
         isLoadingAddonSubtitles = isLoadingAddonSubtitles,
+        addonSubtitleSearchError = addonSubtitleSearchError,
         preferredSubtitleLanguage = playerSettings.preferredSubtitleLanguage,
         secondaryPreferredSubtitleLanguage = playerSettings.secondaryPreferredSubtitleLanguage,
         subtitleStyle = subtitleStyle,
+        supportsAssStyleCustomization = supportsAssStyleCustomization,
         subtitleDelayMs = subtitleDelayMs,
         selectedAddonSubtitle = selectedAddonSubtitle,
         subtitleAutoSyncState = subtitleAutoSyncState,
@@ -176,10 +189,14 @@ internal fun PlayerScreenModalHosts(
         PlayerEpisodesPanel(
             visible = showEpisodesPanel,
             episodes = allEpisodes,
+            animeEpisodeIds = animeEpisodeIds,
             parentMetaType = parentMetaType,
-            parentMetaId = parentMetaId,
-            currentSeason = activeSeasonNumber,
-            currentEpisode = activeEpisodeNumber,
+            parentMetaId = panelMetaId,
+            animeSeasons = animeSeasons,
+            isLoadingSeason = isLoadingSeason,
+            onAnimeSeasonSelected = onAnimeSeasonSelected,
+            currentSeason = activeSeasonNumber.takeIf { panelMetaId == parentMetaId },
+            currentEpisode = activeEpisodeNumber.takeIf { panelMetaId == parentMetaId },
             progressByVideoId = watchProgressByVideoId,
             watchedKeys = watchedKeys,
             blurUnwatchedEpisodes = blurUnwatchedEpisodes,

@@ -1,285 +1,359 @@
 package com.nuvio.app.features.downloads
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
-import com.nuvio.app.navigation.LocalNativeNavigationBarHidden
+import com.nuvio.app.core.ui.OpenPagePadding
+import com.nuvio.app.core.ui.OpenPagePill
+import com.nuvio.app.core.ui.OpenPageTabs
 import com.nuvio.app.core.ui.nuvio
-import com.nuvio.app.navigation.LocalUseNativeNavigation
+import com.nuvio.app.core.ui.nuvioTypeScale
+import com.nuvio.app.core.ui.openPageDetailColor
+import com.nuvio.app.core.ui.openPageFrosted
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun DownloadsHeader(title: String, onBack: () -> Unit, onOpenFolder: () -> Unit) {
+internal fun DownloadsHeaderButton(icon: ImageVector, label: String, marked: Boolean = false, onClick: () -> Unit) {
     val colors = MaterialTheme.nuvio.colors
-    val nativeHeader = LocalUseNativeNavigation.current && !LocalNativeNavigationBarHidden.current
+    IconButton(onClick = onClick, modifier = Modifier.size(44.dp)) {
+        Box {
+            Icon(icon, label, Modifier.size(22.dp), tint = colors.textPrimary)
+            if (marked) Box(Modifier.align(Alignment.TopEnd).size(7.dp).background(colors.accent, CircleShape))
+        }
+    }
+}
+
+/** Anime or manga, with how much space the chosen one takes up. */
+@Composable
+internal fun DownloadsTabs(selectedIndex: Int, size: String?, showManga: Boolean, onSelected: (Int) -> Unit) {
+    OpenPageTabs(
+        labels = listOfNotNull(
+            stringResource(Res.string.downloads_tab_anime),
+            stringResource(Res.string.downloads_tab_manga).takeIf { showManga },
+        ),
+        selectedIndex = selectedIndex,
+        trailing = size,
+        onSelected = onSelected,
+    )
+}
+
+/** What acting on a whole tab offers, depending on what its unfinished downloads are doing. */
+internal class DownloadBulkActions(val onPause: () -> Unit, val onResume: () -> Unit, val onRetry: () -> Unit)
+
+@Composable
+internal fun DownloadsSectionTitle(
+    title: String,
+    summary: DownloadsStorageSummary? = null,
+    actions: DownloadBulkActions? = null,
+) {
     Row(
-        modifier = Modifier.fillMaxWidth().background(colors.background)
-            .then(if (nativeHeader) Modifier else Modifier.statusBarsPadding())
-            .padding(top = 12.dp, bottom = 12.dp),
+        Modifier.fillMaxWidth().padding(horizontal = OpenPagePadding).heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (!nativeHeader) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(Res.string.action_back), tint = colors.textPrimary)
+        Text(
+            title, Modifier.weight(1f), style = MaterialTheme.nuvioTypeScale.bodyMd, fontWeight = FontWeight.SemiBold,
+            color = openPageDetailColor, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (summary != null && actions != null) {
+            if (summary.activeCount + summary.queuedCount > 0) {
+                OpenPagePill(stringResource(Res.string.downloads_pause_all), actions.onPause)
             }
-            Text(
-                title, modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge,
-                color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-        } else {
-            Spacer(Modifier.weight(1f))
-        }
-        Surface(shape = CircleShape, color = colors.surface) {
-            IconButton(onClick = onOpenFolder) {
-                Icon(Icons.Rounded.FolderOpen, stringResource(Res.string.downloads_open_directory), tint = colors.textPrimary)
-            }
+            if (summary.pausedCount > 0) OpenPagePill(stringResource(Res.string.downloads_resume_all), actions.onResume)
+            if (summary.failedCount > 0) OpenPagePill(stringResource(Res.string.downloads_retry_all), actions.onRetry)
         }
     }
 }
 
+/** A show or a manga: its cover, what is saved of it, and a way in. */
 @Composable
-internal fun DownloadsOverview(
-    summary: DownloadsStorageSummary,
-    size: String,
-    onPauseAll: () -> Unit,
-    onResumeAll: () -> Unit,
-    onRetryAll: () -> Unit,
+internal fun DownloadedTitleRow(
+    title: String,
+    detail: String,
+    artwork: String?,
+    manga: Boolean,
+    onClick: () -> Unit,
+    isError: Boolean = false,
 ) {
     val colors = MaterialTheme.nuvio.colors
-    Surface(shape = RoundedCornerShape(28.dp), color = colors.surface) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(
-                    Modifier.size(48.dp).background(colors.accent.copy(alpha = 0.12f), RoundedCornerShape(16.dp)),
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Icons.Rounded.DownloadForOffline, null, tint = colors.accent) }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text(stringResource(Res.string.downloads_offline_library), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                    Text(stringResource(Res.string.downloads_saved_count, summary.completedCount), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
-                }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(size, style = MaterialTheme.typography.headlineLarge, color = colors.textPrimary)
-                    Text(stringResource(Res.string.downloads_size_label), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
-                }
-                val pending = summary.activeCount + summary.pausedCount + summary.failedCount
-                if (pending > 0) {
-                    Surface(shape = CircleShape, color = colors.accent.copy(alpha = 0.1f)) {
-                        Text(
-                            stringResource(Res.string.downloads_pending_count, pending),
-                            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            style = MaterialTheme.typography.labelMedium, color = colors.accent,
-                        )
-                    }
-                }
-            }
-            if (summary.activeCount + summary.pausedCount + summary.failedCount > 0) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (summary.activeCount > 0) {
-                        DownloadBulkAction(Icons.Rounded.Pause, stringResource(Res.string.downloads_pause_all), onPauseAll)
-                    }
-                    if (summary.pausedCount > 0) {
-                        DownloadBulkAction(Icons.Rounded.PlayArrow, stringResource(Res.string.downloads_resume_all), onResumeAll)
-                    }
-                    if (summary.failedCount > 0) {
-                        DownloadBulkAction(Icons.Rounded.Refresh, stringResource(Res.string.downloads_retry_all), onRetryAll)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DownloadBulkAction(icon: ImageVector, label: String, onClick: () -> Unit) {
-    val colors = MaterialTheme.nuvio.colors
-    Surface(onClick = onClick, shape = CircleShape, color = colors.surfaceElevated) {
-        Row(
-            Modifier.heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(icon, null, Modifier.size(18.dp), tint = colors.textPrimary)
-            Text(label, style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
-        }
-    }
-}
-
-@Composable
-internal fun DefaultServerRow(serverName: String?, onClick: () -> Unit) {
-    val colors = MaterialTheme.nuvio.colors
-    Surface(onClick = onClick, shape = RoundedCornerShape(22.dp), color = colors.surface) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(Icons.Rounded.Dns, null, Modifier.size(22.dp), tint = colors.textSecondary)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(stringResource(Res.string.download_default_server), style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
-                Text(serverName?.takeIf(String::isNotBlank) ?: stringResource(Res.string.download_default_server_none),
-                    style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Icon(Icons.Rounded.ChevronRight, null, tint = colors.textSecondary)
-        }
-    }
-}
-
-@Composable
-internal fun SectionTitle(title: String, count: Int? = null) {
-    val colors = MaterialTheme.nuvio.colors
-    Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-        if (count != null) Text(count.toString(), style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
-    }
-}
-
-@Composable
-internal fun DownloadEmptyState(title: String, subtitle: String) {
-    val colors = MaterialTheme.nuvio.colors
-    Column(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 36.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp),
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = OpenPagePadding, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(80.dp).background(colors.surface, RoundedCornerShape(28.dp)), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Download,
-                null, Modifier.size(34.dp), tint = colors.accent)
+        DownloadArtwork(artwork, width = 62.dp, height = 88.dp, manga = manga)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            RowTitle(title, maxLines = 2)
+            RowDetail(detail, isError)
         }
-        Text(title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, textAlign = TextAlign.Center)
-        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, textAlign = TextAlign.Center)
+        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(22.dp), tint = openPageDetailColor)
     }
 }
 
+/** The chapters of one manga side by side. A chapter that isn't finished fills up as its pages arrive. */
 @Composable
-internal fun DownloadedSeriesCard(title: String, poster: String?, subtitle: String, size: String, onClick: () -> Unit) {
-    val colors = MaterialTheme.nuvio.colors
-    Surface(onClick = onClick, color = colors.surface, shape = RoundedCornerShape(24.dp)) {
-        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            DownloadArtwork(poster, portrait = true)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
-                Text(size, style = MaterialTheme.typography.labelMedium, color = colors.textMuted)
-            }
-            Icon(Icons.Rounded.ChevronRight, null, tint = colors.textSecondary)
-        }
-    }
-}
-
-@Composable
-internal fun DownloadMediaCard(
-    title: String, subtitle: String, artwork: String?, portrait: Boolean,
-    status: DownloadStatus, statusText: String, progress: Float, knownProgress: Boolean,
-    playable: Boolean, onOpen: () -> Unit, onPause: () -> Unit, onResume: () -> Unit,
-    onRetry: () -> Unit, onDelete: () -> Unit,
+internal fun MangaChapterChips(
+    chapters: List<MangaDownloadItem>,
+    next: MangaDownloadItem?,
+    onOpen: (MangaDownloadItem) -> Unit,
 ) {
     val colors = MaterialTheme.nuvio.colors
-    var menuExpanded by remember { mutableStateOf(false) }
-    val progressValue by animateFloatAsState(progress.coerceIn(0f, 1f))
-    val statusColor = when (status) {
-        DownloadStatus.Failed -> MaterialTheme.colorScheme.error
-        DownloadStatus.Downloading, DownloadStatus.Completed -> colors.accent
-        else -> colors.textSecondary
-    }
-    Surface(onClick = onOpen, enabled = playable, shape = RoundedCornerShape(24.dp), color = colors.surface) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-                DownloadArtwork(artwork, portrait)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Row(verticalAlignment = Alignment.Top) {
-                        Text(title, Modifier.weight(1f).padding(top = 3.dp), style = MaterialTheme.typography.titleMedium,
-                            color = colors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Box {
-                            IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(44.dp)) {
-                                Icon(Icons.Rounded.MoreVert, stringResource(Res.string.downloads_item_actions), tint = colors.textSecondary)
-                            }
-                            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(Res.string.action_delete)) },
-                                    leadingIcon = { Icon(Icons.Rounded.Delete, null) },
-                                    onClick = { menuExpanded = false; onDelete() },
-                                )
-                            }
-                        }
+    val fill = colors.textPrimary.copy(alpha = 0.26f)
+    val errorColor = MaterialTheme.colorScheme.error
+    val state = rememberLazyListState((chapters.indexOf(next) - 1).coerceAtLeast(0))
+    LazyRow(
+        state = state,
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
+        contentPadding = PaddingValues(horizontal = OpenPagePadding),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(chapters, key = { it.id }) { chapter ->
+            val label = stringResource(Res.string.downloads_chapter, chapter.chapterNumber)
+            val isNext = chapter.id == next?.id
+            Box(
+                Modifier.height(40.dp).widthIn(min = 46.dp).clip(RoundedCornerShape(13.dp))
+                    .background(if (isNext) colors.textPrimary else openPageFrosted)
+                    .drawBehind {
+                        if (!chapter.isPlayable) drawRect(fill, size = Size(size.width * chapter.progressFraction, size.height))
                     }
-                    if (subtitle.isNotBlank()) {
-                        Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(6.dp).background(statusColor, CircleShape))
-                Text(statusText, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = statusColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (knownProgress && status in listOf(DownloadStatus.Downloading, DownloadStatus.Paused)) {
-                    Text("${(progress * 100).toInt().coerceIn(0, 100)}%", style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
-                }
-                val icon = when (status) {
-                    DownloadStatus.Downloading -> Icons.Rounded.Pause
-                    DownloadStatus.Failed -> Icons.Rounded.Refresh
-                    else -> Icons.Rounded.PlayArrow
-                }
-                val label = when (status) {
-                    DownloadStatus.Downloading -> stringResource(Res.string.compose_action_pause)
-                    DownloadStatus.Paused -> stringResource(Res.string.action_resume)
-                    DownloadStatus.Failed -> stringResource(Res.string.action_retry)
-                    else -> stringResource(Res.string.action_play)
-                }
-                Surface(
-                    onClick = when (status) {
-                        DownloadStatus.Downloading -> onPause
-                        DownloadStatus.Paused -> onResume
-                        DownloadStatus.Failed -> onRetry
-                        else -> onOpen
+                    .clickable(role = Role.Button) { onOpen(chapter) }
+                    .semantics { contentDescription = label }
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    chapter.chapterNumber,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = when {
+                        isNext -> colors.background
+                        chapter.status == DownloadStatus.Failed -> errorColor
+                        chapter.isPlayable -> colors.textPrimary
+                        else -> openPageDetailColor
                     },
-                    enabled = status != DownloadStatus.Completed || playable,
-                    shape = CircleShape,
-                    color = if (status == DownloadStatus.Completed) colors.accent else colors.surfaceElevated,
-                ) {
-                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                        Icon(icon, label, Modifier.size(22.dp), tint = if (status == DownloadStatus.Completed) MaterialTheme.colorScheme.onPrimary else colors.textPrimary)
-                    }
-                }
+                    maxLines = 1,
+                )
             }
-            if (status in listOf(DownloadStatus.Downloading, DownloadStatus.Paused)) {
-                val track = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape)
-                if (knownProgress || status != DownloadStatus.Downloading) {
-                    LinearProgressIndicator(progress = { progressValue }, modifier = track,
-                        color = if (status == DownloadStatus.Downloading) colors.accent else colors.textMuted,
-                        trackColor = colors.surfaceElevated, drawStopIndicator = {})
-                } else {
-                    LinearProgressIndicator(modifier = track, color = colors.accent, trackColor = colors.surfaceElevated)
+        }
+    }
+}
+
+/** The top of a show's or a manga's own page. */
+@Composable
+internal fun DownloadedTitleHeader(
+    title: String,
+    detail: String,
+    artwork: String?,
+    manga: Boolean,
+    openLabel: String?,
+    onOpen: () -> Unit,
+) {
+    val colors = MaterialTheme.nuvio.colors
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = OpenPagePadding).padding(bottom = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DownloadArtwork(artwork, width = 92.dp, height = 130.dp, manga = manga)
+        Column(Modifier.weight(1f)) {
+            Text(
+                title, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold,
+                color = colors.textPrimary, maxLines = 3, overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            RowDetail(detail)
+            if (openLabel != null) {
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    Modifier.clip(CircleShape).background(colors.textPrimary).clickable(role = Role.Button, onClick = onOpen)
+                        .heightIn(min = 42.dp).padding(start = 14.dp, end = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        if (manga) Icons.AutoMirrored.Rounded.MenuBook else Icons.Rounded.PlayArrow,
+                        null, Modifier.size(20.dp), tint = colors.background,
+                    )
+                    Text(
+                        openLabel, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                        color = colors.background, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
     }
 }
 
+/** One episode, film or chapter. Only what still needs something from the user shows a button of its own. */
 @Composable
-private fun DownloadArtwork(url: String?, portrait: Boolean) {
+internal fun DownloadItemRow(
+    title: String,
+    detail: String?,
+    status: DownloadStatus,
+    onOpen: () -> Unit,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onRetry: () -> Unit,
+    onDelete: () -> Unit,
+    playable: Boolean,
+    /** How far a download is, or null when that isn't known. */
+    progress: Float? = null,
+    trailing: String? = null,
+    artwork: @Composable (() -> Unit)? = null,
+) {
+    val failed = status == DownloadStatus.Failed
+    val unfinished = status != DownloadStatus.Completed && !failed
+    Row(
+        Modifier.fillMaxWidth()
+            .clickable(enabled = playable, onClick = onOpen)
+            .padding(start = OpenPagePadding, end = 8.dp, top = 6.dp, bottom = 6.dp)
+            .heightIn(min = 46.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (artwork != null) {
+            Box(Modifier.alpha(if (failed) 0.5f else 1f)) { artwork() }
+            Spacer(Modifier.width(14.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            RowTitle(title, maxLines = if (artwork != null) 2 else 1)
+            if (!detail.isNullOrBlank()) RowDetail(detail, isError = failed)
+            val moving = status == DownloadStatus.Downloading
+            if (unfinished && (moving || progress != null)) DownloadProgress(progress, moving)
+        }
+        if (trailing != null) {
+            Text(trailing, Modifier.padding(start = 12.dp), style = MaterialTheme.nuvioTypeScale.bodySm, color = openPageDetailColor)
+        }
+        when (status) {
+            DownloadStatus.Downloading, DownloadStatus.Queued ->
+                RowButton(Icons.Rounded.Pause, stringResource(Res.string.compose_action_pause), onPause)
+            DownloadStatus.Paused -> RowButton(Icons.Rounded.PlayArrow, stringResource(Res.string.action_resume), onResume)
+            DownloadStatus.Failed -> RowButton(Icons.Rounded.Refresh, stringResource(Res.string.action_retry), onRetry)
+            DownloadStatus.Completed -> Unit
+        }
+        DownloadItemMenu(onDelete)
+    }
+}
+
+@Composable
+private fun DownloadProgress(progress: Float?, moving: Boolean) {
     val colors = MaterialTheme.nuvio.colors
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        val track = Modifier.weight(1f).height(4.dp).clip(CircleShape)
+        if (progress == null && moving) {
+            LinearProgressIndicator(modifier = track, color = colors.textPrimary, trackColor = openPageFrosted)
+        } else {
+            LinearProgressIndicator(
+                progress = { progress ?: 0f }, modifier = track,
+                color = if (moving) colors.textPrimary else openPageDetailColor, trackColor = openPageFrosted, drawStopIndicator = {},
+            )
+        }
+        if (progress != null) {
+            Text(
+                "${(progress * 100).toInt().coerceIn(0, 100)}%", style = MaterialTheme.nuvioTypeScale.bodySm,
+                fontWeight = FontWeight.SemiBold, color = colors.textPrimary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RowButton(icon: ImageVector, label: String, onClick: () -> Unit) {
     Box(
-        Modifier.size(width = if (portrait) 64.dp else 88.dp, height = if (portrait) 90.dp else 72.dp)
-            .clip(RoundedCornerShape(12.dp)).background(colors.surfaceElevated),
+        Modifier.padding(start = 14.dp).size(40.dp).clip(CircleShape).background(openPageFrosted)
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(Icons.Rounded.PlayArrow, null, tint = colors.textMuted)
-        if (!url.isNullOrBlank()) AsyncImage(model = url, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Icon(icon, label, Modifier.size(20.dp), tint = MaterialTheme.nuvio.colors.textPrimary)
+    }
+}
+
+@Composable
+private fun DownloadItemMenu(onDelete: () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }, modifier = Modifier.size(44.dp)) {
+            Icon(Icons.Rounded.MoreHoriz, stringResource(Res.string.downloads_item_actions), Modifier.size(20.dp), tint = openPageDetailColor)
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(Res.string.action_delete)) },
+                leadingIcon = { Icon(Icons.Rounded.Delete, null) },
+                onClick = { expanded = false; onDelete() },
+            )
+        }
+    }
+}
+
+@Composable
+private fun RowTitle(text: String, maxLines: Int) = Text(
+    text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+    color = MaterialTheme.nuvio.colors.textPrimary, maxLines = maxLines, overflow = TextOverflow.Ellipsis,
+)
+
+@Composable
+private fun RowDetail(text: String, isError: Boolean = false) = Text(
+    text, style = MaterialTheme.nuvioTypeScale.bodySm,
+    color = if (isError) MaterialTheme.colorScheme.error else openPageDetailColor,
+    maxLines = if (isError) 4 else 2, overflow = TextOverflow.Ellipsis,
+)
+
+@Composable
+internal fun DownloadArtwork(url: String?, width: Dp, height: Dp, manga: Boolean = false) {
+    Box(
+        Modifier.size(width, height).clip(RoundedCornerShape(12.dp)).background(openPageFrosted),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(if (manga) Icons.AutoMirrored.Rounded.MenuBook else Icons.Rounded.PlayArrow, null, tint = openPageDetailColor)
+        if (!url.isNullOrBlank()) {
+            AsyncImage(model = url, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        }
+    }
+}
+
+@Composable
+internal fun DownloadEmptyState(title: String, subtitle: String, manga: Boolean = false) {
+    val colors = MaterialTheme.nuvio.colors
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 96.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            if (manga) Icons.AutoMirrored.Rounded.MenuBook else Icons.Rounded.Download,
+            null, Modifier.padding(bottom = 8.dp).size(34.dp), tint = openPageDetailColor,
+        )
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, textAlign = TextAlign.Center)
+        Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = openPageDetailColor, textAlign = TextAlign.Center)
     }
 }

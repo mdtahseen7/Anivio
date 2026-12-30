@@ -1,5 +1,9 @@
 package com.nuvio.app
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.material.icons.rounded.Person
+import com.nuvio.app.features.profile.ProfileScreen
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -90,10 +94,10 @@ import com.nuvio.app.features.profiles.ProfileSwitcherTab
 import com.nuvio.app.features.profiles.SidebarProfileSwitcherStack
 import com.nuvio.app.features.search.DiscoverScreen
 import com.nuvio.app.features.search.SearchScreen
-import com.nuvio.app.features.settings.AppBrandWordmark
 import com.nuvio.app.features.settings.NavBarStyle
 import com.nuvio.app.features.settings.SettingsScreen
 import com.nuvio.app.features.settings.ThemeSettingsRepository
+import com.nuvio.app.features.stats.StatsScreen
 import com.nuvio.app.features.watchprogress.ContinueWatchingItem
 import com.nuvio.app.isDesktop
 import com.nuvio.app.navigation.AppRoute
@@ -154,7 +158,13 @@ internal data class AppTabState(
     val libraryDisintegrationRequest: DisintegrationRequest<String>? = null,
     val continueWatchingDisintegrationRequest: DisintegrationRequest<String>? = null,
     val requestedSettingsPageName: String? = null,
+    val profileTabPage: ProfileTabPage = ProfileTabPage.Profile,
+    /** Null where the side bar already has its own way out of Settings. */
+    val onLeaveSettings: (() -> Unit)? = null,
 )
+
+/** What the Profile tab shows: the profile itself, its watching stats, or Settings. */
+internal enum class ProfileTabPage { Profile, Stats, Settings }
 
 internal data class AppTabRequests(
     val homeScrollToTopRequests: Flow<Unit>,
@@ -168,6 +178,7 @@ internal data class AppTabActions(
     val onCatalogClick: ((HomeCatalogSection) -> Unit)? = null,
     val onNotificationsClick: (() -> Unit)? = null,
     val onPosterClick: ((MetaPreview) -> Unit)? = null,
+    val onCalendarReleaseClick: ((MetaPreview, Int?) -> Unit)? = null,
     val onPosterLongClick: ((MetaPreview) -> Unit)? = null,
     val onLibraryPosterClick: ((LibraryItem) -> Unit)? = null,
     val onLibraryPosterLongClick: ((LibraryItem, LibrarySection) -> Unit)? = null,
@@ -195,6 +206,7 @@ internal data class AppTabActions(
     val onFolderClick: ((collectionId: String, folderId: String) -> Unit)? = null,
     val onRequestedSettingsPageConsumed: () -> Unit = {},
     val onInitialHomeContentRendered: () -> Unit = {},
+    val onProfileTabPage: (ProfileTabPage) -> Unit = {},
 )
 
 @Composable
@@ -267,6 +279,7 @@ internal fun AppTabHost(
                     onPosterLongClick = actions.onPosterLongClick,
                     searchFocusRequestCount = state.searchFocusRequestCount,
                     scrollToTopRequests = requests.searchScrollToTopRequests,
+                    onCatalogClick = actions.onCatalogClick,
                 )
             }
 
@@ -277,6 +290,7 @@ internal fun AppTabHost(
                     scrollToTopRequests = requests.discoverScrollToTopRequests,
                     onPosterClick = actions.onPosterClick,
                     onPosterLongClick = actions.onPosterLongClick,
+                    onCalendarReleaseClick = actions.onCalendarReleaseClick,
                 )
             }
 
@@ -298,31 +312,48 @@ internal fun AppTabHost(
             }
 
             AppScreenTab.Settings -> {
-                SettingsScreen(
-                    modifier = Modifier.fillMaxSize(),
-                    topChromePadding = state.topChromePadding,
-                    rootActionRequests = requests.settingsRootActionRequests,
-                    requestedPageName = state.requestedSettingsPageName,
-                    onRequestedPageConsumed = actions.onRequestedSettingsPageConsumed,
-                    rootActionsEnabled = state.tabsRouteActiveState.value,
-                    isSelectedTab = selectedTab == AppScreenTab.Settings,
-                    onNavigatePage = actions.onSettingsPageClick,
-                    onSwitchProfile = actions.onSwitchProfile,
-                    onHomescreenClick = actions.onHomescreenSettingsClick,
-                    onMetaScreenClick = actions.onMetaScreenSettingsClick,
-                    onContinueWatchingClick = actions.onContinueWatchingSettingsClick,
-                    onAddonsClick = actions.onAddonsSettingsClick,
-                    onPluginsClick = actions.onPluginsSettingsClick,
-                    onAccountClick = actions.onAccountSettingsClick,
-                    onAboutClick = actions.onAboutSettingsClick,
-                    onPrivacyPolicyClick = actions.onPrivacyPolicySettingsClick,
-                    onLicensesAttributionsClick = actions.onLicensesAttributionsSettingsClick,
-                    onCheckForUpdatesClick = actions.onCheckForUpdatesClick,
-                    onTestUpdateBannerClick = actions.onTestUpdateBannerClick,
-                    onCollectionsClick = actions.onCollectionsSettingsClick,
-                    onDownloadsClick = actions.onDownloadsClick,
-                    onWatchPartyClick = actions.onWatchPartyClick,
-                )
+                // This tab holds the Profile page, with the watching stats and Settings one step in.
+                when (state.profileTabPage) {
+                    ProfileTabPage.Settings -> SettingsScreen(
+                        modifier = Modifier.fillMaxSize(),
+                        topChromePadding = state.topChromePadding,
+                        onExternalBack = state.onLeaveSettings,
+                        rootActionRequests = requests.settingsRootActionRequests,
+                        requestedPageName = state.requestedSettingsPageName,
+                        onRequestedPageConsumed = actions.onRequestedSettingsPageConsumed,
+                        rootActionsEnabled = state.tabsRouteActiveState.value,
+                        isSelectedTab = selectedTab == AppScreenTab.Settings,
+                        onNavigatePage = actions.onSettingsPageClick,
+                        onSwitchProfile = actions.onSwitchProfile,
+                        onHomescreenClick = actions.onHomescreenSettingsClick,
+                        onMetaScreenClick = actions.onMetaScreenSettingsClick,
+                        onContinueWatchingClick = actions.onContinueWatchingSettingsClick,
+                        onAddonsClick = actions.onAddonsSettingsClick,
+                        onPluginsClick = actions.onPluginsSettingsClick,
+                        onAccountClick = actions.onAccountSettingsClick,
+                        onAboutClick = actions.onAboutSettingsClick,
+                        onPrivacyPolicyClick = actions.onPrivacyPolicySettingsClick,
+                        onLicensesAttributionsClick = actions.onLicensesAttributionsSettingsClick,
+                        onCheckForUpdatesClick = actions.onCheckForUpdatesClick,
+                        onTestUpdateBannerClick = actions.onTestUpdateBannerClick,
+                        onCollectionsClick = actions.onCollectionsSettingsClick,
+                        onDownloadsClick = actions.onDownloadsClick,
+                        onWatchPartyClick = actions.onWatchPartyClick,
+                    )
+                    ProfileTabPage.Stats -> StatsScreen(
+                        onBack = { actions.onProfileTabPage(ProfileTabPage.Profile) },
+                        modifier = Modifier.fillMaxSize(),
+                        topChromePadding = state.topChromePadding,
+                    )
+                    ProfileTabPage.Profile -> ProfileScreen(
+                        modifier = Modifier.fillMaxSize(),
+                        topChromePadding = state.topChromePadding,
+                        onBack = null,
+                        onOpenStats = { actions.onProfileTabPage(ProfileTabPage.Stats) },
+                        onOpenSettings = { actions.onProfileTabPage(ProfileTabPage.Settings) },
+                        onOpenNotifications = actions.onNotificationsClick,
+                    )
+                }
             }
         }
     }
@@ -697,24 +728,7 @@ private fun TabletTopPillItem(
 internal fun AppLoadingContent(
     modifier: Modifier = Modifier,
 ) {
-    val tokens = MaterialTheme.nuvio
-    Box(
-        modifier = modifier,
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            AppBrandWordmark(
-                contentDescription = stringResource(Res.string.app_brand_name),
-                modifier = Modifier
-                    .fillMaxWidth(0.48f)
-                    .height(44.dp),
-            )
-            Spacer(modifier = Modifier.height(tokens.spacing.sectionGap))
-            NuvioLoadingIndicator()
-        }
-    }
+    com.nuvio.app.core.ui.AnivioSplashSurface(modifier = modifier)
 }
 
 @Composable
@@ -744,6 +758,9 @@ internal fun DesktopHoverSidebar(
     hoverSource: MutableInteractionSource = remember { MutableInteractionSource() },
     profileStackVisible: Boolean = false,
     onProfileStackVisibleChange: (Boolean) -> Unit = {},
+    profileTabPage: ProfileTabPage = ProfileTabPage.Profile,
+    onProfileTabPage: (ProfileTabPage) -> Unit = {},
+    showProfileDot: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -877,10 +894,38 @@ internal fun DesktopHoverSidebar(
                     )
                 }
                 DesktopSidebarItem(
-                    label = stringResource(Res.string.compose_settings_page_root),
-                    selected = selectedTab == AppScreenTab.Settings,
+                    label = stringResource(Res.string.compose_nav_profile),
+                    selected = selectedTab == AppScreenTab.Settings && profileTabPage != ProfileTabPage.Settings,
                     expanded = sidebarExpanded,
-                    onClick = { selectTab(AppScreenTab.Settings) },
+                    onClick = {
+                        onProfileTabPage(ProfileTabPage.Profile)
+                        selectTab(AppScreenTab.Settings)
+                    },
+                ) { color ->
+                    Icon(
+                        imageVector = Icons.Rounded.Person,
+                        contentDescription = stringResource(Res.string.compose_nav_profile),
+                        modifier = Modifier.size(DesktopSidebarIconSize),
+                        tint = color,
+                    )
+                    if (showProfileDot) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(6.dp)
+                                .size(7.dp)
+                                .background(tokens.colors.textPrimary, CircleShape),
+                        )
+                    }
+                }
+                DesktopSidebarItem(
+                    label = stringResource(Res.string.compose_settings_page_root),
+                    selected = selectedTab == AppScreenTab.Settings && profileTabPage == ProfileTabPage.Settings,
+                    expanded = sidebarExpanded,
+                    onClick = {
+                        onProfileTabPage(ProfileTabPage.Settings)
+                        selectTab(AppScreenTab.Settings)
+                    },
                 ) { color ->
                     Icon(
                         imageVector = Icons.Rounded.Settings,
@@ -960,7 +1005,7 @@ private fun DesktopSidebarItem(
     selected: Boolean,
     expanded: Boolean,
     onClick: () -> Unit,
-    icon: @Composable (Color) -> Unit,
+    icon: @Composable BoxScope.(Color) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
     val contentColor = if (selected) tokens.colors.textPrimary else tokens.colors.textMuted

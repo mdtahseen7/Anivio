@@ -1,0 +1,16 @@
+<resources>
+    <string name="profile_locked">Locked</string>
+    <string name="profile_pin_digits">%1$d of 4 digits entered</string>
+    <string name="profile_fingerprint">Unlock with fingerprint</string>
+    <string name="profile_fingerprint_description">Any fingerprint saved on this phone can open this profile. Your PIN still works.</string>
+    <string name="profile_fingerprint_none_saved">Save a fingerprint in your phone's settings first.</string>
+    <string name="profile_fingerprint_offer">Use your fingerprint next time?</string>
+    <string name="profile_fingerprint_turn_on">Turn on fingerprint</string>
+    <string name="profile_fingerprint_not_now">Not now</string>
+    <string name="profile_fingerprint_prompt_unlock">Open %1$s</string>
+    <string name="profile_fingerprint_prompt_turn_on">Turn on fingerprint for %1$s</string>
+    <string name="profile_fingerprint_use_pin">Use PIN</string>
+    <string name="profile_fingerprint_pin_changed">This PIN was changed. Enter the new one, then turn fingerprint back on in Edit Profile.</string>
+    <string name="profile_fingerprint_phone_changed">The fingerprints on this phone changed. Enter your PIN, then turn fingerprint back on in Edit Profile.</string>
+    <string name="profile_fingerprint_failed">Fingerprint didn't work. Use your PIN.</string>
+</resources>

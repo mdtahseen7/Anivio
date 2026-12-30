@@ -1,10 +1,25 @@
 package com.nuvio.app.features.player.skip
 
 import com.nuvio.app.features.addons.httpGetText
-import com.nuvio.app.features.addons.httpPostJsonWithHeaders
+import com.nuvio.app.features.addons.RawHttpResponse
+import com.nuvio.app.features.addons.httpRequestRaw
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.CancellationException
 
+/** A skip times service that couldn't be reached or had a problem of its own, so it gave no answer. */
+internal class SkipServiceUnavailable(message: String) : Exception(message)
+
+/**
+ * Whether a response with this [status] and no data is the service's answer, such as a 404 for an episode
+ * that nobody has submitted times for. A timeout, too many requests or a server error is not.
+ */
+internal fun isSkipServiceAnswer(status: Int): Boolean =
+    status in 200..299 || (status in 400..499 && status != 408 && status != 425 && status != 429)
+
+/**
+ * The services that know skip times, and the one that maps ids between them. A lookup returns null when
+ * the service has nothing, and throws when it gave no answer.
+ */
 internal object SkipIntroApi {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -13,34 +28,53 @@ internal object SkipIntroApi {
     private const val ANIMESKIP_BASE = "https://api.anime-skip.com/"
     private const val ARM_BASE = "https://arm.haglund.dev/api/v2/"
 
-    /** TheIntroDB (theintrodb.org) — v3 read + submit both require an account API key. */
-    private const val THE_INTRO_DB_BASE = "https://api.theintrodb.org/v3/"
+    /** TheIntroDB (theintrodb.org). */
+    private const val THE_INTRO_DB_BASE = "https://api.theintrodb.org/v4/"
 
-    // --- TheIntroDB (theintrodb.org) v3 ---
+    /** Anime-Skip sends every episode of a show at once. */
+    private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
-    suspend fun getTheIntroDbSegments(
-        tmdbId: String,
-        isMovie: Boolean,
-        season: Int?,
-        episode: Int?,
-        durationMs: Long?,
-    ): TheIntroDbMediaResponse? {
-        if (tmdbId.isBlank()) return null
-        val params = buildList {
-            add("tmdb_id=$tmdbId")
-            add("type=${if (isMovie) "movie" else "tv"}")
-            if (!isMovie) {
-                if (season != null) add("season=$season")
-                if (episode != null) add("episode=$episode")
-            }
-            if (durationMs != null && durationMs > 0) add("duration_ms=$durationMs")
-        }
-        val url = THE_INTRO_DB_BASE + "media?" + params.joinToString("&")
-        return try {
-            val text = httpGetText(url)
-            json.decodeFromString<TheIntroDbMediaResponse>(text)
-        } catch (_: Exception) {
-            null
+    /** Sends a request and returns the service's answer, or throws when it gave none. */
+    private suspend fun send(
+        url: String,
+        method: String = "GET",
+        headers: Map<String, String> = emptyMap(),
+        body: String = "",
+    ): RawHttpResponse {
+        val response = httpRequestRaw(
+            method = method,
+            url = url,
+            headers = mapOf("Accept" to "application/json") + headers,
+            body = body,
+            maxResponseBodyBytes = MAX_RESPONSE_BYTES,
+            abortOnCancel = true,
+        )
+        if (!isSkipServiceAnswer(response.status)) throw SkipServiceUnavailable("HTTP ${response.status}")
+        return response
+    }
+
+    private inline fun <reified T : Any> decodeOrNull(body: String): T? =
+        if (body.isBlank()) null else json.decodeFromString<T?>(body)
+
+    private suspend inline fun <reified T : Any> request(
+        url: String,
+        method: String = "GET",
+        headers: Map<String, String> = emptyMap(),
+        body: String = "",
+    ): T? {
+        val response = send(url, method, headers, body)
+        return if (response.status in 200..299) decodeOrNull(response.body) else null
+    }
+
+    // --- TheIntroDB (theintrodb.org) v4 ---
+
+    /** What TheIntroDB has for the episode or film that [query] names, such as `anilist_id=21&episode=5`. */
+    suspend fun getTheIntroDbMedia(query: String): TheIntroDbReply {
+        val response = send(THE_INTRO_DB_BASE + "media?" + query)
+        return if (response.status in 200..299) {
+            TheIntroDbReply(media = decodeOrNull(response.body))
+        } else {
+            TheIntroDbReply(errorCode = theIntroDbErrorCode(response.body))
         }
     }
 
@@ -49,14 +83,7 @@ internal object SkipIntroApi {
     suspend fun getIntroDbMovieSegments(imdbId: String): IntroDbSegmentsResponse? {
         val baseUrl = IntroDbConfig.URL.trimEnd('/')
         if (baseUrl.isBlank()) return null
-        return try {
-            val text = httpGetText(introDbMovieSegmentsUrl(baseUrl, imdbId))
-            json.decodeFromString<IntroDbSegmentsResponse>(text)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
-        }
+        return json.decodeFromString<IntroDbSegmentsResponse>(httpGetText(introDbMovieSegmentsUrl(baseUrl, imdbId)))
     }
 
     suspend fun getIntroDbSegments(
@@ -67,12 +94,7 @@ internal object SkipIntroApi {
         val baseUrl = IntroDbConfig.URL.trimEnd('/')
         if (baseUrl.isBlank()) return null
         val url = "$baseUrl/segments?imdb_id=$imdbId&season=$season&episode=$episode"
-        return try {
-            val text = httpGetText(url)
-            json.decodeFromString<IntroDbSegmentsResponse>(text)
-        } catch (_: Exception) {
-            null
-        }
+        return request(url)
     }
 
     suspend fun submitIntro(
@@ -88,7 +110,7 @@ internal object SkipIntroApi {
             "Content-Type" to "application/json"
         )
         return try {
-            val response = com.nuvio.app.features.addons.httpRequestRaw(
+            val response = httpRequestRaw(
                 method = "POST",
                 url = url,
                 headers = headers,
@@ -109,7 +131,7 @@ internal object SkipIntroApi {
             "Content-Type" to "application/json"
         )
         return try {
-            val response = com.nuvio.app.features.addons.httpRequestRaw(
+            val response = httpRequestRaw(
                 method = "POST",
                 url = url,
                 headers = headers,
@@ -139,84 +161,44 @@ internal object SkipIntroApi {
     ): AniSkipResponse? {
         val types = "types=op&types=ed&types=recap&types=mixed-op&types=mixed-ed"
         val url = "${ANISKIP_BASE}skip-times/$malId/$episode?$types&episodeLength=0"
-        return try {
-            val text = httpGetText(url)
-            json.decodeFromString<AniSkipResponse>(text)
-        } catch (_: Exception) {
-            null
-        }
+        return request(url)
     }
 
     // --- ARM API (ID resolution) ---
 
     suspend fun resolveImdbToAll(imdbId: String): List<ArmEntry> {
         val url = "${ARM_BASE}imdb?id=$imdbId&include=myanimelist,anilist,kitsu"
-        return try {
-            val text = httpGetText(url)
-            json.decodeFromString<List<ArmEntry>>(text)
-        } catch (_: Exception) {
-            emptyList()
-        }
+        return request<List<ArmEntry>>(url).orEmpty()
     }
 
     suspend fun resolveMalToImdb(malId: String): ArmEntry? {
         val url = "${ARM_BASE}ids?source=myanimelist&id=$malId&include=imdb"
-        return try {
-            val text = httpGetText(url)
-            json.decodeFromString<ArmEntry>(text)
-        } catch (_: Exception) {
-            null
-        }
+        return request(url)
     }
 
     suspend fun resolveMalToAnilist(malId: String): ArmEntry? {
         val url = "${ARM_BASE}ids?source=myanimelist&id=$malId&include=anilist"
-        return try {
-            val text = httpGetText(url)
-            json.decodeFromString<ArmEntry>(text)
-        } catch (_: Exception) {
-            null
-        }
+        return request(url)
     }
 
     suspend fun resolveKitsuToMal(kitsuId: String): ArmEntry? {
         val url = "${ARM_BASE}ids?source=kitsu&id=$kitsuId&include=myanimelist"
-        return try {
-            val text = httpGetText(url)
-            json.decodeFromString<ArmEntry>(text)
-        } catch (_: Exception) {
-            null
-        }
+        return request(url)
     }
 
     suspend fun resolveKitsuToAnilist(kitsuId: String): ArmEntry? {
         val url = "${ARM_BASE}ids?source=kitsu&id=$kitsuId&include=anilist"
-        return try {
-            val text = httpGetText(url)
-            json.decodeFromString<ArmEntry>(text)
-        } catch (_: Exception) {
-            null
-        }
+        return request(url)
     }
 
     suspend fun resolveKitsuToImdb(kitsuId: String): ArmEntry? {
         val url = "${ARM_BASE}ids?source=kitsu&id=$kitsuId&include=imdb"
-        return try {
-            val text = httpGetText(url)
-            json.decodeFromString<ArmEntry>(text)
-        } catch (_: Exception) {
-            null
-        }
+        return request(url)
     }
 
     suspend fun resolveAnilistToMal(anilistId: String): ArmEntry? {
         val url = "${ARM_BASE}ids?source=anilist&id=$anilistId&include=myanimelist"
-        return try {
-            val text = httpGetText(url)
-            json.decodeFromString<ArmEntry>(text)
-        } catch (_: Exception) {
-            null
-        }
+        return request(url)
     }
 
     // --- Anime-Skip GraphQL ---
@@ -232,12 +214,7 @@ internal object SkipIntroApi {
             "X-Client-ID" to clientId,
             "Content-Type" to "application/json",
         )
-        return try {
-            val text = httpPostJsonWithHeaders(ANIMESKIP_BASE + "graphql", body, headers)
-            json.decodeFromString<AnimeSkipGraphqlResponse>(text)
-        } catch (_: Exception) {
-            null
-        }
+        return request(ANIMESKIP_BASE + "graphql", method = "POST", headers = headers, body = body)
     }
 }
 

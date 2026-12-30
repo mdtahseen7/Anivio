@@ -1,7 +1,10 @@
 package com.nuvio.app.core.format
 
+import com.nuvio.app.core.i18n.localizedMonthName
 import androidx.compose.ui.text.intl.Locale
 import com.nuvio.app.core.time.parseEpisodeReleaseLocalDate
+
+private val YearMonthRegex = Regex("""^(\d{4})-(\d{2})$""")
 
 fun formatReleaseDateForDisplay(raw: String): String = formatReleaseDate(raw, includeYear = true)
 
@@ -12,6 +15,11 @@ internal fun formatReleaseDate(
     includeYear: Boolean,
     localeTag: String = Locale.current.toLanguageTag(),
 ): String {
+    // A month without a day ("2027-04") is all that is known for some titles.
+    YearMonthRegex.matchEntire(raw.trim())?.let { match ->
+        val month = match.groupValues[2].toInt().takeIf { it in 1..12 } ?: return raw
+        return if (includeYear) "${match.groupValues[1]} ${localizedMonthName(month)}" else localizedMonthName(month)
+    }
     val date = parseEpisodeReleaseLocalDate(raw) ?: return raw
     return formatCalendarDate(date, localeTag, includeYear)
 }

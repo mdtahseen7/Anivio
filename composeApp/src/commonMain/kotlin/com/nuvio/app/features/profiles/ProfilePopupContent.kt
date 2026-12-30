@@ -69,7 +69,6 @@ internal fun ProfilePopupContent(
     avatars: List<AvatarCatalogItem>,
     activeProfileIndex: Int?,
     hoveredProfileIndex: Int?,
-    pinProfile: NuvioProfile?,
     hazeState: HazeState?,
     opensBelow: Boolean,
     availableHeight: Dp?,
@@ -78,8 +77,6 @@ internal fun ProfilePopupContent(
     onDismissRequest: () -> Unit,
     onProfileSelected: (NuvioProfile) -> Unit,
     onAddProfileRequested: () -> Unit,
-    onPinCancelled: () -> Unit,
-    onPinVerified: (NuvioProfile) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
     val shape = RoundedCornerShape(22.dp)
@@ -92,7 +89,7 @@ internal fun ProfilePopupContent(
         val preferredColumns = if (items.size == 4) 2 else items.size.coerceAtMost(3)
         val columns = ((availableWidth - 24.dp).value / 80f).toInt().coerceIn(1, preferredColumns.coerceAtLeast(1))
         val width = (24.dp + 80.dp * columns).coerceAtMost(availableWidth)
-        val panelWidth = if (profiles.any { it.pinEnabled }) 264.dp.coerceAtMost(availableWidth) else width
+        val panelWidth = width
         val popupHeight = (maxHeight * 0.65f).coerceAtMost(420.dp).coerceAtMost(availableHeight ?: maxHeight)
         Box(
             Modifier.width(panelWidth).height(popupHeight).pointerInput(Unit) {
@@ -124,74 +121,52 @@ internal fun ProfilePopupContent(
                     .border(0.5.dp, tokens.colors.borderDefault, shape)
                     .padding(12.dp),
             ) {
-                AnimatedContent(
-                    targetState = pinProfile,
-                    transitionSpec = {
-                        (fadeIn(tween(180, delayMillis = 20, easing = LinearOutSlowInEasing)) togetherWith
-                            fadeOut(tween(120, easing = FastOutSlowInEasing)))
-                            .using(SizeTransform(sizeAnimationSpec = { _, _ ->
-                                tween(220, easing = FastOutSlowInEasing)
-                            }))
-                    },
-                    contentAlignment = panelAlignment,
-                    label = "profile_popup_content",
-                ) { lockedProfile ->
-                    Column(
-                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        if (lockedProfile != null) {
-                            InlinePinEntry(
-                                profileName = lockedProfile.name,
-                                onVerified = { onPinVerified(lockedProfile) },
-                                onCancel = onPinCancelled,
-                                verifyPin = { ProfileRepository.verifyPin(lockedProfile.profileIndex, it) },
-                            )
-                        } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                items.chunked(columns).forEach { row ->
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        row.forEach { profile ->
-                                            val isActive = profile != null && profile.profileIndex == activeProfileIndex
-                                            val isHovered = profile != null && !isActive && profile.profileIndex == hoveredProfileIndex
-                                            ProfilePopupItem(
-                                                name = profile?.name?.ifBlank { stringResource(Res.string.profile_label_number, profile.profileIndex) }
-                                                    ?: stringResource(Res.string.compose_profile_add_profile),
-                                                isActive = isActive,
-                                                isHovered = isHovered,
-                                                modifier = Modifier.weight(1f).onGloballyPositioned { coordinates ->
-                                                    if (profile != null) onBoundsChanged(profile.profileIndex, coordinates.boundsOnScreen())
-                                                },
-                                                onClick = { if (profile != null) onProfileSelected(profile) else onAddProfileRequested() },
-                                            ) {
-                                                if (profile == null) {
-                                                    Box(Modifier.size(40.dp).clip(tokens.shapes.avatar).background(tokens.colors.surfaceCard), contentAlignment = Alignment.Center) {
-                                                        Icon(Icons.Rounded.Add, null, tint = tokens.colors.textMuted, modifier = Modifier.size(22.dp))
-                                                    }
-                                                } else {
-                                                    Box(Modifier.size(40.dp)) {
-                                                        ActiveProfileMiniAvatar(profile, avatars, isActive || isHovered, size = 40)
-                                                        if (isActive || profile.pinEnabled) {
-                                                            Box(
-                                                                Modifier.align(Alignment.BottomEnd).size(16.dp).clip(tokens.shapes.avatar)
-                                                                    .background(if (isActive) tokens.colors.accent else tokens.colors.surfacePopover),
-                                                                contentAlignment = Alignment.Center,
-                                                            ) {
-                                                                Icon(
-                                                                    if (isActive) Icons.Rounded.Check else Icons.Rounded.Lock,
-                                                                    null,
-                                                                    tint = if (isActive) tokens.colors.onAccent else tokens.colors.textMuted,
-                                                                    modifier = Modifier.size(11.dp),
-                                                                )
-                                                            }
-                                                        }
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items.chunked(columns).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                row.forEach { profile ->
+                                    val isActive = profile != null && profile.profileIndex == activeProfileIndex
+                                    val isHovered = profile != null && !isActive && profile.profileIndex == hoveredProfileIndex
+                                    ProfilePopupItem(
+                                        name = profile?.name?.ifBlank { stringResource(Res.string.profile_label_number, profile.profileIndex) }
+                                            ?: stringResource(Res.string.compose_profile_add_profile),
+                                        isActive = isActive,
+                                        isHovered = isHovered,
+                                        modifier = Modifier.weight(1f).onGloballyPositioned { coordinates ->
+                                            if (profile != null) onBoundsChanged(profile.profileIndex, coordinates.boundsOnScreen())
+                                        },
+                                        onClick = { if (profile != null) onProfileSelected(profile) else onAddProfileRequested() },
+                                    ) {
+                                        if (profile == null) {
+                                            Box(Modifier.size(40.dp).clip(tokens.shapes.avatar).background(tokens.colors.surfaceCard), contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Rounded.Add, null, tint = tokens.colors.textMuted, modifier = Modifier.size(22.dp))
+                                            }
+                                        } else {
+                                            Box(Modifier.size(40.dp)) {
+                                                ActiveProfileMiniAvatar(profile, avatars, isActive || isHovered, size = 40)
+                                                if (isActive || profile.pinEnabled) {
+                                                    Box(
+                                                        Modifier.align(Alignment.BottomEnd).size(16.dp).clip(tokens.shapes.avatar)
+                                                            .background(if (isActive) tokens.colors.accent else tokens.colors.surfacePopover),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Icon(
+                                                            if (isActive) Icons.Rounded.Check else Icons.Rounded.Lock,
+                                                            null,
+                                                            tint = if (isActive) tokens.colors.onAccent else tokens.colors.textMuted,
+                                                            modifier = Modifier.size(11.dp),
+                                                        )
                                                     }
                                                 }
                                             }
                                         }
-                                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                                     }
                                 }
+                                repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     }

@@ -1,8 +1,12 @@
 package com.nuvio.app.features.player
 
 import com.nuvio.app.features.downloads.DownloadSubtitles
+import com.nuvio.app.features.downloads.DownloadsRepository
+import com.nuvio.app.features.downloads.updating
 import com.nuvio.app.features.player.skip.SkipInterval
 import com.nuvio.app.features.player.skip.SkipIntroRepository
+import com.nuvio.app.features.player.skip.SkipTimesList
+import com.nuvio.app.features.player.skip.mergeSkipTimes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -100,8 +104,7 @@ suspend fun prepareExternalPlayerLaunch(
  * `type` (String), `start` (seconds) and `end` (seconds). Returns null if nothing resolved.
  *
  * Bounded by a timeout so a slow provider never delays the player launch. Resolution is
- * intentionally independent of the in-app skip-intro toggle (requireSkipIntroEnabled = false):
- * this is its own opt-in setting.
+ * intentionally independent of the in-app skip-intro toggle: this is its own opt-in setting.
  */
 private suspend fun resolveSkipSegmentsJson(
     type: String,
@@ -110,34 +113,39 @@ private suspend fun resolveSkipSegmentsJson(
     episode: Int?,
     contentId: String?,
 ): String? {
-    val imdbFromContent = contentId?.takeIf { it.startsWith("tt") }
-    val intervals = skipResolveScope.async {
+    if (type.equals("movie", ignoreCase = true)) {
+        return withTimeoutOrNull(SkipSegmentResolveTimeoutMs) {
+            SkipIntroRepository.getMovieSkipIntervals(contentId, videoId, requireSkipIntroEnabled = false)
+        }?.takeIf { it.isNotEmpty() }?.toSkipSegmentsJson()
+    }
+    val ep = episode ?: return null
+    val savedDeferred = skipResolveScope.async { SkipTimesList.find(videoId, ep) }
+    val savedWithDownload = DownloadsRepository.savedSkipTimes(videoId, ep)
+    val lookup = skipResolveScope.async {
         withTimeoutOrNull(SkipSegmentResolveTimeoutMs) {
-            if (type.equals("movie", ignoreCase = true)) {
-                return@withTimeoutOrNull SkipIntroRepository.getMovieSkipIntervals(
-                    contentId, videoId, requireSkipIntroEnabled = false,
-                )
-            }
-            val ep = episode ?: return@withTimeoutOrNull null
             when {
                 videoId.startsWith("mal:") -> {
                     val malId = videoId.removePrefix("mal:").substringBefore(':')
-                    SkipIntroRepository.getSkipIntervalsForMal(malId, ep, requireSkipIntroEnabled = false, imdbId = imdbFromContent, imdbSeason = season, imdbEpisode = episode)
+                    SkipIntroRepository.getSkipIntervalsForMal(malId, ep)
                 }
                 videoId.startsWith("kitsu:") -> {
                     val kitsuId = videoId.removePrefix("kitsu:").substringBefore(':')
-                    SkipIntroRepository.getSkipIntervalsForKitsu(kitsuId, ep, requireSkipIntroEnabled = false, imdbId = imdbFromContent, imdbSeason = season, imdbEpisode = episode)
+                    SkipIntroRepository.getSkipIntervalsForKitsu(kitsuId, ep)
                 }
                 else -> {
                     val imdbId = videoId.substringBefore(':').takeIf { it.startsWith("tt") } ?: return@withTimeoutOrNull null
                     val s = season ?: return@withTimeoutOrNull null
-                    SkipIntroRepository.getSkipIntervals(imdbId, s, ep, requireSkipIntroEnabled = false)
+                    SkipIntroRepository.getSkipIntervals(imdbId, s, ep)
                 }
             }
         }
     }.await()
+    lookup?.let { DownloadsRepository.updateSkipTimes(videoId, ep, it) }
+    val online = lookup?.updating(savedWithDownload) ?: savedWithDownload
 
-    if (intervals.isNullOrEmpty()) return null
+    // The other app plays the video, so its length isn't known here.
+    val intervals = mergeSkipTimes(online, savedDeferred.await(), videoSeconds = null)
+    if (intervals.isEmpty()) return null
     return intervals.toSkipSegmentsJson()
 }
 

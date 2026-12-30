@@ -9,8 +9,12 @@ internal object IncognitoModeRepository {
     val enabled = _enabled.asStateFlow()
     private var loaded = false
 
-    fun isEnabled(): Boolean {
+    fun ensureLoaded() {
         if (!loaded) reload()
+    }
+
+    fun isEnabled(): Boolean {
+        ensureLoaded()
         return _enabled.value
     }
 

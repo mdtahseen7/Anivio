@@ -12,6 +12,7 @@ import com.nuvio.app.core.tracking.ensureTrackingProvidersRegistered
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.collection.CollectionMobileSettingsRepository
 import com.nuvio.app.features.collection.CollectionRepository
+import com.nuvio.app.features.downloads.DownloadSettingsRepository
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
@@ -84,6 +85,8 @@ object ProfileRepository {
 
     val activeProfileId: Int get() = activeProfileIndex
 
+    internal val fingerprint = ProfileFingerprint(fingerprintVault, ::verifyPin)
+
     fun setRememberLastProfileEnabled(enabled: Boolean) {
         if (_state.value.rememberLastProfileEnabled == enabled) return
 
@@ -144,6 +147,7 @@ object ProfileRepository {
             if (_state.value.activeProfile != null) {
                 activeProfileIndex = _state.value.activeProfile!!.profileIndex
             }
+            fingerprint.keepOnly(profiles)
             persist()
         } catch (e: Throwable) {
             if (AuthRepository.signOutIfSessionInvalid(e, "Profile pull")) return
@@ -203,6 +207,7 @@ object ProfileRepository {
         SearchRepository.reset()
         CollectionRepository.onProfileChanged()
         CollectionMobileSettingsRepository.onProfileChanged()
+        DownloadSettingsRepository.onProfileChanged()
         DownloadsRepository.onProfileChanged()
         ProfileSettingsSync.onProfileChanged()
     }
@@ -313,6 +318,7 @@ object ProfileRepository {
         if (AuthRepository.state.value.isAnonymous) {
             val remaining = _state.value.profiles.filter { it.profileIndex != profileIndex }
             ProfilePinCacheStorage.removePayload(profileIndex)
+            fingerprint.turnOff(profileIndex)
             _state.value = _state.value.copy(
                 profiles = remaining,
                 activeProfile = if (_state.value.activeProfile?.profileIndex == profileIndex) remaining.firstOrNull() else _state.value.activeProfile,
@@ -347,12 +353,12 @@ object ProfileRepository {
                 put("p_pin", pin)
             }
             val result = SupabaseProvider.client.postgrest.rpc("verify_profile_pin", params)
-            result.decodeSingle<PinVerifyResult>().also { verifyResult ->
-                if (verifyResult.unlocked) {
-                    pullProfiles()
-                    rememberVerifiedPin(profileIndex = profileIndex, pin = pin)
-                }
+            val verifyResult = result.decodeSingle<PinVerifyResult>()
+            if (verifyResult.unlocked) {
+                pullProfiles()
+                rememberVerifiedPin(profileIndex = profileIndex, pin = pin)
             }
+            verifyResult.copy(wrongPin = !verifyResult.unlocked && verifyResult.retryAfterSeconds <= 0)
         }.getOrElse { e ->
             log.e(e) { "Failed to verify pin" }
             verifyPinLocally(profileIndex, pin)
@@ -371,6 +377,7 @@ object ProfileRepository {
                 currentPin?.let { put("p_current_pin", it) }
             }
             SupabaseProvider.client.postgrest.rpc("set_profile_pin", params)
+            fingerprint.turnOff(profileIndex)
             pullProfiles()
             rememberVerifiedPin(profileIndex = profileIndex, pin = pin)
             PinVerifyResult(unlocked = true)
@@ -392,6 +399,7 @@ object ProfileRepository {
                 currentPin?.let { put("p_current_pin", it) }
             }
             SupabaseProvider.client.postgrest.rpc("clear_profile_pin", params)
+            fingerprint.turnOff(profileIndex)
             pullProfiles()
             ProfilePinCacheStorage.removePayload(profileIndex)
             PinVerifyResult(unlocked = true)
@@ -409,6 +417,7 @@ object ProfileRepository {
                 put("p_profile_id", profileIndex)
             }
             SupabaseProvider.client.postgrest.rpc("clear_profile_pin_with_account_password", params)
+            fingerprint.turnOff(profileIndex)
             pullProfiles()
             ProfilePinCacheStorage.removePayload(profileIndex)
         }.onFailure { e ->
@@ -527,11 +536,16 @@ object ProfileRepository {
         return if (digest == cached.digest) {
             PinVerifyResult(unlocked = true)
         } else {
-            PinVerifyResult(unlocked = false, message = localizedString(Res.string.pin_incorrect))
+            PinVerifyResult(
+                unlocked = false,
+                message = localizedString(Res.string.pin_incorrect),
+                wrongPin = true,
+            )
         }
     }
 
     private fun syncPinCache(profiles: List<NuvioProfile>) {
+        fingerprint.keepOnly(profiles)
         val profilesByIndex = profiles.associateBy { it.profileIndex }
         for (profileIndex in 1..MAX_PROFILES) {
             val profile = profilesByIndex[profileIndex]

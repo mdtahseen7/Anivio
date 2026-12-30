@@ -121,7 +121,7 @@
     <string name="collections_pinned">Καρφιτσωμένα</string>
     <string name="collections_tab_all">Όλα</string>
     <string name="collections_your_collections">Οι συλλογές σας</string>
-    <string name="compose_about_made_with">Made with ❤️ by Md Tahseen Hussain</string>
+    <string name="compose_about_made_with">Made with ❤️ by Stella</string>
     <string name="compose_about_version_format">Έκδοση %1$s (%2$s)</string>
     <string name="compose_action_off">Απενεργοποίηση</string>
     <string name="compose_action_on">Ενεργοποίηση</string>
@@ -136,7 +136,7 @@
     <string name="compose_auth_link_code_expired">Αυτός ο κωδικός έληξε.</string>
     <string name="compose_auth_link_creating_code">Δημιουργία κωδικού…</string>
     <string name="compose_auth_link_failed">Η σύνδεση μέσω συνδέσμου απέτυχε.</string>
-    <string name="compose_auth_link_open">Άνοιγμα nuvio.tv/link</string>
+    <string name="compose_auth_link_open">Άνοιγμα συνδέσμου σύνδεσης</string>
     <string name="compose_auth_link_open_failed">Δεν ήταν δυνατό το άνοιγμα του συνδέσμου.</string>
     <string name="compose_auth_link_sign_in">Σύνδεση με σύνδεσμο</string>
     <string name="compose_auth_link_signing_in">Γίνεται σύνδεση…</string>
@@ -177,8 +177,8 @@
     <string name="server_official_action">Χρήση επίσημου διακομιστή</string>
     <string name="server_switching">Εναλλαγή…</string>
     <string name="server_error_invalid_url">Εισαγάγετε ένα έγκυρο HTTP ή HTTPS Backend URL.</string>
-    <string name="server_error_official_active">Το api.nuvio.tv είναι ο επίσημος διακομιστής και είναι ήδη επιλεγμένο.</string>
-    <string name="server_error_official_available">Το api.nuvio.tv είναι ο επίσημος διακομιστής. Κλείστε αυτό το παράθυρο διαλόγου και επιλέξτε «Χρήση επίσημου διακομιστή» για να επιστρέψετε.</string>
+    <string name="server_error_official_active">Αυτός είναι ο επίσημος διακομιστής και είναι ήδη επιλεγμένος.</string>
+    <string name="server_error_official_available">Αυτός είναι ο επίσημος διακομιστής. Κλείστε αυτό το παράθυρο διαλόγου και επιλέξτε «Χρήση επίσημου διακομιστή» για να επιστρέψετε.</string>
     <string name="server_error_connection">Δεν ήταν δυνατή η πρόσβαση στο endpoint ανακάλυψης. Ελέγξτε το URL και τη διαθεσιμότητα του διακομιστή.</string>
     <string name="server_error_http">Το endpoint ανακάλυψης επέστρεψε HTTP %1$d.</string>
     <string name="server_error_response_too_large">Το έγγραφο ανακάλυψης είναι μεγαλύτερο από το επιτρεπόμενο.</string>
@@ -687,6 +687,8 @@
     <string name="settings_playback_render_type_effects_opengl">Εφέ OpenGL</string>
     <string name="settings_playback_render_type_overlay_canvas">Καμβάς επικάλυψης</string>
     <string name="settings_playback_render_type_overlay_opengl">Επικάλυψη OpenGL (Προτεινόμενο)</string>
+    <string name="settings_playback_render_scale">Ανάλυση απόδοσης υποτίτλων</string>
+    <string name="settings_playback_render_scale_description">Η χαμηλότερη ανάλυση βελτιώνει την απόδοση σε βαριά στοιχειοθεσία με κόστος την ευκρίνεια</string>
     <string name="settings_playback_reuse_last_link">Επαναχρησιμοποίηση τελευταίου συνδέσμου</string>
     <string name="settings_playback_reuse_last_link_description">Αυτόματη αναπαραγωγή της τελευταίας λειτουργικής ροής για την ίδια ταινία/επεισόδιο όταν η cache είναι ακόμα έγκυρη.</string>
     <string name="settings_playback_secondary_audio_language">Δευτερεύουσα γλώσσα ήχου</string>
@@ -1880,7 +1882,6 @@
     <string name="settings_debrid_formatter_reset_title">Επαναφορά μορφοποίησης</string>
     <string name="settings_debrid_key_invalid">Δεν ήταν δυνατή η επικύρωση αυτού του κλειδιού API.</string>
     <string name="settings_debrid_key_valid">Το κλειδί API επικυρώθηκε.</string>
-    <string name="settings_debrid_learn_more">Μάθετε περισσότερα</string>
     <string name="settings_debrid_max_results">Μέγιστα αποτελέσματα</string>
     <string name="settings_debrid_max_results_desc">Περιορίστε πόσα αποτελέσματα εμφανίζονται.</string>
     <string name="settings_debrid_name_template">Πρότυπο ονόματος</string>
@@ -2318,4 +2319,29 @@
     <string name="movie_status_rumored">Φημολογούμενο</string>
     <string name="movie_status_in_production">Σε παραγωγή</string>
     <string name="movie_status_post_production">Μετά την παραγωγή</string>
+    <string name="settings_playback_page_buffer">Προσωρινή μνήμη και προσωρινή μνήμη δίσκου</string>
+    <string name="settings_playback_page_buffer_description">Μνήμη, προσωρινή μνήμη αναπαραγωγής και προσωρινή μνήμη δίσκου</string>
+    <string name="settings_playback_exo_native_memory">Εγγενής μνήμη ExoPlayer</string>
+    <string name="settings_playback_exo_native_memory_description">Διατήρηση της προσωρινής μνήμης αναπαραγωγής στην εγγενή μνήμη αντί στον σωρό Java, ώστε να μπορούν να φορτώνονται περισσότερα δεδομένα από μεγάλα αρχεία χωρίς πίεση στη μνήμη.</string>
+    <string name="settings_playback_exo_native_memory_unsupported">Αυτή η συσκευή δεν υποστηρίζει εγγενή μνήμη αναπαραγωγής.</string>
+    <string name="settings_playback_exo_native_memory_device">Μνήμη συσκευής: %1$s. Ασφαλές όριο προσωρινής μνήμης: %2$d MB.</string>
+    <string name="settings_playback_buffer_custom">Προσαρμοσμένη προσωρινή μνήμη αναπαραγωγής</string>
+    <string name="settings_playback_buffer_custom_description">Παράκαμψη της προσωρινής μνήμης του προγράμματος αναπαραγωγής. Όταν είναι ανενεργή, το ExoPlayer χρησιμοποιεί την κανονική προσωρινή μνήμη του ή τις προεπιλογές εγγενούς μνήμης αν η επιλογή εκείνη είναι ενεργή.</string>
+    <string name="settings_playback_buffer_warning">Αυτές οι τιμές αλλάζουν πόσα δεδομένα αποθηκεύονται στην προσωρινή μνήμη πριν και κατά την αναπαραγωγή. Μια πολύ μικρή τιμή μπορεί να προκαλέσει διακοπές, ενώ μια πολύ μεγάλη μπορεί να καταναλώσει περισσότερη μνήμη.</string>
+    <string name="settings_playback_buffer_min">Ελάχιστη προσωρινή μνήμη</string>
+    <string name="settings_playback_buffer_max">Μέγιστη προσωρινή μνήμη</string>
+    <string name="settings_playback_buffer_initial">Αρχική προσωρινή μνήμη</string>
+    <string name="settings_playback_buffer_rebuffer">Προσωρινή μνήμη μετά από διακοπή</string>
+    <string name="settings_playback_buffer_back">Προσωρινή μνήμη επιστροφής</string>
+    <string name="settings_playback_buffer_target">Στοχευόμενο μέγεθος προσωρινής μνήμης</string>
+    <string name="settings_playback_buffer_seconds">%1$ds</string>
+    <string name="settings_playback_buffer_same_as_min">%1$ds (ίδιο με το ελάχιστο)</string>
+    <string name="settings_playback_buffer_target_warning">Πάνω από το ασφαλές όριο των %1$d MB. Η αναπαραγωγή μπορεί να εξαντλήσει τη μνήμη.</string>
+    <string name="settings_playback_vod_cache">Προσωρινή μνήμη δίσκου VOD</string>
+    <string name="settings_playback_vod_cache_description">Αποθήκευση της τρέχουσας προοδευτικής ροής στον δίσκο. Η επιστροφή παραμένει άμεση πέρα από την προσωρινή μνήμη και η αναπαραγωγή συνεχίζεται σε σύντομες διακοπές δικτύου. Το HLS και το DASH δεν αποθηκεύονται στην προσωρινή μνήμη.</string>
+    <string name="settings_playback_vod_cache_auto_size">Αυτόματο μέγεθος</string>
+    <string name="settings_playback_vod_cache_auto_size_description">Ορισμός του μεγέθους της προσωρινής μνήμης με βάση τον ελεύθερο χώρο του δίσκου. Απενεργοποιήστε για να επιλέξετε μέγεθος.</string>
+    <string name="settings_playback_vod_cache_size">Μέγεθος προσωρινής μνήμης VOD</string>
+    <string name="settings_playback_vod_cache_size_value">%1$d MB</string>
+    <string name="settings_playback_vod_cache_warning">Οι εγγραφές στον δίσκο συνεχίζονται όσο αναπαράγεται μια ροή από την προσωρινή μνήμη. Ένα νέο μέγεθος εφαρμόζεται την επόμενη φορά που θα ξεκινήσει η εφαρμογή.</string>
 </resources>

@@ -22,7 +22,7 @@ class InfusePlaybackTest {
     private val request = ExternalPlayerPlaybackRequest(
         sourceUrl = "https://example.com/video.mkv?token=a+b&name=Episode%205#part",
         title = "Series & Friends", season = 2, episode = 5, episodeTitle = "Here + There",
-        resumePositionMs = 125_999L, durationMs = 3_600_000L, playbackSession = session,
+        resumePositionMs = 125_999L, durationMs = 3_600_000L, session = session,
         subtitles = listOf(
             SubtitleInput("https://example.com/english.srt?key=a+b&lang=en", "English", "en"),
             SubtitleInput("https://example.com/arabic.srt", "Arabic", "ar"),

@@ -4,6 +4,7 @@ internal enum class AppIconOption(
     val key: String,
     val platformName: String?,
 ) {
+    ANIVIO(key = "anivio", platformName = null),
     AV(key = "av", platformName = "AppIconAV"),
     ORIGINAL(
         key = "original",
@@ -33,6 +34,6 @@ internal enum class AppIconOption(
 
     companion object {
         fun fromPlatformName(name: String?): AppIconOption =
-            entries.firstOrNull { it.platformName == name } ?: ORIGINAL
+            entries.firstOrNull { it.platformName == name } ?: ANIVIO
     }
 }

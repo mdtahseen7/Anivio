@@ -299,7 +299,7 @@
     <string name="collections_pinned">Pripnuté</string>
     <string name="collections_tab_all">Všetko</string>
     <string name="collections_your_collections">Vaše kolekcie</string>
-    <string name="compose_about_made_with">Made with ❤️ by Md Tahseen Hussain</string>
+    <string name="compose_about_made_with">Made with ❤️ by Stella</string>
     <string name="compose_about_version_format">Verzia %1$s (%2$s)</string>
     <string name="compose_action_off">Vypnuté</string>
     <string name="compose_action_on">Zapnuté</string>
@@ -893,12 +893,8 @@
     <string name="settings_playback_regex_preset_quality_4k_remux">4K / Remux</string>
     <string name="settings_playback_regex_preset_quality_720p_smaller">720p / Menšie</string>
     <string name="settings_playback_regex_preset_web_sources">WEB zdroje</string>
-    <string name="settings_playback_render_type">Režim vykresľovania Libass</string>
-    <string name="settings_playback_render_type_cues">Štandardné cues</string>
-    <string name="settings_playback_render_type_effects_canvas">Efekty Canvas</string>
-    <string name="settings_playback_render_type_effects_opengl">Efekty OpenGL</string>
-    <string name="settings_playback_render_type_overlay_canvas">Prekrytie Canvas</string>
-    <string name="settings_playback_render_type_overlay_opengl">Prekrytie OpenGL (odporúčané)</string>
+    <string name="settings_playback_render_scale">Rozlíšenie vykresľovania titulkov</string>
+    <string name="settings_playback_render_scale_description">Nižšie rozlíšenie zlepšuje výkon pri náročnom formátovaní na úkor ostrosti</string>
     <string name="settings_playback_reuse_last_link">Znovu použiť posledný odkaz</string>
     <string name="settings_playback_reuse_last_link_description">Automaticky prehrať posledný funkčný stream pre rovnaký film/epizódu, keď je vyrovnávacia pamäť stále platná</string>
     <string name="settings_playback_secondary_audio_language">Sekundárny jazyk zvuku</string>
@@ -1621,7 +1617,6 @@
     <string name="settings_debrid_size_range">Rozsah veľkosti</string>
     <string name="settings_debrid_size_range_desc">Filtrovať výsledky podľa veľkosti súboru.</string>
     <!-- Debrid misc -->
-    <string name="settings_debrid_learn_more">Zistiť viac</string>
     <string name="settings_debrid_template_default_format">Predvolený formát</string>
     <string name="settings_debrid_template_original_format">Pôvodný formát</string>
     <string name="settings_debrid_release_groups_hint">Zadajte jednu skupinu na riadok.</string>
@@ -2143,4 +2138,29 @@
     <string name="movie_status_rumored">Nepotvrdené</string>
     <string name="movie_status_in_production">Vo výrobe</string>
     <string name="movie_status_post_production">V postprodukcii</string>
+    <string name="settings_playback_exo_native_memory">Natívna pamäť ExoPlayer</string>
+    <string name="settings_playback_exo_native_memory_description">Uchovávať vyrovnávaciu pamäť prehrávania v natívnej pamäti namiesto Java heapu, vďaka čomu sa môžu veľké súbory načítať do pamäte bez nároku na výkon.</string>
+    <string name="settings_playback_exo_native_memory_unsupported">Toto zariadenie nepodporuje natívnu pamäť prehrávania.</string>
+    <string name="settings_playback_exo_native_memory_device">Pamäť zariadenia: %1$s. Bezpečný limit vyrovnávacej pamäte: %2$d MB.</string>
+    <string name="settings_playback_buffer_custom">Vlastná vyrovnávacia pamäť prehrávania</string>
+    <string name="settings_playback_buffer_custom_description">Prepísať vyrovnávaciu pamäť prehrávača. Keď je možnosť vypnutá, ExoPlayer používa štandardnú vyrovnávaciu pamäť alebo predvolené hodnoty natívnej pamäte (ak je zapnutá).</string>
+    <string name="settings_playback_buffer_warning">Tieto hodnoty menia, koľko dát sa načítava do pamäte pred a počas prehrávania. Príliš malá hodnota môže spôsobiť sekanie a príliš veľká môže spotrebovať viac pamäte.</string>
+    <string name="settings_playback_buffer_min">Minimálna vyrovnávacia pamäť</string>
+    <string name="settings_playback_buffer_max">Maximálna vyrovnávacia pamäť</string>
+    <string name="settings_playback_buffer_initial">Počiatočná vyrovnávacia pamäť</string>
+    <string name="settings_playback_buffer_rebuffer">Vyrovnávacia pamäť po zaseknutí</string>
+    <string name="settings_playback_buffer_back">Spätná vyrovnávacia pamäť</string>
+    <string name="settings_playback_buffer_target">Cieľová veľkosť vyrovnávacej pamäte</string>
+    <string name="settings_playback_buffer_seconds">%1$ds</string>
+    <string name="settings_playback_buffer_same_as_min">%1$ds (rovnako ako min)</string>
+    <string name="settings_playback_buffer_target_warning">Nad bezpečným limitom %1$d MB. Pri prehrávaní môže dôjsť k vyčerpaniu pamäte.</string>
+    <string name="settings_playback_vod_cache">Disková vyrovnávacia pamäť pre VOD</string>
+    <string name="settings_playback_vod_cache_description">Uložiť aktuálny progresívny stream na disk. Posun dozadu za hranicu operačnej pamäte tak zostane okamžitý a krátke výpadky siete neprerušia prehrávanie. Streamy HLS a DASH sa do vyrovnávacej pamäte neukladajú.</string>
+    <string name="settings_playback_vod_cache_auto_size">Automatická veľkosť</string>
+    <string name="settings_playback_vod_cache_auto_size_description">Určiť veľkosť vyrovnávacej pamäte podľa voľného miesta na disku. Vypnite pre ručnú voľbu veľkosti.</string>
+    <string name="settings_playback_vod_cache_size">Veľkosť vyrovnávacej pamäte VOD</string>
+    <string name="settings_playback_vod_cache_size_value">%1$d MB</string>
+    <string name="settings_playback_vod_cache_warning">Zápis na disk pokračuje počas prehrávania uloženého streamu. Nová veľkosť sa uplatní pri nasledujúcom spustení aplikácie.</string>
+    <string name="settings_playback_page_buffer">Vyrovnávacia pamäť a vyrovnávacia pamäť disku</string>
+    <string name="settings_playback_page_buffer_description">Pamäť, buferovanie a disková vyrovnávacia pamäť</string>
 </resources>

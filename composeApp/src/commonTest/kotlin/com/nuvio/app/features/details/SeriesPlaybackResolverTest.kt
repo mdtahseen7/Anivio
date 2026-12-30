@@ -1,5 +1,6 @@
 package com.nuvio.app.features.details
 
+import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.watched.WatchedItem
 import com.nuvio.app.features.watched.releasedMainSeasonEpisodes
 import com.nuvio.app.features.watched.toEpisodeWatchedItem
@@ -313,5 +314,54 @@ class SeriesPlaybackResolverTest {
         val filtered = episodes.filterUnavailableFutureSeasons(todayIsoDate = "2026-07-05")
 
         assertEquals(listOf("s1e1"), filtered.map(MetaVideo::id))
+    }
+
+    @Test
+    fun an_announced_season_has_nothing_to_play_and_nothing_up_next() {
+        val hold = ReleaseHold(checkedAtEpochMs = EpisodeReleaseDatePlatform.nowEpochMs())
+        val meta = MetaDetails(
+            id = "anilist:1",
+            type = "series",
+            name = "Show Season 2",
+            videos = (1..3).map { number ->
+                MetaVideo(id = "anilist:1:1:$number", title = "Episode $number", season = 1, episode = number, releaseHold = hold)
+            },
+            releaseHold = hold,
+        )
+
+        assertNull(meta.firstReleasedPlayableEpisode(todayIsoDate = "2026-12-22"))
+        for (showUnaired in listOf(true, false)) {
+            assertNull(
+                meta.seriesPrimaryAction(
+                    entries = emptyList(),
+                    watchedItems = emptyList(),
+                    todayIsoDate = "2026-12-22",
+                    showUnairedNextUp = showUnaired,
+                ),
+            )
+            assertNull(
+                meta.nextReleasedEpisodeAfter(
+                    seasonNumber = 1,
+                    episodeNumber = 1,
+                    todayIsoDate = "2026-12-22",
+                    showUnairedNextUp = showUnaired,
+                ),
+            )
+        }
+        assertEquals("anilist:1:1:1", meta.nextEpisodeToCome(todayIsoDate = "2026-12-22")?.id)
+    }
+
+    @Test
+    fun a_finished_show_without_dates_still_has_a_first_episode_to_play() {
+        val meta = MetaDetails(
+            id = "anilist:2",
+            type = "series",
+            name = "Old show",
+            videos = (1..2).map { number ->
+                MetaVideo(id = "anilist:2:1:$number", title = "Episode $number", season = 1, episode = number)
+            },
+        )
+        assertEquals("anilist:2:1:1", meta.firstReleasedPlayableEpisode(todayIsoDate = "2026-12-22")?.id)
+        assertNull(meta.nextEpisodeToCome(todayIsoDate = "2026-12-22"))
     }
 }

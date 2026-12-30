@@ -153,7 +153,7 @@ internal fun LazyListScope.playbackSettingsContent(
     mapDV7ToHevc: Boolean,
     tunnelingEnabled: Boolean,
     useLibass: Boolean,
-    libassRenderType: String,
+    libassRenderScale: String,
 ) {
     item {
         PlaybackSettingsSection(
@@ -177,7 +177,7 @@ internal fun LazyListScope.playbackSettingsContent(
             mapDV7ToHevc = mapDV7ToHevc,
             tunnelingEnabled = tunnelingEnabled,
             useLibass = useLibass,
-            libassRenderType = libassRenderType,
+            libassRenderScale = libassRenderScale,
         )
     }
 }
@@ -249,10 +249,10 @@ fun ValueBox(
 }
 
 @Composable
-private fun SettingsSliderRow(
+internal fun SettingsSliderRow(
     title: String,
     value: Int,
-    valueText: String,
+    valueText: @Composable (Int) -> String,
     valueRange: IntRange,
     step: Int,
     isTablet: Boolean,
@@ -280,7 +280,7 @@ private fun SettingsSliderRow(
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
             )
-            ValueBox(text = valueText, modifier = Modifier.wrapContentWidth())
+            ValueBox(text = valueText(sliderValue.roundToInt().coerceIn(valueRange)), modifier = Modifier.wrapContentWidth())
         }
         Slider(
             value = sliderValue.coerceIn(valueRange.first.toFloat(), valueRange.last.toFloat()),
@@ -331,7 +331,7 @@ private fun PlaybackSettingsSection(
     mapDV7ToHevc: Boolean,
     tunnelingEnabled: Boolean,
     useLibass: Boolean,
-    libassRenderType: String,
+    libassRenderScale: String,
 ) {
     var showPreferredAudioDialog by remember { mutableStateOf(false) }
     var showSecondaryAudioDialog by remember { mutableStateOf(false) }
@@ -351,7 +351,7 @@ private fun PlaybackSettingsSection(
     var showIosHardwareDecoderDialog by remember { mutableStateOf(false) }
     var showIosTargetPrimariesDialog by remember { mutableStateOf(false) }
     var showIosTargetTransferDialog by remember { mutableStateOf(false) }
-    var showLibassRenderTypeDialog by remember { mutableStateOf(false) }
+    var showLibassRenderScaleDialog by remember { mutableStateOf(false) }
     var showAutoPlayModeDialog by remember { mutableStateOf(false) }
     var showAutoPlaySourceDialog by remember { mutableStateOf(false) }
     var showAutoPlayAddonSelectionDialog by remember { mutableStateOf(false) }
@@ -432,6 +432,14 @@ private fun PlaybackSettingsSection(
                     checked = autoPlayPlayerSettings.showPlayerLoadingStatus,
                     isTablet = isTablet,
                     onCheckedChange = PlayerSettingsRepository::setShowPlayerLoadingStatus,
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_playback_auto_fallback),
+                    description = stringResource(Res.string.settings_playback_auto_fallback_description),
+                    checked = autoPlayPlayerSettings.autoFallbackToNextSource,
+                    isTablet = isTablet,
+                    onCheckedChange = PlayerSettingsRepository::setAutoFallbackToNextSource,
                 )
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
@@ -662,7 +670,7 @@ private fun PlaybackSettingsSection(
                 SettingsSliderRow(
                     title = stringResource(Res.string.settings_playback_subtitle_size),
                     value = subtitleStyle.fontSizeSp,
-                    valueText = stringResource(Res.string.compose_player_font_size_value, subtitleStyle.fontSizeSp),
+                    valueText = { stringResource(Res.string.compose_player_font_size_value, it) },
                     valueRange = subtitleFontSizeRangeSp,
                     step = 2,
                     isTablet = isTablet,
@@ -675,7 +683,7 @@ private fun PlaybackSettingsSection(
                 SettingsSliderRow(
                     title = stringResource(Res.string.settings_playback_subtitle_vertical_offset),
                     value = subtitleStyle.bottomOffset,
-                    valueText = subtitleStyle.bottomOffset.toString(),
+                    valueText = { it.toString() },
                     valueRange = 0..200,
                     step = 5,
                     isTablet = isTablet,
@@ -746,11 +754,11 @@ private fun PlaybackSettingsSection(
                     if (useLibass && !isDesktop) {
                         SettingsGroupDivider(isTablet = isTablet)
                         SettingsNavigationRow(
-                            title = stringResource(Res.string.settings_playback_render_type),
-                            description = libassRenderTypeLabel(libassRenderType),
+                            title = stringResource(Res.string.settings_playback_render_scale),
+                            description = libassRenderScaleLabel(libassRenderScale),
                             enabled = subtitleRenderingEnabled,
                             isTablet = isTablet,
-                            onClick = { showLibassRenderTypeDialog = true },
+                            onClick = { showLibassRenderScaleDialog = true },
                         )
                     }
                 }
@@ -1304,6 +1312,36 @@ private fun PlaybackSettingsSection(
                     isTablet = isTablet,
                     onCheckedChange = PlayerSettingsRepository::setStreamAutoPlayNextEpisodeEnabled,
                 )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_playback_skip_filler_episodes),
+                    description = stringResource(Res.string.settings_playback_skip_filler_episodes_description),
+                    checked = autoPlayPlayerSettings.skipFillerEpisodes,
+                    isTablet = isTablet,
+                    onCheckedChange = PlayerSettingsRepository::setSkipFillerEpisodes,
+                )
+                if (autoPlayPlayerSettings.streamAutoPlayNextEpisodeEnabled) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_playback_still_watching),
+                        description = stringResource(Res.string.settings_playback_still_watching_description),
+                        checked = autoPlayPlayerSettings.stillWatchingEnabled,
+                        isTablet = isTablet,
+                        onCheckedChange = PlayerSettingsRepository::setStillWatchingEnabled,
+                    )
+                    if (autoPlayPlayerSettings.stillWatchingEnabled) {
+                        Text(stringResource(Res.string.settings_playback_still_watching_threshold) +
+                            ": ${autoPlayPlayerSettings.stillWatchingEpisodeThreshold}",
+                            modifier = Modifier.padding(horizontal = 16.dp))
+                        Slider(
+                            value = autoPlayPlayerSettings.stillWatchingEpisodeThreshold.toFloat(),
+                            onValueChange = { PlayerSettingsRepository.setStillWatchingEpisodeThreshold(it.toInt()) },
+                            valueRange = 2f..6f,
+                            steps = 3,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+                }
                 if (autoPlayPlayerSettings.streamAutoPlayNextEpisodeEnabled &&
                     autoPlayPlayerSettings.streamAutoPlayMode == StreamAutoPlayMode.MANUAL) {
                     SettingsGroupDivider(isTablet = isTablet)
@@ -1781,14 +1819,14 @@ private fun PlaybackSettingsSection(
         )
     }
 
-    if (showLibassRenderTypeDialog) {
-        LibassRenderTypeDialog(
-            selectedRenderType = libassRenderType,
-            onRenderTypeSelected = { renderType ->
-                PlayerSettingsRepository.setLibassRenderType(renderType)
-                showLibassRenderTypeDialog = false
+    if (showLibassRenderScaleDialog) {
+        LibassRenderScaleDialog(
+            selectedScale = libassRenderScale,
+            onScaleSelected = { scale ->
+                PlayerSettingsRepository.setLibassRenderScale(scale)
+                showLibassRenderScaleDialog = false
             },
-            onDismiss = { showLibassRenderTypeDialog = false },
+            onDismiss = { showLibassRenderScaleDialog = false },
         )
     }
 
@@ -2288,33 +2326,25 @@ private fun SeekForwardSecondsDialog(
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun LibassRenderTypeDialog(
-    selectedRenderType: String,
-    onRenderTypeSelected: (String) -> Unit,
+private fun LibassRenderScaleDialog(
+    selectedScale: String,
+    onScaleSelected: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val options = listOf(
-        "OVERLAY_OPEN_GL" to Res.string.settings_playback_render_type_overlay_opengl,
-        "OVERLAY_CANVAS" to Res.string.settings_playback_render_type_overlay_canvas,
-        "EFFECTS_OPEN_GL" to Res.string.settings_playback_render_type_effects_opengl,
-        "EFFECTS_CANVAS" to Res.string.settings_playback_render_type_effects_canvas,
-        "CUES" to Res.string.settings_playback_render_type_cues,
-    )
-
     DialogSurface(
         onDismissRequest = onDismiss,
-        title = stringResource(Res.string.settings_playback_render_type),
+        title = stringResource(Res.string.settings_playback_render_scale),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            options.forEach { (value, labelRes) ->
-                val isSelected = value == selectedRenderType
+            libassRenderScaleLabels.forEach { (value, label) ->
+                val isSelected = value == selectedScale
                 DialogOption(
-                    text = stringResource(labelRes),
+                    text = label,
                     selected = isSelected,
-                    onClick = { onRenderTypeSelected(value) },
+                    onClick = { onScaleSelected(value) },
                 )
             }
         }
@@ -2964,14 +2994,13 @@ private val com.nuvio.app.features.player.skip.NextEpisodeThresholdMode.labelRes
             Res.string.settings_playback_threshold_mode_minutes_before_end
     }
 
-private fun libassRenderTypeRes(renderType: String): StringResource = when (renderType) {
-    "OVERLAY_OPEN_GL" -> Res.string.settings_playback_render_type_overlay_opengl
-    "OVERLAY_CANVAS" -> Res.string.settings_playback_render_type_overlay_canvas
-    "EFFECTS_OPEN_GL" -> Res.string.settings_playback_render_type_effects_opengl
-    "EFFECTS_CANVAS" -> Res.string.settings_playback_render_type_effects_canvas
-    "CUES" -> Res.string.settings_playback_render_type_cues
-    else -> Res.string.settings_playback_render_type_cues
-}
+private val libassRenderScaleLabels = listOf(
+    "FULL" to "100%",
+    "THREE_QUARTER" to "75%",
+    "HALF" to "50%",
+    "THIRD" to "33%",
+    "QUARTER" to "25%",
+)
 
-@Composable
-private fun libassRenderTypeLabel(renderType: String): String = stringResource(libassRenderTypeRes(renderType))
+private fun libassRenderScaleLabel(scale: String): String =
+    libassRenderScaleLabels.firstOrNull { it.first == scale }?.second ?: "100%"

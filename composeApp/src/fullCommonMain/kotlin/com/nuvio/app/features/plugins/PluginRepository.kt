@@ -1,8 +1,8 @@
 package com.nuvio.app.features.plugins
 
+import com.nuvio.app.features.addons.encodeUnsafeHttpUrlCharacters
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.network.SupabaseProvider
-import com.nuvio.app.features.addons.encodeUnsafeHttpUrlCharacters
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tmdb.TmdbService
@@ -18,15 +18,19 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -78,8 +82,10 @@ actual object PluginRepository {
     actual val uiState: StateFlow<PluginsUiState> = _uiState.asStateFlow()
 
     private var initialized = false
+    private var pulledFromServer = false
     private var currentProfileId = 1
     private val activeRefreshJobs = mutableMapOf<String, Job>()
+    private val automaticRefreshAttempts = mutableMapOf<String, Long>()
     private val persistenceGeneration = atomic(0L)
     private val persistenceRevision = atomic(0L)
     private val persistenceLock = SynchronizedObject()
@@ -87,15 +93,14 @@ actual object PluginRepository {
 
     actual fun initialize() {
         val effectiveProfileId = resolveEffectiveProfileId(ProfileRepository.activeProfileId)
-        val shouldRefreshStoredRepos = !initialized || currentProfileId != effectiveProfileId
         ensureStateLoadedForProfile(effectiveProfileId)
-        if (!shouldRefreshStoredRepos) return
-
         val state = _uiState.value
         val nowEpochMs = currentEpochMillis()
         state.repositories.filter { repo ->
-            shouldRefreshRepository(repo, state.scrapers, nowEpochMs)
+            shouldRefreshRepository(repo, state.scrapers, nowEpochMs) &&
+                nowEpochMs - (automaticRefreshAttempts[repo.manifestUrl] ?: 0L) >= 15 * 60_000L
         }.forEach { repo ->
+            automaticRefreshAttempts[repo.manifestUrl] = nowEpochMs
             refreshRepositoryInternal(repo.manifestUrl, pushAfterRefresh = false, ensureInitialized = false)
         }
     }
@@ -105,16 +110,20 @@ actual object PluginRepository {
         if (effectiveProfileId == currentProfileId && initialized) return
 
         cancelActiveRefreshes()
+        automaticRefreshAttempts.clear()
         currentProfileId = effectiveProfileId
         initialized = false
+        pulledFromServer = false
         _uiState.value = PluginsUiState()
     }
 
     actual fun clearLocalState() {
         cancelActiveRefreshes()
+        automaticRefreshAttempts.clear()
         persistenceGeneration.incrementAndGet()
         currentProfileId = 1
         initialized = false
+        pulledFromServer = false
         _uiState.value = PluginsUiState()
     }
 
@@ -131,6 +140,16 @@ actual object PluginRepository {
                 .decodeList<PluginRow>()
 
             val urls = dedupeManifestUrls(rows.map { it.url })
+            if (urls.isEmpty() && !pulledFromServer) {
+                val localUrls = _uiState.value.repositories.map { it.manifestUrl }
+                if (localUrls.isNotEmpty()) {
+                    initialize()
+                    pulledFromServer = true
+                    pushToServer()
+                    return
+                }
+            }
+
             val existingState = _uiState.value
             val existingReposByUrl = existingState.repositories.associateBy { it.manifestUrl }
             val nowEpochMs = currentEpochMillis()
@@ -170,6 +189,7 @@ actual object PluginRepository {
                 refreshRepository(repository.manifestUrl, pushAfterRefresh = false)
             }
 
+            pulledFromServer = true
             initialized = true
         }.onFailure { error ->
             log.e(error) { "pullFromServer failed" }
@@ -197,7 +217,7 @@ actual object PluginRepository {
             _uiState.update { state ->
                 state.copy(
                     repositories = state.repositories + repo,
-                    scrapers = state.scrapers.filterNot { it.repositoryUrl == manifestUrl } + scrapers,
+                    scrapers = mergeRefreshedScrapers(state.scrapers, manifestUrl, scrapers),
                 )
             }
             persist()
@@ -243,6 +263,7 @@ actual object PluginRepository {
         if (existingJob?.isActive == true) return
 
         markRefreshing(manifestUrl)
+        val refreshProfileId = currentProfileId
         var refreshJob: Job? = null
         refreshJob = scope.launch {
             try {
@@ -250,6 +271,8 @@ actual object PluginRepository {
                     val previous = _uiState.value.scrapers.associateBy { it.id }
                     fetchRepositoryData(manifestUrl, previous)
                 }
+
+                if (refreshProfileId != currentProfileId || !isActive) return@launch
 
                 _uiState.update { state ->
                     if (state.repositories.none { it.manifestUrl == manifestUrl }) return@update state
@@ -260,7 +283,7 @@ actual object PluginRepository {
                             }
                             state.copy(
                                 repositories = updatedRepos,
-                                scrapers = preserveProviderOrder(state.scrapers, manifestUrl, scrapers),
+                                scrapers = mergeRefreshedScrapers(state.scrapers, manifestUrl, scrapers),
                             )
                         },
                         onFailure = { error ->
@@ -292,22 +315,88 @@ actual object PluginRepository {
         activeRefreshJobs[manifestUrl] = refreshJob
     }
 
-    internal fun moveScraperTo(scraperId: String, destinationId: String) {
-        if (scraperId == destinationId) return
-        initialize()
-        _uiState.update { state ->
-            val order = state.scrapers.toMutableList()
-            val from = order.indexOfFirst { it.id == scraperId }
-            val to = order.indexOfFirst { it.id == destinationId }
-            if (from < 0 || to < 0 || order[from].repositoryUrl != order[to].repositoryUrl) return@update state
-            order.add(to, order.removeAt(from))
-            state.copy(scrapers = order)
-        }
-        persist()
-    }
-
     actual fun toggleScraper(scraperId: String, enabled: Boolean) {
         initialize()
+        val current = _uiState.value.scrapers.firstOrNull { it.id == scraperId } ?: return
+        if (!enabled || !current.manifestEnabled) {
+            _uiState.update { state ->
+                state.copy(
+                    scrapers = state.scrapers.map { scraper ->
+                        if (scraper.id == scraperId) scraper.copy(enabled = false) else scraper
+                    },
+                )
+            }
+            persist()
+            return
+        }
+
+        // A newly discovered provider has metadata but no downloaded script yet. Fetch only this
+        // provider when the user explicitly enables it, instead of installing every script in the
+        // repository during repository discovery.
+        if (current.code.isBlank()) {
+            _uiState.update { state ->
+                state.copy(
+                    scrapers = state.scrapers.map { scraper ->
+                        if (scraper.id == scraperId) {
+                            scraper.copy(isInstalling = true, downloadErrorMessage = null)
+                        } else {
+                            scraper
+                        }
+                    },
+                )
+            }
+            scope.launch {
+                val result = runCatching {
+                    fetchProviderCode(current.repositoryUrl, current.filename)
+                }
+                val code = result.getOrNull()?.takeIf { it.isNotBlank() }
+                if (code == null) {
+                    _uiState.update { state ->
+                        state.copy(
+                            scrapers = state.scrapers.map { scraper ->
+                                if (scraper.id == scraperId) {
+                                    // Keep only the provider name in state. The localized UI string
+                                    // is resolved by Compose, avoiding resource access from the
+                                    // repository's background scope.
+                                    scraper.copy(isInstalling = false, downloadErrorMessage = current.name)
+                                } else {
+                                    scraper
+                                }
+                            },
+                        )
+                    }
+                    persist()
+                    return@launch
+                }
+
+                PluginStorage.saveScraperCode(
+                    profileId = currentProfileId,
+                    scraperId = current.id,
+                    code = code,
+                    overwrite = true,
+                )
+                _uiState.update { state ->
+                    state.copy(
+                        scrapers = state.scrapers.map { scraper ->
+                            if (scraper.id == scraperId) {
+                                scraper.copy(
+                                    enabled = true,
+                                    code = code,
+                                    isInstalling = false,
+                                    downloadErrorMessage = null,
+                                )
+                            } else {
+                                scraper
+                            }
+                        },
+                    )
+                }
+                moveScraperToTop(scraperId)
+                persist()
+            }
+            return
+        }
+
         _uiState.update { state ->
             state.copy(
                 scrapers = state.scrapers.map { scraper ->
@@ -319,7 +408,65 @@ actual object PluginRepository {
                 },
             )
         }
+        if (enabled) {
+            moveScraperToTop(scraperId)
+        }
         persist()
+    }
+
+    actual fun moveScraper(scraperId: String, moveUp: Boolean) {
+        initialize()
+        _uiState.update { state ->
+            val list = state.scrapers.toMutableList()
+            val index = list.indexOfFirst { it.id == scraperId }
+            if (index < 0) return@update state
+            // Constrained to the same repository so the grouped settings list and the
+            // global order never disagree with each other.
+            val repoUrl = list[index].repositoryUrl
+            val neighbor = if (moveUp) {
+                (index - 1 downTo 0).firstOrNull { list[it].repositoryUrl == repoUrl }
+            } else {
+                (index + 1 until list.size).firstOrNull { list[it].repositoryUrl == repoUrl }
+            } ?: return@update state
+            val moving = list.removeAt(index)
+            // Removal shifts everything after it left by one, which exactly cancels
+            // the +1 a downward move would otherwise need — both cases insert at
+            // the neighbor's pre-removal index.
+            list.add(neighbor, moving)
+            state.copy(scrapers = list)
+        }
+        persist()
+    }
+
+    actual fun moveScraperTo(scraperId: String, targetScraperId: String) {
+        initialize()
+        _uiState.update { state ->
+            val list = state.scrapers.toMutableList()
+            val from = list.indexOfFirst { it.id == scraperId }
+            val target = list.indexOfFirst { it.id == targetScraperId }
+            if (from < 0 || target < 0 || from == target || list[from].repositoryUrl != list[target].repositoryUrl) {
+                return@update state
+            }
+            val moving = list.removeAt(from)
+            // The target is a drop position, including when dragging downward past it.
+            list.add(target, moving)
+            state.copy(scrapers = list)
+        }
+        persist()
+    }
+
+    private fun moveScraperToTop(scraperId: String) {
+        _uiState.update { state ->
+            val list = state.scrapers.toMutableList()
+            val from = list.indexOfFirst { it.id == scraperId }
+            if (from <= 0) return@update state
+            val repositoryUrl = list[from].repositoryUrl
+            val firstInRepository = list.indexOfFirst { it.repositoryUrl == repositoryUrl }
+            if (firstInRepository < 0 || from == firstInRepository) return@update state
+            val moving = list.removeAt(from)
+            list.add(firstInRepository, moving)
+            state.copy(scrapers = list)
+        }
     }
 
     actual fun setPluginsEnabled(enabled: Boolean) {
@@ -334,6 +481,68 @@ actual object PluginRepository {
         persist()
     }
 
+    actual fun exportSetupPayload(): String {
+        initialize()
+        val state = _uiState.value
+        return json.encodeToString(
+            PluginSetupBackup(
+                pluginsEnabled = state.pluginsEnabled,
+                groupStreamsByRepository = state.groupStreamsByRepository,
+                repositories = state.repositories.map {
+                    PluginRepositoryBackup(it.manifestUrl, it.name, it.version)
+                },
+                scrapers = state.scrapers.mapIndexed { index, scraper ->
+                    PluginScraperBackup(
+                        id = scraper.id,
+                        repositoryUrl = scraper.repositoryUrl,
+                        enabled = scraper.enabled,
+                        order = index,
+                    )
+                },
+            ),
+        )
+    }
+
+    actual fun restoreSetupPayload(payload: String): Boolean {
+        val backup = runCatching { json.decodeFromString<PluginSetupBackup>(payload) }.getOrNull() ?: return false
+        if (backup.version != 1) return false
+        initialize()
+        val backupRepositories = backup.repositories.map {
+            it.copy(manifestUrl = canonicalOfficialAnimeManifest(it.manifestUrl))
+        }.distinctBy { it.manifestUrl }
+        val backupRepos = backupRepositories.map { it.manifestUrl }.toSet()
+        val enabledById = backup.scrapers.associate { canonicalOfficialAnimeScraperId(it.id) to it.enabled }
+        val orderById = backup.scrapers.associate { canonicalOfficialAnimeScraperId(it.id) to it.order }
+        _uiState.update { state ->
+            val repositories = backupRepositories.map { requested ->
+                state.repositories.firstOrNull { it.manifestUrl == requested.manifestUrl }
+                    ?: PluginRepositoryItem(
+                        manifestUrl = requested.manifestUrl,
+                        name = requested.name.ifBlank { requested.manifestUrl },
+                        version = requested.version,
+                        isRefreshing = true,
+                    )
+            }
+            val scrapers = state.scrapers
+                .filter { it.repositoryUrl in backupRepos }
+                .map { scraper ->
+                    // Hentai providers are only ever turned on by hand, past the age check.
+                    val restored = enabledById[scraper.id]?.takeIf { !it || scraper.group != ProviderGroup.Hentai }
+                    scraper.copy(enabled = restored ?: scraper.enabled)
+                }
+                .sortedWith(compareBy { orderById[it.id] ?: Int.MAX_VALUE })
+            state.copy(
+                pluginsEnabled = backup.pluginsEnabled,
+                groupStreamsByRepository = backup.groupStreamsByRepository,
+                repositories = repositories,
+                scrapers = scrapers,
+            )
+        }
+        persist()
+        backupRepositories.forEach { refreshRepositoryInternal(it.manifestUrl, pushAfterRefresh = false, ensureInitialized = false) }
+        return true
+    }
+
     actual fun setLocalPluginSearchPaused(paused: Boolean) {
         PluginRuntime.setSearchPaused(paused)
     }
@@ -342,8 +551,29 @@ actual object PluginRepository {
         initialize()
         if (!_uiState.value.pluginsEnabled) return emptyList()
         return _uiState.value.scrapers.filter { scraper ->
-            scraper.enabled && scraper.code.isNotBlank() && scraper.supportsType(type)
+            scraper.enabled && scraper.code.isNotBlank() && !scraper.manga && scraper.supportsType(type)
         }
+    }
+
+    actual fun getEnabledMangaScrapers(): List<PluginScraper> {
+        initialize()
+        if (!_uiState.value.pluginsEnabled) return emptyList()
+        return _uiState.value.scrapers.filter { it.enabled && it.manga }
+    }
+
+    actual suspend fun getMangaChapters(
+        scraper: PluginScraper,
+        mangaId: String,
+        title: String,
+    ): Result<List<MangaPluginChapter>> = pluginResult {
+        PluginRuntime.getMangaChapters(scraper.code, scraper.id, mangaId, title)
+    }
+
+    actual suspend fun getMangaChapterPages(
+        scraper: PluginScraper,
+        chapterId: String,
+    ): Result<List<MangaPluginPage>> = pluginResult {
+        PluginRuntime.getMangaChapterPages(scraper.code, scraper.id, chapterId)
     }
 
     actual suspend fun testScraper(scraperId: String): Result<List<PluginRuntimeResult>> {
@@ -370,14 +600,8 @@ actual object PluginRepository {
         mediaType: String,
         season: Int?,
         episode: Int?,
-    ): Result<List<PluginRuntimeResult>> = executeScraperInternal(
-        scraper = scraper,
-        tmdbId = tmdbId,
-        mediaType = mediaType,
-        season = season,
-        episode = episode,
-        respectSearchPause = true,
-    )
+    ): Result<List<PluginRuntimeResult>> =
+        executeScraperInternal(scraper, tmdbId, mediaType, season, episode, respectSearchPause = true)
 
     private suspend fun executeScraperInternal(
         scraper: PluginScraper,
@@ -392,17 +616,25 @@ actual object PluginRepository {
             mediaType = mediaType,
         )
 
-        return runCatching {
+        return pluginResult {
             PluginRuntime.executePlugin(
                 code = scraper.code,
                 tmdbId = resolvedTmdbId,
-                mediaType = normalizePluginType(mediaType),
+                mediaType = pluginCallMediaType(mediaType, scraper.supportedTypes, season, episode),
                 season = season,
                 episode = episode,
                 scraperId = scraper.id,
                 respectSearchPause = respectSearchPause,
             )
         }
+    }
+
+    /** A plugin that times out is a failed plugin; only the caller's own cancellation is passed on. */
+    private suspend fun <T> pluginResult(run: suspend () -> T): Result<T> = try {
+        Result.success(run())
+    } catch (error: Throwable) {
+        currentCoroutineContext().ensureActive()
+        Result.failure(error)
     }
 
     private suspend fun resolvePluginTmdbId(
@@ -426,46 +658,47 @@ actual object PluginRepository {
         return withContext(Dispatchers.Default) {
             val payload = httpGetText(manifestUrl)
             val manifest = PluginManifestParser.parse(payload)
-            val baseUrl = manifestUrl.substringBefore("?").removeSuffix("/manifest.json")
             val officialRepository = officialPluginRepositoryFor(manifestUrl)
 
             val scrapers = manifest.scrapers
                 .filter { scraper -> scraper.isSupportedOnCurrentPlatform() }
-                .filter { scraper -> officialRepository == null || scraper.isSuitableForOfficialCatalog() }
+                .filter { scraper -> officialRepository == null || scraper.isListedIn(officialRepository) }
                 .mapNotNull { info ->
-                    val codeUrl = if (info.filename.startsWith("http://") || info.filename.startsWith("https://")) {
-                        info.filename
-                    } else {
-                        "$baseUrl/${info.filename.trimStart('/')}"
-                    }
+                    val scraperId = "${manifestUrl.lowercase()}:${info.id}"
+                    val previous = previousScrapers[scraperId]
+                    val shouldLoadCode = previous?.code?.isNotBlank() == true || previous?.enabled == true
                     runCatching {
-                        val scraperId = "${manifestUrl.lowercase()}:${info.id}"
-                        val previous = previousScrapers[scraperId]
-                        val code = try {
-                            httpGetText(codeUrl).also {
-                                if (manifestUrl == OfficialPluginRepository.Anime.manifestUrl) {
-                                    check(it.startsWith(PROVIDER_ENVELOPE_PREFIX)) { "The official provider download was not encrypted." }
-                                }
+                        val code = if (shouldLoadCode) {
+                            try {
+                                fetchProviderCode(manifestUrl, info.filename)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                if (manifestUrl != OfficialPluginRepository.Anime.manifestUrl || previous == null) throw error
+                                // A failed download must not discard a migrated provider's settings or saved order.
+                                previous.code
                             }
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            if (manifestUrl != OfficialPluginRepository.Anime.manifestUrl || previous == null) throw error
-                            previous.code
+                        } else {
+                            ""
                         }
-                        val cached = PluginStorage.saveScraperCode(
-                            profileId = storageProfileId,
-                            scraperId = scraperId,
-                            code = code,
-                            overwrite = true,
-                        )
-                        if (!cached) {
-                            log.w { "Failed to cache plugin scraper $scraperId" }
+                        if (code.isNotBlank()) {
+                            val cached = PluginStorage.saveScraperCode(
+                                profileId = storageProfileId,
+                                scraperId = scraperId,
+                                code = code,
+                                overwrite = true,
+                            )
+                            if (!cached) {
+                                log.w { "Failed to cache plugin scraper $scraperId" }
+                            }
                         }
                         val enabled = when {
                             !info.enabled -> false
                             previous != null -> previous.enabled
-                            else -> officialRepository == null
+                            // Repositories may advertise many providers. Installing the repository
+                            // must not silently opt the user into every provider; a first-time
+                            // scraper is explicitly enabled from the provider list instead.
+                            else -> false
                         }
 
                         PluginScraper(
@@ -483,6 +716,8 @@ actual object PluginRepository {
                             logo = info.logo,
                             contentLanguage = info.contentLanguage ?: emptyList(),
                             formats = info.formats ?: info.supportedFormats,
+                            needsCaptcha = info.needsCaptcha ?: false,
+                            domains = info.domains ?: emptyList(),
                             code = code,
                         )
                     }.getOrNull()
@@ -509,6 +744,20 @@ actual object PluginRepository {
         if (supported.isNotEmpty() && platformTags.none { it in supported }) return false
         if (platformTags.any { it in disabled }) return false
         return true
+    }
+
+    private fun scraperCodeUrl(manifestUrl: String, filename: String): String {
+        if (filename.startsWith("http://") || filename.startsWith("https://")) return filename
+        val baseUrl = manifestUrl.substringBefore("?").removeSuffix("/manifest.json")
+        return "$baseUrl/${filename.trimStart('/')}"
+    }
+
+    private suspend fun fetchProviderCode(manifestUrl: String, filename: String): String {
+        val code = httpGetText(scraperCodeUrl(manifestUrl, filename))
+        if (manifestUrl == OfficialPluginRepository.Anime.manifestUrl) {
+            check(code.startsWith(PROVIDER_ENVELOPE_PREFIX)) { "The official provider download was not encrypted." }
+        }
+        return code
     }
 
     private fun shouldRefreshRepository(
@@ -621,6 +870,7 @@ actual object PluginRepository {
 
         if (currentProfileId != profileId) {
             cancelActiveRefreshes()
+            pulledFromServer = false
         }
 
         currentProfileId = profileId
@@ -682,18 +932,6 @@ actual object PluginRepository {
             ),
             requiresMigration = requiresMigration,
         )
-    }
-
-    private fun preserveProviderOrder(
-        previous: List<PluginScraper>,
-        repository: String,
-        refreshed: List<PluginScraper>,
-    ): List<PluginScraper> {
-        val refreshedById = refreshed.associateBy { it.id }.toMutableMap()
-        val ordered = previous.mapNotNull { scraper ->
-            if (scraper.repositoryUrl == repository) refreshedById.remove(scraper.id) else scraper
-        }
-        return ordered + refreshedById.values
     }
 
     private fun dedupeManifestUrls(urls: List<String>): List<String> =

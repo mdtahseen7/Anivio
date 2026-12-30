@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import nuvio.composeapp.generated.resources.anime_source_anivio
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -138,6 +139,7 @@ internal fun LazyListScope.contentDiscoveryContent(
 private fun animeDataSourceLabel(source: AnimeDataSourcePreference): String = when (source) {
     AnimeDataSourcePreference.AUTO -> stringResource(Res.string.anime_source_auto)
     AnimeDataSourcePreference.ANILIST -> stringResource(Res.string.anilist_source_name)
+    AnimeDataSourcePreference.ANIVIO -> stringResource(Res.string.anime_source_anivio)
     AnimeDataSourcePreference.MAL -> stringResource(Res.string.tracking_source_mal)
 }
 

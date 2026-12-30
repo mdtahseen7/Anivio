@@ -58,6 +58,7 @@ object AniListStatisticsRepository {
                         query = query,
                         forceRefresh = forceRefresh,
                         accessToken = token,
+                        cacheTtlMs = 60 * 60_000L,
                     )
                     val statsObject = (data["User"] as? JsonObject)
                         ?.get("statistics") as? JsonObject

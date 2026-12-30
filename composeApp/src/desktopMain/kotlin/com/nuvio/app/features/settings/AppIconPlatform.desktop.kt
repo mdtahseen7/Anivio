@@ -17,15 +17,14 @@ internal actual object AppIconPlatform {
     actual fun currentIconName(): String? {
         val stored = store.getString(selectedIconKey)
         return when {
-            stored == AppIconOption.ORIGINAL.key -> null
-            stored != null -> stored
-            DesktopHostOs.current == DesktopHostOs.WINDOWS -> AppIconOption.AV.platformName
-            else -> null
+            // Null is the Anivio icon, which is what a fresh install starts with.
+            stored == AppIconOption.ANIVIO.key || stored == AppIconOption.ORIGINAL.key -> null
+            else -> stored
         }
     }
 
     actual suspend fun activateIcon(name: String?): Boolean {
-        store.putString(selectedIconKey, name ?: AppIconOption.ORIGINAL.key)
+        store.putString(selectedIconKey, name ?: AppIconOption.ANIVIO.key)
         when (DesktopHostOs.current) {
             DesktopHostOs.WINDOWS -> {
                 WindowsAppShortcutIconUpdater.updateAsync(AppIconOption.fromPlatformName(name)) {

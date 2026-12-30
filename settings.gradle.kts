@@ -35,7 +35,12 @@ dependencyResolutionManagement {
 include(":composeApp")
 include(":androidApp")
 include(":desktopSentry")
-if (!System.getProperty("os.name").contains("win", ignoreCase = true)) {
+if (providers.gradleProperty("anivioProfileTools").orNull == "true") {
+    include(":baselineprofile")
+}
+if (!System.getProperty("os.name").contains("win", ignoreCase = true) &&
+    providers.gradleProperty("anivio.desktop.windowsSources").orNull != "true"
+) {
     include(":composeMediaPlayer")
     project(":composeMediaPlayer").projectDir = file("vendor/compose-media-player/mediaplayer")
 }

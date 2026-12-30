@@ -333,7 +333,7 @@
     <string name="collections_pinned">Закачени</string>
     <string name="collections_tab_all">Всички</string>
     <string name="collections_your_collections">Вашите колекции</string>
-    <string name="compose_about_made_with">Made with ❤️ by Md Tahseen Hussain</string>
+    <string name="compose_about_made_with">Made with ❤️ by Stella</string>
     <string name="compose_about_version_format">Версия %1$s (%2$s)</string>
     <string name="compose_action_off">Изкл.</string>
     <string name="compose_action_on">Вкл.</string>
@@ -1092,12 +1092,8 @@
     <string name="settings_playback_regex_preset_quality_4k_remux">4K / Remux</string>
     <string name="settings_playback_regex_preset_quality_720p_smaller">720p / По-малко</string>
     <string name="settings_playback_regex_preset_web_sources">WEB източници</string>
-    <string name="settings_playback_render_type">Режим на изобразяване Libass</string>
-    <string name="settings_playback_render_type_cues">Стандартни сигнали</string>
-    <string name="settings_playback_render_type_effects_canvas">Canvas с ефекти</string>
-    <string name="settings_playback_render_type_effects_opengl">OpenGL с ефекти</string>
-    <string name="settings_playback_render_type_overlay_canvas">Canvas наслагване</string>
-    <string name="settings_playback_render_type_overlay_opengl">OpenGL наслагване (препоръчан)</string>
+    <string name="settings_playback_render_scale">Резолюция за рендиране на субтитрите</string>
+    <string name="settings_playback_render_scale_description">По-ниската резолюция подобрява представянето на по-тежки шрифтове за сметка на яснотата</string>
     <string name="settings_playback_reuse_last_link">Използвай повторно последната връзка</string>
     <string name="settings_playback_reuse_last_link_description">Автоматично пускане на последния работещ източник за същия филм/епизод, когато кешът е все още валиден</string>
     <string name="settings_playback_secondary_audio_language">Вторичен аудио език</string>
@@ -1927,7 +1923,6 @@
     <string name="settings_debrid_size_range">Диапазон на размера</string>
     <string name="settings_debrid_size_range_desc">Филтрирай резултати по размер на файла.</string>
 <!--  Debrid misc  -->
-    <string name="settings_debrid_learn_more">Научи повече</string>
     <string name="settings_debrid_template_default_format">Формат по подразбиране</string>
     <string name="settings_debrid_template_original_format">Оригинален формат</string>
     <string name="settings_debrid_release_groups_hint">Въведете по една група на ред.</string>
@@ -2247,4 +2242,7 @@
     <string name="movie_status_rumored">Слух</string>
     <string name="movie_status_in_production">В продукция</string>
     <string name="movie_status_post_production">След продукция</string>
+    <string name="settings_playback_page_buffer">Буфериране и кеш</string>
+    <string name="settings_playback_page_buffer_description">Памет, буфериране и кеш на диска</string>
+    <string name="settings_playback_buffer_max">Максимален буфер</string>
 </resources>

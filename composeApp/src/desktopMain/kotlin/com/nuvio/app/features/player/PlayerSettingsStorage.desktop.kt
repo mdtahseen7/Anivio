@@ -17,6 +17,37 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 internal actual object PlayerSettingsStorage {
+    private const val stillWatchingEnabledKey = "still_watching_enabled"
+    private const val stillWatchingEpisodeThresholdKey = "still_watching_episode_threshold"
+    private const val nightModeKey = "audio_night_mode"
+    private const val assSubtitleStyleKey = "ass_subtitle_style"
+    private const val preferencesName = "nuvio_player_settings"
+    private const val autoSwitchPlaybackEngineOnErrorKey = "auto_switch_playback_engine_on_error"
+    private const val autoFallbackToNextSourceKey = "auto_fallback_to_next_source"
+    private const val showDetailedLoadingStatusKey = "show_detailed_loading_status"
+    private const val showPauseOverlayKey = "show_pause_overlay"
+    private const val exoChaptersEnabledKey = "exo_chapters_enabled"
+    private const val skipFillerEpisodesKey = "skip_filler_episodes"
+    private const val dataSaverEnabledKey = "data_saver_enabled"
+    private const val defaultServerKeyKey = "default_server_key"
+    private const val rememberAudioDelayKey = "remember_audio_delay"
+    private const val persistAudioAmplificationKey = "persist_audio_amplification"
+    private const val audioDownmixKey = "audio_downmix"
+    private const val audioChannelsKey = "audio_channels"
+    private const val audioMaintainVolumeKey = "audio_maintain_volume"
+    private const val audioCenterMixLevelKey = "audio_center_mix_level"
+    private const val exoNativeMemoryEnabledKey = "exo_native_memory_enabled"
+    private const val vodCacheEnabledKey = "vod_cache_enabled"
+    private const val vodCacheSizeModeKey = "vod_cache_size_mode"
+    private const val vodCacheSizeMbKey = "vod_cache_size_mb"
+    private const val bufferEngineEnabledKey = "buffer_engine_enabled"
+    private const val minBufferMsKey = "min_buffer_ms"
+    private const val maxBufferMsKey = "max_buffer_ms"
+    private const val bufferForPlaybackMsKey = "buffer_for_playback_ms"
+    private const val bufferForPlaybackAfterRebufferMsKey = "buffer_for_playback_after_rebuffer_ms"
+    private const val backBufferDurationMsKey = "back_buffer_duration_ms"
+    private const val targetBufferSizeMbKey = "target_buffer_size_mb"
+    private const val libassRenderScaleKey = "libass_render_scale"
     private const val pendingExternalPlaybackKey = "pending_external_playback"
     private const val playbackBrightnessKey = "playback_brightness"
     private const val useLegacyPlayerLayoutKey = "use_legacy_player_layout"
@@ -90,7 +121,6 @@ internal actual object PlayerSettingsStorage {
     private const val nextEpisodeThresholdPercentKey = "next_episode_threshold_percent_v2"
     private const val nextEpisodeThresholdMinutesBeforeEndKey = "next_episode_threshold_minutes_before_end_v2"
     private const val useLibassKey = "use_libass"
-    private const val libassRenderTypeKey = "libass_render_type"
     private const val iosVideoOutputPresetKey = "ios_video_output_preset"
     private const val iosToneMappingModeKey = "ios_tone_mapping_mode"
     private const val iosTargetPrimariesKey = "ios_target_primaries"
@@ -108,6 +138,22 @@ internal actual object PlayerSettingsStorage {
     private const val iosGammaKey = "ios_gamma"
     private const val nvidiaRtxSuperResolutionEnabledKey = "nvidia_rtx_super_resolution_enabled"
     private val syncKeys = listOf(
+        autoSwitchPlaybackEngineOnErrorKey,
+        autoFallbackToNextSourceKey,
+        showDetailedLoadingStatusKey,
+        showPauseOverlayKey,
+        exoChaptersEnabledKey,
+        skipFillerEpisodesKey,
+        dataSaverEnabledKey,
+        defaultServerKeyKey,
+        rememberAudioDelayKey,
+        persistAudioAmplificationKey,
+        audioDownmixKey,
+        audioChannelsKey,
+        audioMaintainVolumeKey,
+        audioCenterMixLevelKey,
+        subtitleOverrideEmbeddedStylesKey,
+        theIntroDbApiKeyKey,
         audioDelayMsKey,
         audioAmplificationDbKey,
         videoEnhancementKey,
@@ -173,7 +219,7 @@ internal actual object PlayerSettingsStorage {
         nextEpisodeThresholdPercentKey,
         nextEpisodeThresholdMinutesBeforeEndKey,
         useLibassKey,
-        libassRenderTypeKey,
+        libassRenderScaleKey,
         iosVideoOutputPresetKey,
         iosToneMappingModeKey,
         iosTargetPrimariesKey,
@@ -358,10 +404,70 @@ internal actual object PlayerSettingsStorage {
     actual fun saveNextEpisodeThresholdPercent(percent: Float) = saveFloat(nextEpisodeThresholdPercentKey, percent)
     actual fun loadNextEpisodeThresholdMinutesBeforeEnd(): Float? = loadFloat(nextEpisodeThresholdMinutesBeforeEndKey)
     actual fun saveNextEpisodeThresholdMinutesBeforeEnd(minutes: Float) = saveFloat(nextEpisodeThresholdMinutesBeforeEndKey, minutes)
+    actual fun loadAutoSwitchPlaybackEngineOnError(): Boolean? = loadBoolean(autoSwitchPlaybackEngineOnErrorKey)
+    actual fun saveAutoSwitchPlaybackEngineOnError(value: Boolean) = saveBoolean(autoSwitchPlaybackEngineOnErrorKey, value)
+    actual fun loadAutoFallbackToNextSource(): Boolean? = loadBoolean(autoFallbackToNextSourceKey)
+    actual fun saveAutoFallbackToNextSource(value: Boolean) = saveBoolean(autoFallbackToNextSourceKey, value)
+    actual fun loadShowDetailedLoadingStatus(): Boolean? = loadBoolean(showDetailedLoadingStatusKey)
+    actual fun saveShowDetailedLoadingStatus(value: Boolean) = saveBoolean(showDetailedLoadingStatusKey, value)
+    actual fun loadShowPauseOverlay(): Boolean? = loadBoolean(showPauseOverlayKey)
+    actual fun saveShowPauseOverlay(value: Boolean) = saveBoolean(showPauseOverlayKey, value)
+    actual fun loadExoChaptersEnabled(): Boolean? = loadBoolean(exoChaptersEnabledKey)
+    actual fun saveExoChaptersEnabled(value: Boolean) = saveBoolean(exoChaptersEnabledKey, value)
+    actual fun loadSkipFillerEpisodes(): Boolean? = loadBoolean(skipFillerEpisodesKey)
+    actual fun saveSkipFillerEpisodes(value: Boolean) = saveBoolean(skipFillerEpisodesKey, value)
+    actual fun loadDataSaverEnabled(): Boolean? = loadBoolean(dataSaverEnabledKey)
+    actual fun saveDataSaverEnabled(value: Boolean) = saveBoolean(dataSaverEnabledKey, value)
+    actual fun loadDefaultServerKey(): String? = loadString(defaultServerKeyKey)
+    actual fun saveDefaultServerKey(value: String) = saveString(defaultServerKeyKey, value)
+    actual fun loadRememberAudioDelay(): Boolean? = loadBoolean(rememberAudioDelayKey)
+    actual fun saveRememberAudioDelay(value: Boolean) = saveBoolean(rememberAudioDelayKey, value)
+    actual fun loadPersistAudioAmplification(): Boolean? = loadBoolean(persistAudioAmplificationKey)
+    actual fun savePersistAudioAmplification(value: Boolean) = saveBoolean(persistAudioAmplificationKey, value)
+    actual fun loadAudioDownmix(): Boolean? = loadBoolean(audioDownmixKey)
+    actual fun saveAudioDownmix(value: Boolean) = saveBoolean(audioDownmixKey, value)
+    actual fun loadAudioChannels(): String? = loadString(audioChannelsKey)
+    actual fun saveAudioChannels(value: String) = saveString(audioChannelsKey, value)
+    actual fun loadAudioMaintainVolume(): Boolean? = loadBoolean(audioMaintainVolumeKey)
+    actual fun saveAudioMaintainVolume(value: Boolean) = saveBoolean(audioMaintainVolumeKey, value)
+    actual fun loadAudioCenterMixLevel(): Float? = loadFloat(audioCenterMixLevelKey)
+    actual fun saveAudioCenterMixLevel(value: Float) = saveFloat(audioCenterMixLevelKey, value)
+    actual fun loadExoNativeMemoryEnabled(): Boolean? = loadBoolean(exoNativeMemoryEnabledKey)
+    actual fun saveExoNativeMemoryEnabled(enabled: Boolean) = saveBoolean(exoNativeMemoryEnabledKey, enabled)
+    actual fun loadVodCacheEnabled(): Boolean? = loadBoolean(vodCacheEnabledKey)
+    actual fun saveVodCacheEnabled(enabled: Boolean) = saveBoolean(vodCacheEnabledKey, enabled)
+    actual fun loadVodCacheSizeMode(): String? = loadString(vodCacheSizeModeKey)
+    actual fun saveVodCacheSizeMode(mode: String) = saveString(vodCacheSizeModeKey, mode)
+    actual fun loadVodCacheSizeMb(): Int? = loadInt(vodCacheSizeMbKey)
+    actual fun saveVodCacheSizeMb(sizeMb: Int) = saveInt(vodCacheSizeMbKey, sizeMb)
+    actual fun loadBufferEngineEnabled(): Boolean? = loadBoolean(bufferEngineEnabledKey)
+    actual fun saveBufferEngineEnabled(enabled: Boolean) = saveBoolean(bufferEngineEnabledKey, enabled)
+    actual fun loadMinBufferMs(): Int? = loadInt(minBufferMsKey)
+    actual fun saveMinBufferMs(value: Int) = saveInt(minBufferMsKey, value)
+    actual fun loadMaxBufferMs(): Int? = loadInt(maxBufferMsKey)
+    actual fun saveMaxBufferMs(value: Int) = saveInt(maxBufferMsKey, value)
+    actual fun loadBufferForPlaybackMs(): Int? = loadInt(bufferForPlaybackMsKey)
+    actual fun saveBufferForPlaybackMs(value: Int) = saveInt(bufferForPlaybackMsKey, value)
+    actual fun loadBufferForPlaybackAfterRebufferMs(): Int? = loadInt(bufferForPlaybackAfterRebufferMsKey)
+    actual fun saveBufferForPlaybackAfterRebufferMs(value: Int) = saveInt(bufferForPlaybackAfterRebufferMsKey, value)
+    actual fun loadBackBufferDurationMs(): Int? = loadInt(backBufferDurationMsKey)
+    actual fun saveBackBufferDurationMs(value: Int) = saveInt(backBufferDurationMsKey, value)
+    actual fun loadTargetBufferSizeMb(): Int? = loadInt(targetBufferSizeMbKey)
+    actual fun saveTargetBufferSizeMb(value: Int) = saveInt(targetBufferSizeMbKey, value)
+    actual fun loadLibassRenderScale(): String? = loadString(libassRenderScaleKey)
+    actual fun saveLibassRenderScale(scale: String) = saveString(libassRenderScaleKey, scale)
+    actual fun loadStillWatchingEnabled(): Boolean? = loadBoolean(stillWatchingEnabledKey)
+    actual fun saveStillWatchingEnabled(value: Boolean) = saveBoolean(stillWatchingEnabledKey, value)
+    actual fun loadStillWatchingEpisodeThreshold(): Int? = loadInt(stillWatchingEpisodeThresholdKey)
+    actual fun saveStillWatchingEpisodeThreshold(value: Int) = saveInt(stillWatchingEpisodeThresholdKey, value)
+    actual fun loadNightMode(): String? = loadString(nightModeKey)
+    actual fun saveNightMode(value: String) = saveString(nightModeKey, value)
+    actual fun loadAssSubtitleStyle(): String? = loadString(assSubtitleStyleKey)
+    actual fun saveAssSubtitleStyle(value: String) = saveString(assSubtitleStyleKey, value)
+    actual fun loadAudioDelayForDevice(key: String): Int? = loadInt("audio_device_delay:$key")
+    actual fun saveAudioDelayForDevice(key: String, value: Int) = saveInt("audio_device_delay:$key", value)
     actual fun loadUseLibass(): Boolean? = loadBoolean(useLibassKey)
     actual fun saveUseLibass(enabled: Boolean) = saveBoolean(useLibassKey, enabled)
-    actual fun loadLibassRenderType(): String? = loadString(libassRenderTypeKey)
-    actual fun saveLibassRenderType(renderType: String) = saveString(libassRenderTypeKey, renderType)
     actual fun loadIosVideoOutputPreset(): String? = loadString(iosVideoOutputPresetKey)
     actual fun saveIosVideoOutputPreset(preset: String) = saveString(iosVideoOutputPresetKey, preset)
     actual fun loadIosToneMappingMode(): String? = loadString(iosToneMappingModeKey)
@@ -410,6 +516,22 @@ internal actual object PlayerSettingsStorage {
     private fun saveStringSet(key: String, values: Set<String>) = store.putStringSet(scoped(key), values)
 
     actual fun exportToSyncPayload(): JsonObject = buildJsonObject {
+        loadAutoSwitchPlaybackEngineOnError()?.let { put(autoSwitchPlaybackEngineOnErrorKey, encodeSyncBoolean(it)) }
+        loadAutoFallbackToNextSource()?.let { put(autoFallbackToNextSourceKey, encodeSyncBoolean(it)) }
+        loadShowDetailedLoadingStatus()?.let { put(showDetailedLoadingStatusKey, encodeSyncBoolean(it)) }
+        loadShowPauseOverlay()?.let { put(showPauseOverlayKey, encodeSyncBoolean(it)) }
+        loadExoChaptersEnabled()?.let { put(exoChaptersEnabledKey, encodeSyncBoolean(it)) }
+        loadSkipFillerEpisodes()?.let { put(skipFillerEpisodesKey, encodeSyncBoolean(it)) }
+        loadDataSaverEnabled()?.let { put(dataSaverEnabledKey, encodeSyncBoolean(it)) }
+        loadDefaultServerKey()?.let { put(defaultServerKeyKey, encodeSyncString(it)) }
+        loadRememberAudioDelay()?.let { put(rememberAudioDelayKey, encodeSyncBoolean(it)) }
+        loadPersistAudioAmplification()?.let { put(persistAudioAmplificationKey, encodeSyncBoolean(it)) }
+        loadAudioDownmix()?.let { put(audioDownmixKey, encodeSyncBoolean(it)) }
+        loadAudioChannels()?.let { put(audioChannelsKey, encodeSyncString(it)) }
+        loadAudioMaintainVolume()?.let { put(audioMaintainVolumeKey, encodeSyncBoolean(it)) }
+        loadAudioCenterMixLevel()?.let { put(audioCenterMixLevelKey, encodeSyncFloat(it)) }
+        loadSubtitleOverrideEmbeddedStyles()?.let { put(subtitleOverrideEmbeddedStylesKey, encodeSyncBoolean(it)) }
+        loadTheIntroDbApiKey()?.let { put(theIntroDbApiKeyKey, encodeSyncString(it)) }
         loadAudioDelayMs()?.let { put(audioDelayMsKey, encodeSyncInt(it)) }
         loadAudioAmplificationDb()?.let { put(audioAmplificationDbKey, encodeSyncFloat(it)) }
         loadVideoEnhancement()?.let { put(videoEnhancementKey, encodeSyncString(it)) }
@@ -478,7 +600,7 @@ internal actual object PlayerSettingsStorage {
         loadNextEpisodeThresholdPercent()?.let { put(nextEpisodeThresholdPercentKey, encodeSyncFloat(it)) }
         loadNextEpisodeThresholdMinutesBeforeEnd()?.let { put(nextEpisodeThresholdMinutesBeforeEndKey, encodeSyncFloat(it)) }
         loadUseLibass()?.let { put(useLibassKey, encodeSyncBoolean(it)) }
-        loadLibassRenderType()?.let { put(libassRenderTypeKey, encodeSyncString(it)) }
+        loadLibassRenderScale()?.let { put(libassRenderScaleKey, encodeSyncString(it)) }
         loadIosVideoOutputPreset()?.let { put(iosVideoOutputPresetKey, encodeSyncString(it)) }
         loadIosToneMappingMode()?.let { put(iosToneMappingModeKey, encodeSyncString(it)) }
         loadIosTargetPrimaries()?.let { put(iosTargetPrimariesKey, encodeSyncString(it)) }
@@ -499,6 +621,22 @@ internal actual object PlayerSettingsStorage {
 
     actual fun replaceFromSyncPayload(payload: JsonObject) {
         store.removeAll(syncKeys.map(::scoped))
+        payload.decodeSyncBoolean(autoSwitchPlaybackEngineOnErrorKey)?.let(::saveAutoSwitchPlaybackEngineOnError)
+        payload.decodeSyncBoolean(autoFallbackToNextSourceKey)?.let(::saveAutoFallbackToNextSource)
+        payload.decodeSyncBoolean(showDetailedLoadingStatusKey)?.let(::saveShowDetailedLoadingStatus)
+        payload.decodeSyncBoolean(showPauseOverlayKey)?.let(::saveShowPauseOverlay)
+        payload.decodeSyncBoolean(exoChaptersEnabledKey)?.let(::saveExoChaptersEnabled)
+        payload.decodeSyncBoolean(skipFillerEpisodesKey)?.let(::saveSkipFillerEpisodes)
+        payload.decodeSyncBoolean(dataSaverEnabledKey)?.let(::saveDataSaverEnabled)
+        payload.decodeSyncString(defaultServerKeyKey)?.let(::saveDefaultServerKey)
+        payload.decodeSyncBoolean(rememberAudioDelayKey)?.let(::saveRememberAudioDelay)
+        payload.decodeSyncBoolean(persistAudioAmplificationKey)?.let(::savePersistAudioAmplification)
+        payload.decodeSyncBoolean(audioDownmixKey)?.let(::saveAudioDownmix)
+        payload.decodeSyncString(audioChannelsKey)?.let(::saveAudioChannels)
+        payload.decodeSyncBoolean(audioMaintainVolumeKey)?.let(::saveAudioMaintainVolume)
+        payload.decodeSyncFloat(audioCenterMixLevelKey)?.let(::saveAudioCenterMixLevel)
+        payload.decodeSyncBoolean(subtitleOverrideEmbeddedStylesKey)?.let(::saveSubtitleOverrideEmbeddedStyles)
+        payload.decodeSyncString(theIntroDbApiKeyKey)?.let(::saveTheIntroDbApiKey)
         payload.decodeSyncInt(audioDelayMsKey)?.let(::saveAudioDelayMs)
         payload.decodeSyncFloat(audioAmplificationDbKey)?.let(::saveAudioAmplificationDb)
         payload.decodeSyncString(videoEnhancementKey)?.let(::saveVideoEnhancement)
@@ -567,7 +705,7 @@ internal actual object PlayerSettingsStorage {
         payload.decodeSyncFloat(nextEpisodeThresholdPercentKey)?.let(::saveNextEpisodeThresholdPercent)
         payload.decodeSyncFloat(nextEpisodeThresholdMinutesBeforeEndKey)?.let(::saveNextEpisodeThresholdMinutesBeforeEnd)
         payload.decodeSyncBoolean(useLibassKey)?.let(::saveUseLibass)
-        payload.decodeSyncString(libassRenderTypeKey)?.let(::saveLibassRenderType)
+        payload.decodeSyncString(libassRenderScaleKey)?.let(::saveLibassRenderScale)
         payload.decodeSyncString(iosVideoOutputPresetKey)?.let(::saveIosVideoOutputPreset)
         payload.decodeSyncString(iosToneMappingModeKey)?.let(::saveIosToneMappingMode)
         payload.decodeSyncString(iosTargetPrimariesKey)?.let(::saveIosTargetPrimaries)

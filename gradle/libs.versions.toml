@@ -36,6 +36,10 @@ desugarJdkLibs = "2.1.5"
 sentry = "8.47.0"
 sentryDesktop = "8.52.0"
 sentryGradle = "6.18.0"
+androidx-benchmark = "1.5.0"
+androidx-uiautomator = "2.3.0"
+androidx-testRunner = "1.7.0"
+androidx-biometric = "1.1.0"
 
 [libraries]
 compottie = { module = "io.github.alexzhirkevich:compottie", version.ref = "compottie" }
@@ -101,6 +105,11 @@ reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reo
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 sentry-android = { module = "io.sentry:sentry-android", version.ref = "sentry" }
 sentry-jvm = { module = "io.sentry:sentry", version.ref = "sentryDesktop" }
+androidx-benchmark-macro-junit4 = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "androidx-benchmark" }
+androidx-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "androidx-uiautomator" }
+androidx-testRunner = { module = "androidx.test:runner", version.ref = "androidx-testRunner" }
+androidx-biometric = { module = "androidx.biometric:biometric", version.ref = "androidx-biometric" }
+androidx-media3-effect = { module = "androidx.media3:media3-effect", version.ref = "androidx-media3" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }
@@ -112,3 +121,5 @@ kotlinMultiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref =
 kotlinxSerialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 sentry-android-gradle = { id = "io.sentry.android.gradle", version.ref = "sentryGradle" }
 sentry-jvm-gradle = { id = "io.sentry.jvm.gradle", version.ref = "sentryGradle" }
+androidTest = { id = "com.android.test", version.ref = "agp" }
+androidxBaselineProfile = { id = "androidx.baselineprofile", version.ref = "androidx-benchmark" }

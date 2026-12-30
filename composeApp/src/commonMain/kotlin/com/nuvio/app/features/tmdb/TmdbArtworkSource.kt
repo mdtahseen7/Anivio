@@ -1,7 +1,11 @@
 package com.nuvio.app.features.tmdb
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.anilist.PosterArt
+import com.nuvio.app.core.anilist.bestOfEachKind
 import com.nuvio.app.features.addons.httpGetText
+import com.nuvio.app.features.addons.httpRequestRaw
+import com.nuvio.app.features.player.PlayerSettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -52,11 +56,15 @@ object TmdbArtworkSource {
         }
     }
 
+    /**
+     * Null means TMDB gave no answer, which callers must not remember as "no artwork". An empty
+     * [TmdbArtwork] is a real answer, also when TMDB is switched off or has no key.
+     */
     suspend fun artwork(
         tmdbId: String,
         mediaType: String,
         language: String = "en",
-    ): TmdbArtwork {
+    ): TmdbArtwork? {
         val settings = TmdbSettingsRepository.snapshot()
         if (!settings.enabled || !settings.hasApiKey) return TmdbArtwork()
 
@@ -65,7 +73,7 @@ object TmdbArtworkSource {
             endpoint = "$endpointType/$tmdbId/images",
             apiKey = settings.apiKey.trim(),
             // "null" keeps textless artwork in the response — TMDB drops it otherwise.
-            query = mapOf("include_image_language" to "$language,en,null"),
+            query = mapOf("include_image_language" to "${language.substringBefore('-')},$language,en,null"),
         )
 
         return runCatching {
@@ -74,11 +82,12 @@ object TmdbArtworkSource {
                 backdropUrl = response.backdrops.bestBackdrop()?.let { imageUrl(it.filePath, BACKDROP_SIZE) },
                 // Textless first here too — the hero draws its own logo and metadata over the art.
                 posterUrl = response.posters.bestBackdrop()?.let { imageUrl(it.filePath, POSTER_SIZE) },
-                logoUrl = response.logos.bestLogo(language)?.let { imageUrl(it.filePath, LOGO_SIZE) },
+                logoUrl = response.logos.bestLogo(language.substringBefore('-'))?.let { imageUrl(it.filePath, LOGO_SIZE) },
             )
         }.onFailure { error ->
+            if (error is CancellationException) throw error
             log.w(error) { "TMDB images lookup failed for $endpointType/$tmdbId" }
-        }.getOrDefault(TmdbArtwork())
+        }.getOrNull()
     }
 
     /**
@@ -103,6 +112,49 @@ object TmdbArtworkSource {
         }.onFailure { error ->
             log.w(error) { "TMDB season lookup failed for tv/$tmdbId season $seasonNumber" }
         }.getOrNull()
+    }
+
+    /**
+     * Posters for the home banner: a show's or film's, or one [season]'s. They are the one thing that
+     * also works with Anivio's own TMDB key; everything else TMDB offers stays behind the user's.
+     *
+     * Null means TMDB gave no answer. Empty is a real answer, also when there is no key at all.
+     */
+    suspend fun posters(tmdbId: String, isMovie: Boolean, season: Int? = null): List<PosterArt>? {
+        val settings = TmdbSettingsRepository.snapshot()
+        val usesOwnKey = settings.enabled && settings.hasApiKey
+        // The user has switched "Logo and backdrop images from TMDB" off.
+        if (usesOwnKey && !settings.useArtwork) return emptyList()
+        val key = (if (usesOwnKey) settings.apiKey else TmdbConfig.API_KEY).trim()
+        if (key.isBlank() || tmdbId.toIntOrNull() == null) return emptyList()
+
+        val path = when {
+            isMovie -> "movie/$tmdbId"
+            season != null -> "tv/$tmdbId/season/$season"
+            else -> "tv/$tmdbId"
+        }
+        return try {
+            val response = httpRequestRaw(
+                method = "GET",
+                url = buildTmdbUrl("$path/images", key, mapOf("include_image_language" to "en,null")),
+                headers = mapOf("Accept" to "application/json"),
+                body = "",
+            )
+            when (response.status) {
+                in 200..299 -> tmdbPosterArt(response.body)
+                404 -> emptyList()
+                else -> {
+                    log.w { "TMDB posters for $path responded ${response.status}" }
+                    null
+                }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // The error can quote the address, and with it the key.
+            log.w { "TMDB poster lookup failed for $path" }
+            null
+        }
     }
 
     /** Textless first, then widest, then best rated — the hero overlays its own title text. */
@@ -130,7 +182,44 @@ object TmdbArtworkSource {
 
     private fun imageUrl(path: String?, size: String): String? {
         val clean = path?.takeIf { it.isNotBlank() } ?: return null
-        return "https://image.tmdb.org/t/p/$size$clean"
+        return tmdbImageUrl(clean, size)
+    }
+}
+
+private val tmdbPosterJson = Json { ignoreUnknownKeys = true }
+
+/** TMDB keeps the uploaded file, usually 2000x3000; its next size down is only 780 across. */
+internal fun tmdbPosterArt(payload: String): List<PosterArt> =
+    tmdbPosterJson.decodeFromString<TmdbArtworkImagesResponse>(payload).posters
+        .sortedByDescending { it.voteAverage ?: 0.0 }
+        .mapNotNull { image ->
+            PosterArt(
+                url = tmdbImageUrl(image.filePath?.takeIf { it.isNotBlank() } ?: return@mapNotNull null, "original"),
+                width = image.width ?: 0,
+                hasTitle = !image.language.isNullOrBlank(),
+            )
+        }
+        .bestOfEachKind()
+
+/**
+ * The address of a TMDB image at [size].
+ *
+ * Some logos are stored as SVG, which Android cannot draw here, so they fell back to plain text.
+ * TMDB serves every sized SVG as a PNG when asked for one by extension.
+ */
+internal fun tmdbImageUrl(path: String, size: String): String =
+    "https://image.tmdb.org/t/p/${dataSaverTmdbImageSize(size)}${drawableTmdbPath(path)}"
+
+internal fun drawableTmdbPath(path: String): String =
+    if (path.endsWith(".svg", ignoreCase = true)) path.dropLast(4) + ".png" else path
+
+internal fun dataSaverTmdbImageSize(size: String): String {
+    PlayerSettingsRepository.ensureLoaded()
+    if (!PlayerSettingsRepository.uiState.value.dataSaverEnabled) return size
+    return when (size) {
+        "original", "w1280" -> "w780"
+        "w780", "w500" -> "w342"
+        else -> size
     }
 }
 

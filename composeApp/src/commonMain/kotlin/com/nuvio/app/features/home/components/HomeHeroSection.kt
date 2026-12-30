@@ -240,6 +240,8 @@ fun HomeHeroSection(
     }
 }
 
+internal fun homeHeroImageUrl(item: MetaPreview): String? = item.heroPoster ?: item.poster ?: item.banner
+
 @Composable
 private fun HeroBackgroundLayers(
     items: List<MetaPreview>,

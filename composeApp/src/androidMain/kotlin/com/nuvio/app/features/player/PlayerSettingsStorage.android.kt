@@ -18,19 +18,56 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 actual object PlayerSettingsStorage {
+    actual fun loadStillWatchingEnabled(): Boolean? = preferences?.let {
+        val key = ProfileScopedKey.of("still_watching_enabled")
+        if (it.contains(key)) it.getBoolean(key, false) else null
+    }
+    actual fun saveStillWatchingEnabled(value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of("still_watching_enabled"), value)?.apply()
+    }
+    actual fun loadStillWatchingEpisodeThreshold(): Int? = preferences?.let {
+        val key = ProfileScopedKey.of("still_watching_episode_threshold")
+        if (it.contains(key)) it.getInt(key, DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD) else null
+    }
+    actual fun saveStillWatchingEpisodeThreshold(value: Int) {
+        preferences?.edit()?.putInt(ProfileScopedKey.of("still_watching_episode_threshold"), value)?.apply()
+    }
+    actual fun loadNightMode(): String? = preferences?.getString(ProfileScopedKey.of("audio_night_mode"), null)
+    actual fun saveNightMode(value: String) {
+        preferences?.edit()?.putString(ProfileScopedKey.of("audio_night_mode"), value)?.apply()
+    }
+    actual fun loadAssSubtitleStyle(): String? = preferences?.getString(ProfileScopedKey.of("ass_subtitle_style"), null)
+    actual fun saveAssSubtitleStyle(value: String) {
+        preferences?.edit()?.putString(ProfileScopedKey.of("ass_subtitle_style"), value)?.apply()
+    }
+    actual fun loadAudioDelayForDevice(key: String): Int? = preferences?.let {
+        val scoped = ProfileScopedKey.of("audio_device_delay:$key")
+        if (it.contains(scoped)) it.getInt(scoped, 0) else null
+    }
+    actual fun saveAudioDelayForDevice(key: String, value: Int) { preferences?.edit()?.putInt(ProfileScopedKey.of("audio_device_delay:$key"), value)?.apply() }
     private const val preferencesName = "nuvio_player_settings"
-    private const val pendingExternalPlaybackKey = "pending_external_playback"
-    private const val playbackBrightnessKey = "playback_brightness"
-    private const val useLegacyPlayerLayoutKey = "use_legacy_player_layout"
-    private const val audioDelayMsKey = "audio_delay_ms"
-    private const val audioAmplificationDbKey = "audio_amplification_db"
-    private const val videoEnhancementKey = "video_enhancement"
+    private const val autoSwitchPlaybackEngineOnErrorKey = "auto_switch_playback_engine_on_error"
+    private const val autoFallbackToNextSourceKey = "auto_fallback_to_next_source"
+    private const val showDetailedLoadingStatusKey = "show_detailed_loading_status"
+    private const val showPauseOverlayKey = "show_pause_overlay"
     private const val enhancementResolutionKey = "enhancement_resolution"
+    private const val videoEnhancementKey = "video_enhancement"
+    private const val exoChaptersEnabledKey = "exo_chapters_enabled"
     private const val preloadNextEpisodeKey = "preload_next_episode"
+    private const val skipFillerEpisodesKey = "skip_filler_episodes"
+    private const val dataSaverEnabledKey = "data_saver_enabled"
     private const val preferSameServerKey = "prefer_same_server"
+    private const val defaultServerKeyKey = "default_server_key"
+    private const val rememberAudioDelayKey = "remember_audio_delay"
+    private const val audioDelayMsKey = "audio_delay_ms"
+    private const val persistAudioAmplificationKey = "persist_audio_amplification"
+    private const val audioAmplificationDbKey = "audio_amplification_db"
+    private const val audioDownmixKey = "audio_downmix"
+    private const val audioChannelsKey = "audio_channels"
+    private const val audioMaintainVolumeKey = "audio_maintain_volume"
+    private const val audioCenterMixLevelKey = "audio_center_mix_level"
     private const val showLoadingOverlayKey = "show_loading_overlay"
-    private const val showPlayerLoadingStatusKey = "show_player_loading_status"
-    private const val pauseOverlayEnabledKey = "pause_overlay_enabled"
+    private const val useLegacyPlayerLayoutKey = "use_legacy_player_layout"
     private const val playerTitleAtTopKey = "player_title_at_top"
     private const val showParentalGuideKey = "show_parental_guide"
     private const val resizeModeKey = "resize_mode"
@@ -67,6 +104,17 @@ actual object PlayerSettingsStorage {
     private const val decoderPriorityKey = "decoder_priority"
     private const val mapDV7ToHevcKey = "map_dv7_to_hevc"
     private const val tunnelingEnabledKey = "tunneling_enabled"
+    private const val exoNativeMemoryEnabledKey = "exo_native_memory_enabled"
+    private const val vodCacheEnabledKey = "vod_cache_enabled"
+    private const val vodCacheSizeModeKey = "vod_cache_size_mode"
+    private const val vodCacheSizeMbKey = "vod_cache_size_mb"
+    private const val bufferEngineEnabledKey = "buffer_engine_enabled"
+    private const val minBufferMsKey = "min_buffer_ms"
+    private const val maxBufferMsKey = "max_buffer_ms"
+    private const val bufferForPlaybackMsKey = "buffer_for_playback_ms"
+    private const val bufferForPlaybackAfterRebufferMsKey = "buffer_for_playback_after_rebuffer_ms"
+    private const val backBufferDurationMsKey = "back_buffer_duration_ms"
+    private const val targetBufferSizeMbKey = "target_buffer_size_mb"
     private const val streamAutoPlayModeKey = "stream_auto_play_mode"
     private const val streamAutoPlaySourceKey = "stream_auto_play_source"
     private const val streamAutoPlaySelectedAddonsKey = "stream_auto_play_selected_addons"
@@ -74,9 +122,6 @@ actual object PlayerSettingsStorage {
     private const val streamAutoPlayRegexKey = "stream_auto_play_regex"
     private const val streamAutoPlayTimeoutSecondsKey = "stream_auto_play_timeout_seconds"
     private const val skipIntroEnabledKey = "skip_intro_enabled"
-    private const val autoSkipMovieCreditsKey = "auto_skip_movie_credits"
-    private const val autoSkipSegmentTypesKey = "auto_skip_segment_types"
-    private const val autoSkipPostCreditsKey = "auto_skip_post_credits"
     private const val animeSkipEnabledKey = "animeskip_enabled"
     private const val animeSkipClientIdKey = "animeskip_client_id"
     private const val seekForwardSecondsKey = "seek_forward_seconds"
@@ -91,7 +136,7 @@ actual object PlayerSettingsStorage {
     private const val nextEpisodeThresholdPercentKey = "next_episode_threshold_percent_v2"
     private const val nextEpisodeThresholdMinutesBeforeEndKey = "next_episode_threshold_minutes_before_end_v2"
     private const val useLibassKey = "use_libass"
-    private const val libassRenderTypeKey = "libass_render_type"
+    private const val libassRenderScaleKey = "libass_render_scale"
     private const val iosVideoOutputPresetKey = "ios_video_output_preset"
     private const val iosToneMappingModeKey = "ios_tone_mapping_mode"
     private const val iosTargetPrimariesKey = "ios_target_primaries"
@@ -107,23 +152,30 @@ actual object PlayerSettingsStorage {
     private const val iosContrastKey = "ios_contrast"
     private const val iosSaturationKey = "ios_saturation"
     private const val iosGammaKey = "ios_gamma"
-    private const val nvidiaRtxSuperResolutionEnabledKey = "nvidia_rtx_super_resolution_enabled"
     private val syncKeys = listOf(
-        audioDelayMsKey,
-        audioAmplificationDbKey,
+        autoSwitchPlaybackEngineOnErrorKey,
+        autoFallbackToNextSourceKey,
+        showDetailedLoadingStatusKey,
+        showPauseOverlayKey,
+        exoChaptersEnabledKey,
         videoEnhancementKey,
         enhancementResolutionKey,
         preloadNextEpisodeKey,
         preferSameServerKey,
+        defaultServerKeyKey,
+        rememberAudioDelayKey,
+        audioDelayMsKey,
+        persistAudioAmplificationKey,
+        audioAmplificationDbKey,
+        audioDownmixKey,
+        audioChannelsKey,
+        audioMaintainVolumeKey,
+        audioCenterMixLevelKey,
         showLoadingOverlayKey,
-        showPlayerLoadingStatusKey,
-        pauseOverlayEnabledKey,
         showParentalGuideKey,
         resizeModeKey,
         holdToSpeedEnabledKey,
         holdToSpeedValueKey,
-        nvidiaRtxSuperResolutionEnabledKey,
-
         touchGesturesEnabledKey,
         externalPlayerEnabledKey,
         externalPlayerForwardSubtitlesKey,
@@ -162,9 +214,6 @@ actual object PlayerSettingsStorage {
         streamAutoPlayRegexKey,
         streamAutoPlayTimeoutSecondsKey,
         skipIntroEnabledKey,
-        autoSkipMovieCreditsKey,
-        autoSkipSegmentTypesKey,
-        autoSkipPostCreditsKey,
         animeSkipEnabledKey,
         animeSkipClientIdKey,
         streamAutoPlayNextEpisodeEnabledKey,
@@ -175,7 +224,6 @@ actual object PlayerSettingsStorage {
         nextEpisodeThresholdPercentKey,
         nextEpisodeThresholdMinutesBeforeEndKey,
         useLibassKey,
-        libassRenderTypeKey,
         iosVideoOutputPresetKey,
         iosToneMappingModeKey,
         iosTargetPrimariesKey,
@@ -194,25 +242,109 @@ actual object PlayerSettingsStorage {
     )
 
     private var preferences: SharedPreferences? = null
+    private var appContext: Context? = null
+
+    internal fun applicationContext(): Context? = appContext
 
     fun initialize(context: Context) {
+        appContext = context.applicationContext
         preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
     }
 
-    actual fun loadPendingExternalPlayback(): String? = preferences?.getString(pendingExternalPlaybackKey, null)
-
-    actual fun savePendingExternalPlayback(value: String?) {
-        preferences?.edit()?.putString(pendingExternalPlaybackKey, value)?.apply()
+    actual fun loadAutoSwitchPlaybackEngineOnError(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(autoSwitchPlaybackEngineOnErrorKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+    }
+    actual fun saveAutoSwitchPlaybackEngineOnError(value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(autoSwitchPlaybackEngineOnErrorKey), value)?.apply()
     }
 
-    actual fun loadPlaybackBrightness(): Float? =
-        preferences?.let { sharedPreferences ->
-            val key = ProfileScopedKey.of(playbackBrightnessKey)
-            if (sharedPreferences.contains(key)) sharedPreferences.getFloat(key, 0f) else null
-        }
+    actual fun loadAutoFallbackToNextSource(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(autoFallbackToNextSourceKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+    }
+    actual fun saveAutoFallbackToNextSource(value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(autoFallbackToNextSourceKey), value)?.apply()
+    }
 
-    actual fun savePlaybackBrightness(level: Float) {
-        preferences?.edit()?.putFloat(ProfileScopedKey.of(playbackBrightnessKey), level)?.apply()
+    actual fun loadShowDetailedLoadingStatus(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(showDetailedLoadingStatusKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+    }
+    actual fun saveShowDetailedLoadingStatus(value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(showDetailedLoadingStatusKey), value)?.apply()
+    }
+
+    actual fun loadShowPauseOverlay(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(showPauseOverlayKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, true) else null
+    }
+    actual fun saveShowPauseOverlay(value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(showPauseOverlayKey), value)?.apply()
+    }
+
+    actual fun loadEnhancementResolution(): String? = preferences?.getString(ProfileScopedKey.of(enhancementResolutionKey), null)
+    actual fun saveEnhancementResolution(value: String) { preferences?.edit()?.putString(ProfileScopedKey.of(enhancementResolutionKey), value)?.apply() }
+
+    actual fun loadVideoEnhancement(): String? = preferences?.getString(ProfileScopedKey.of(videoEnhancementKey), null)
+    actual fun saveVideoEnhancement(value: String) {
+        preferences?.edit()?.putString(ProfileScopedKey.of(videoEnhancementKey), value)?.apply()
+    }
+
+    actual fun loadExoChaptersEnabled(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(exoChaptersEnabledKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, true) else null
+    }
+    actual fun saveExoChaptersEnabled(value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(exoChaptersEnabledKey), value)?.apply()
+    }
+
+    actual fun loadSkipFillerEpisodes(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(skipFillerEpisodesKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+    }
+
+    actual fun saveSkipFillerEpisodes(value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(skipFillerEpisodesKey), value)?.apply()
+    }
+
+    actual fun loadPreloadNextEpisode(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(preloadNextEpisodeKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, true) else null
+    }
+    actual fun savePreloadNextEpisode(value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(preloadNextEpisodeKey), value)?.apply()
+    }
+    actual fun loadDataSaverEnabled(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(dataSaverEnabledKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+    }
+    actual fun saveDataSaverEnabled(value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(dataSaverEnabledKey), value)?.apply()
+    }
+
+    actual fun loadPreferSameServer(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(preferSameServerKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, true) else null
+    }
+    actual fun savePreferSameServer(value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(preferSameServerKey), value)?.apply()
+    }
+
+    actual fun loadDefaultServerKey(): String? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(defaultServerKeyKey)
+        if (prefs.contains(key)) prefs.getString(key, "") else null
+    }
+    actual fun saveDefaultServerKey(value: String) {
+        preferences?.edit()?.putString(ProfileScopedKey.of(defaultServerKeyKey), value)?.apply()
+    }
+
+    actual fun loadRememberAudioDelay(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(rememberAudioDelayKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+    }
+    actual fun saveRememberAudioDelay(value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(rememberAudioDelayKey), value)?.apply()
     }
 
     actual fun loadAudioDelayMs(): Int? = preferences?.let { prefs ->
@@ -223,6 +355,14 @@ actual object PlayerSettingsStorage {
         preferences?.edit()?.putInt(ProfileScopedKey.of(audioDelayMsKey), value)?.apply()
     }
 
+    actual fun loadPersistAudioAmplification(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(persistAudioAmplificationKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+    }
+    actual fun savePersistAudioAmplification(value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(persistAudioAmplificationKey), value)?.apply()
+    }
+
     actual fun loadAudioAmplificationDb(): Float? = preferences?.let { prefs ->
         val key = ProfileScopedKey.of(audioAmplificationDbKey)
         if (prefs.contains(key)) prefs.getFloat(key, 0f) else null
@@ -231,30 +371,36 @@ actual object PlayerSettingsStorage {
         preferences?.edit()?.putFloat(ProfileScopedKey.of(audioAmplificationDbKey), value)?.apply()
     }
 
-    actual fun loadVideoEnhancement(): String? = preferences?.getString(ProfileScopedKey.of(videoEnhancementKey), null)
-    actual fun saveVideoEnhancement(value: String) {
-        preferences?.edit()?.putString(ProfileScopedKey.of(videoEnhancementKey), value)?.apply()
+    actual fun loadAudioDownmix(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(audioDownmixKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+    }
+    actual fun saveAudioDownmix(value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(audioDownmixKey), value)?.apply()
     }
 
-    actual fun loadEnhancementResolution(): String? = preferences?.getString(ProfileScopedKey.of(enhancementResolutionKey), null)
-    actual fun saveEnhancementResolution(value: String) {
-        preferences?.edit()?.putString(ProfileScopedKey.of(enhancementResolutionKey), value)?.apply()
+    actual fun loadAudioChannels(): String? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(audioChannelsKey)
+        if (prefs.contains(key)) prefs.getString(key, "auto") else null
+    }
+    actual fun saveAudioChannels(value: String) {
+        preferences?.edit()?.putString(ProfileScopedKey.of(audioChannelsKey), value)?.apply()
     }
 
-    actual fun loadPreloadNextEpisode(): Boolean? = preferences?.let { prefs ->
-        val key = ProfileScopedKey.of(preloadNextEpisodeKey)
+    actual fun loadAudioMaintainVolume(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(audioMaintainVolumeKey)
         if (prefs.contains(key)) prefs.getBoolean(key, true) else null
     }
-    actual fun savePreloadNextEpisode(value: Boolean) {
-        preferences?.edit()?.putBoolean(ProfileScopedKey.of(preloadNextEpisodeKey), value)?.apply()
+    actual fun saveAudioMaintainVolume(value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(audioMaintainVolumeKey), value)?.apply()
     }
 
-    actual fun loadPreferSameServer(): Boolean? = preferences?.let { prefs ->
-        val key = ProfileScopedKey.of(preferSameServerKey)
-        if (prefs.contains(key)) prefs.getBoolean(key, true) else null
+    actual fun loadAudioCenterMixLevel(): Float? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(audioCenterMixLevelKey)
+        if (prefs.contains(key)) prefs.getFloat(key, 0.707f) else null
     }
-    actual fun savePreferSameServer(value: Boolean) {
-        preferences?.edit()?.putBoolean(ProfileScopedKey.of(preferSameServerKey), value)?.apply()
+    actual fun saveAudioCenterMixLevel(value: Float) {
+        preferences?.edit()?.putFloat(ProfileScopedKey.of(audioCenterMixLevelKey), value)?.apply()
     }
 
     actual fun loadShowLoadingOverlay(): Boolean? =
@@ -271,33 +417,6 @@ actual object PlayerSettingsStorage {
         preferences
             ?.edit()
             ?.putBoolean(ProfileScopedKey.of(showLoadingOverlayKey), enabled)
-            ?.apply()
-    }
-
-    actual fun loadShowPlayerLoadingStatus(): Boolean? =
-        preferences?.let { sharedPreferences ->
-            val key = ProfileScopedKey.of(showPlayerLoadingStatusKey)
-            if (sharedPreferences.contains(key)) sharedPreferences.getBoolean(key, true) else null
-        }
-
-    actual fun saveShowPlayerLoadingStatus(enabled: Boolean) {
-        preferences?.edit()?.putBoolean(ProfileScopedKey.of(showPlayerLoadingStatusKey), enabled)?.apply()
-    }
-
-    actual fun loadPauseOverlayEnabled(): Boolean? =
-        preferences?.let { sharedPreferences ->
-            val key = ProfileScopedKey.of(pauseOverlayEnabledKey)
-            if (sharedPreferences.contains(key)) {
-                sharedPreferences.getBoolean(key, true)
-            } else {
-                null
-            }
-        }
-
-    actual fun savePauseOverlayEnabled(enabled: Boolean) {
-        preferences
-            ?.edit()
-            ?.putBoolean(ProfileScopedKey.of(pauseOverlayEnabledKey), enabled)
             ?.apply()
     }
 
@@ -616,12 +735,6 @@ actual object PlayerSettingsStorage {
             ?.apply()
     }
 
-    actual fun loadSubtitleFontFamily(): String? = preferences?.getString(ProfileScopedKey.of(subtitleFontFamilyKey), null)
-
-    actual fun saveSubtitleFontFamily(family: String) {
-        preferences?.edit()?.putString(ProfileScopedKey.of(subtitleFontFamilyKey), family)?.apply()
-    }
-
     actual fun loadSubtitleFontSizeSp(): Int? =
         preferences?.let { sharedPreferences ->
             val key = ProfileScopedKey.of(subtitleFontSizeSpKey)
@@ -636,6 +749,16 @@ actual object PlayerSettingsStorage {
         preferences
             ?.edit()
             ?.putInt(ProfileScopedKey.of(subtitleFontSizeSpKey), fontSizeSp)
+            ?.apply()
+    }
+
+    actual fun loadSubtitleFontFamily(): String? =
+        preferences?.getString(ProfileScopedKey.of(subtitleFontFamilyKey), null)
+
+    actual fun saveSubtitleFontFamily(fontFamily: String) {
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(subtitleFontFamilyKey), fontFamily)
             ?.apply()
     }
 
@@ -863,6 +986,92 @@ actual object PlayerSettingsStorage {
             ?.apply()
     }
 
+    actual fun loadExoNativeMemoryEnabled(): Boolean? =
+        preferences?.let { sharedPreferences ->
+            val key = ProfileScopedKey.of(exoNativeMemoryEnabledKey)
+            if (sharedPreferences.contains(key)) sharedPreferences.getBoolean(key, false) else null
+        }
+
+    actual fun saveExoNativeMemoryEnabled(enabled: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(exoNativeMemoryEnabledKey), enabled)?.apply()
+    }
+
+    actual fun loadVodCacheEnabled(): Boolean? =
+        preferences?.let { sharedPreferences ->
+            val key = ProfileScopedKey.of(vodCacheEnabledKey)
+            if (sharedPreferences.contains(key)) sharedPreferences.getBoolean(key, false) else null
+        }
+
+    actual fun saveVodCacheEnabled(enabled: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(vodCacheEnabledKey), enabled)?.apply()
+    }
+
+    actual fun loadVodCacheSizeMode(): String? =
+        preferences?.getString(ProfileScopedKey.of(vodCacheSizeModeKey), null)
+
+    actual fun saveVodCacheSizeMode(mode: String) {
+        preferences?.edit()?.putString(ProfileScopedKey.of(vodCacheSizeModeKey), mode)?.apply()
+    }
+
+    actual fun loadVodCacheSizeMb(): Int? =
+        preferences?.let { sharedPreferences ->
+            val key = ProfileScopedKey.of(vodCacheSizeMbKey)
+            if (sharedPreferences.contains(key)) sharedPreferences.getInt(key, VodCacheSizing.DEFAULT_SIZE_MB) else null
+        }
+
+    actual fun saveVodCacheSizeMb(sizeMb: Int) {
+        preferences?.edit()
+            ?.putInt(
+                ProfileScopedKey.of(vodCacheSizeMbKey),
+                sizeMb.coerceIn(VodCacheSizing.MIN_SIZE_MB, VodCacheSizing.MAX_SIZE_MB),
+            )
+            ?.apply()
+    }
+
+    actual fun loadBufferEngineEnabled(): Boolean? =
+        preferences?.let { sharedPreferences ->
+            val key = ProfileScopedKey.of(bufferEngineEnabledKey)
+            if (sharedPreferences.contains(key)) sharedPreferences.getBoolean(key, false) else null
+        }
+
+    actual fun saveBufferEngineEnabled(enabled: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(bufferEngineEnabledKey), enabled)?.apply()
+    }
+
+    actual fun loadMinBufferMs(): Int? = loadStoredInt(minBufferMsKey)
+
+    actual fun saveMinBufferMs(value: Int) = saveStoredInt(minBufferMsKey, value)
+
+    actual fun loadMaxBufferMs(): Int? = loadStoredInt(maxBufferMsKey)
+
+    actual fun saveMaxBufferMs(value: Int) = saveStoredInt(maxBufferMsKey, value)
+
+    actual fun loadBufferForPlaybackMs(): Int? = loadStoredInt(bufferForPlaybackMsKey)
+
+    actual fun saveBufferForPlaybackMs(value: Int) = saveStoredInt(bufferForPlaybackMsKey, value)
+
+    actual fun loadBufferForPlaybackAfterRebufferMs(): Int? = loadStoredInt(bufferForPlaybackAfterRebufferMsKey)
+
+    actual fun saveBufferForPlaybackAfterRebufferMs(value: Int) = saveStoredInt(bufferForPlaybackAfterRebufferMsKey, value)
+
+    actual fun loadBackBufferDurationMs(): Int? = loadStoredInt(backBufferDurationMsKey)
+
+    actual fun saveBackBufferDurationMs(value: Int) = saveStoredInt(backBufferDurationMsKey, value)
+
+    actual fun loadTargetBufferSizeMb(): Int? = loadStoredInt(targetBufferSizeMbKey)
+
+    actual fun saveTargetBufferSizeMb(value: Int) = saveStoredInt(targetBufferSizeMbKey, value)
+
+    private fun loadStoredInt(keyBase: String): Int? =
+        preferences?.let { sharedPreferences ->
+            val key = ProfileScopedKey.of(keyBase)
+            if (sharedPreferences.contains(key)) sharedPreferences.getInt(key, 0) else null
+        }
+
+    private fun saveStoredInt(keyBase: String, value: Int) {
+        preferences?.edit()?.putInt(ProfileScopedKey.of(keyBase), value)?.apply()
+    }
+
     actual fun loadStreamAutoPlayMode(): String? =
         preferences?.getString(ProfileScopedKey.of(streamAutoPlayModeKey), null)
 
@@ -954,48 +1163,10 @@ actual object PlayerSettingsStorage {
             }
         }
 
-    actual fun loadAutoSkipMovieCredits(): Boolean? =
-        preferences?.let { sharedPreferences ->
-            val key = ProfileScopedKey.of(autoSkipMovieCreditsKey)
-            if (sharedPreferences.contains(key)) sharedPreferences.getBoolean(key, false) else null
-        }
-
-    actual fun saveAutoSkipMovieCredits(enabled: Boolean) {
-        preferences?.edit()?.putBoolean(ProfileScopedKey.of(autoSkipMovieCreditsKey), enabled)?.apply()
-    }
-
-    actual fun loadAutoSkipPostCredits(): Boolean? =
-        preferences?.let { sharedPreferences ->
-            val key = ProfileScopedKey.of(autoSkipPostCreditsKey)
-            if (sharedPreferences.contains(key)) sharedPreferences.getBoolean(key, false) else null
-        }
-
-    actual fun saveAutoSkipPostCredits(enabled: Boolean) {
-        preferences?.edit()?.putBoolean(ProfileScopedKey.of(autoSkipPostCreditsKey), enabled)?.apply()
-    }
-
-
     actual fun saveSkipIntroEnabled(enabled: Boolean) {
         preferences
             ?.edit()
             ?.putBoolean(ProfileScopedKey.of(skipIntroEnabledKey), enabled)
-            ?.apply()
-    }
-
-    actual fun loadAutoSkipSegmentTypes(): Set<String>? =
-        preferences?.let { sharedPreferences ->
-            val key = ProfileScopedKey.of(autoSkipSegmentTypesKey)
-            if (sharedPreferences.contains(key)) {
-                sharedPreferences.getStringSet(key, emptySet()) ?: emptySet()
-            } else {
-                null
-            }
-        }
-
-    actual fun saveAutoSkipSegmentTypes(segmentTypes: Set<String>) {
-        preferences
-            ?.edit()
-            ?.putStringSet(ProfileScopedKey.of(autoSkipSegmentTypesKey), segmentTypes)
             ?.apply()
     }
 
@@ -1135,7 +1306,7 @@ actual object PlayerSettingsStorage {
         preferences?.let { sharedPreferences ->
             val key = ProfileScopedKey.of(streamAutoPlayReuseBingeGroupKey)
             if (sharedPreferences.contains(key)) {
-                sharedPreferences.getBoolean(key, false)
+                sharedPreferences.getBoolean(key, true)
             } else {
                 null
             }
@@ -1209,13 +1380,13 @@ actual object PlayerSettingsStorage {
             ?.apply()
     }
 
-    actual fun loadLibassRenderType(): String? =
-        preferences?.getString(ProfileScopedKey.of(libassRenderTypeKey), null)
+    actual fun loadLibassRenderScale(): String? =
+        preferences?.getString(ProfileScopedKey.of(libassRenderScaleKey), null)
 
-    actual fun saveLibassRenderType(renderType: String) {
+    actual fun saveLibassRenderScale(scale: String) {
         preferences
             ?.edit()
-            ?.putString(ProfileScopedKey.of(libassRenderTypeKey), renderType)
+            ?.putString(ProfileScopedKey.of(libassRenderScaleKey), scale)
             ?.apply()
     }
 
@@ -1340,34 +1511,28 @@ actual object PlayerSettingsStorage {
         saveIosInt(iosGammaKey, value)
     }
 
-    actual fun loadNvidiaRtxSuperResolutionEnabled(): Boolean? =
-        preferences?.let { sharedPreferences ->
-            val key = ProfileScopedKey.of(nvidiaRtxSuperResolutionEnabledKey)
-            if (sharedPreferences.contains(key)) {
-                sharedPreferences.getBoolean(key, false)
-            } else {
-                null
-            }
-        }
-
-    actual fun saveNvidiaRtxSuperResolutionEnabled(enabled: Boolean) {
-        preferences
-            ?.edit()
-            ?.putBoolean(ProfileScopedKey.of(nvidiaRtxSuperResolutionEnabledKey), enabled)
-            ?.apply()
-    }
-
-
     actual fun exportToSyncPayload(): JsonObject = buildJsonObject {
-        loadAudioDelayMs()?.let { put(audioDelayMsKey, encodeSyncInt(it)) }
-        loadAudioAmplificationDb()?.let { put(audioAmplificationDbKey, encodeSyncFloat(it)) }
-        loadVideoEnhancement()?.let { put(videoEnhancementKey, encodeSyncString(it)) }
+        loadAutoSwitchPlaybackEngineOnError()?.let { put(autoSwitchPlaybackEngineOnErrorKey, encodeSyncBoolean(it)) }
+        loadAutoFallbackToNextSource()?.let { put(autoFallbackToNextSourceKey, encodeSyncBoolean(it)) }
+        loadShowDetailedLoadingStatus()?.let { put(showDetailedLoadingStatusKey, encodeSyncBoolean(it)) }
+        loadShowPauseOverlay()?.let { put(showPauseOverlayKey, encodeSyncBoolean(it)) }
         loadEnhancementResolution()?.let { put(enhancementResolutionKey, encodeSyncString(it)) }
+        loadVideoEnhancement()?.let { put(videoEnhancementKey, encodeSyncString(it)) }
+        loadExoChaptersEnabled()?.let { put(exoChaptersEnabledKey, encodeSyncBoolean(it)) }
         loadPreloadNextEpisode()?.let { put(preloadNextEpisodeKey, encodeSyncBoolean(it)) }
+        loadSkipFillerEpisodes()?.let { put(skipFillerEpisodesKey, encodeSyncBoolean(it)) }
+        loadDataSaverEnabled()?.let { put(dataSaverEnabledKey, encodeSyncBoolean(it)) }
         loadPreferSameServer()?.let { put(preferSameServerKey, encodeSyncBoolean(it)) }
+        loadDefaultServerKey()?.let { put(defaultServerKeyKey, encodeSyncString(it)) }
+        loadRememberAudioDelay()?.let { put(rememberAudioDelayKey, encodeSyncBoolean(it)) }
+        loadAudioDelayMs()?.let { put(audioDelayMsKey, encodeSyncInt(it)) }
+        loadPersistAudioAmplification()?.let { put(persistAudioAmplificationKey, encodeSyncBoolean(it)) }
+        loadAudioAmplificationDb()?.let { put(audioAmplificationDbKey, encodeSyncFloat(it)) }
+        loadAudioDownmix()?.let { put(audioDownmixKey, encodeSyncBoolean(it)) }
+        loadAudioChannels()?.let { put(audioChannelsKey, encodeSyncString(it)) }
+        loadAudioMaintainVolume()?.let { put(audioMaintainVolumeKey, encodeSyncBoolean(it)) }
+        loadAudioCenterMixLevel()?.let { put(audioCenterMixLevelKey, encodeSyncFloat(it)) }
         loadShowLoadingOverlay()?.let { put(showLoadingOverlayKey, encodeSyncBoolean(it)) }
-        loadShowPlayerLoadingStatus()?.let { put(showPlayerLoadingStatusKey, encodeSyncBoolean(it)) }
-        loadPauseOverlayEnabled()?.let { put(pauseOverlayEnabledKey, encodeSyncBoolean(it)) }
         loadShowParentalGuide()?.let { put(showParentalGuideKey, encodeSyncBoolean(it)) }
         loadResizeMode()?.let { put(resizeModeKey, encodeSyncString(it)) }
         loadHoldToSpeedEnabled()?.let { put(holdToSpeedEnabledKey, encodeSyncBoolean(it)) }
@@ -1412,9 +1577,6 @@ actual object PlayerSettingsStorage {
         loadStreamAutoPlayRegex()?.let { put(streamAutoPlayRegexKey, encodeSyncString(it)) }
         loadStreamAutoPlayTimeoutSeconds()?.let { put(streamAutoPlayTimeoutSecondsKey, encodeSyncInt(it)) }
         loadSkipIntroEnabled()?.let { put(skipIntroEnabledKey, encodeSyncBoolean(it)) }
-        loadAutoSkipMovieCredits()?.let { put(autoSkipMovieCreditsKey, encodeSyncBoolean(it)) }
-        loadAutoSkipSegmentTypes()?.let { put(autoSkipSegmentTypesKey, encodeSyncStringSet(it)) }
-        loadAutoSkipPostCredits()?.let { put(autoSkipPostCreditsKey, encodeSyncBoolean(it)) }
         loadAnimeSkipEnabled()?.let { put(animeSkipEnabledKey, encodeSyncBoolean(it)) }
         loadAnimeSkipClientId()?.let { put(animeSkipClientIdKey, encodeSyncString(it)) }
         loadTheIntroDbApiKey()?.let { put(theIntroDbApiKeyKey, encodeSyncString(it)) }
@@ -1426,7 +1588,6 @@ actual object PlayerSettingsStorage {
         loadNextEpisodeThresholdPercent()?.let { put(nextEpisodeThresholdPercentKey, encodeSyncFloat(it)) }
         loadNextEpisodeThresholdMinutesBeforeEnd()?.let { put(nextEpisodeThresholdMinutesBeforeEndKey, encodeSyncFloat(it)) }
         loadUseLibass()?.let { put(useLibassKey, encodeSyncBoolean(it)) }
-        loadLibassRenderType()?.let { put(libassRenderTypeKey, encodeSyncString(it)) }
         loadIosVideoOutputPreset()?.let { put(iosVideoOutputPresetKey, encodeSyncString(it)) }
         loadIosToneMappingMode()?.let { put(iosToneMappingModeKey, encodeSyncString(it)) }
         loadIosTargetPrimaries()?.let { put(iosTargetPrimariesKey, encodeSyncString(it)) }
@@ -1442,7 +1603,6 @@ actual object PlayerSettingsStorage {
         loadIosContrast()?.let { put(iosContrastKey, encodeSyncInt(it)) }
         loadIosSaturation()?.let { put(iosSaturationKey, encodeSyncInt(it)) }
         loadIosGamma()?.let { put(iosGammaKey, encodeSyncInt(it)) }
-        loadNvidiaRtxSuperResolutionEnabled()?.let { put(nvidiaRtxSuperResolutionEnabledKey, encodeSyncBoolean(it)) }
     }
 
     actual fun replaceFromSyncPayload(payload: JsonObject) {
@@ -1450,15 +1610,27 @@ actual object PlayerSettingsStorage {
             syncKeys.forEach { remove(ProfileScopedKey.of(it)) }
         }?.apply()
 
-        payload.decodeSyncInt(audioDelayMsKey)?.let(::saveAudioDelayMs)
-        payload.decodeSyncFloat(audioAmplificationDbKey)?.let(::saveAudioAmplificationDb)
-        payload.decodeSyncString(videoEnhancementKey)?.let(::saveVideoEnhancement)
+        payload.decodeSyncBoolean(autoSwitchPlaybackEngineOnErrorKey)?.let(::saveAutoSwitchPlaybackEngineOnError)
+        payload.decodeSyncBoolean(autoFallbackToNextSourceKey)?.let(::saveAutoFallbackToNextSource)
+        payload.decodeSyncBoolean(showDetailedLoadingStatusKey)?.let(::saveShowDetailedLoadingStatus)
+        payload.decodeSyncBoolean(showPauseOverlayKey)?.let(::saveShowPauseOverlay)
         payload.decodeSyncString(enhancementResolutionKey)?.let(::saveEnhancementResolution)
+        payload.decodeSyncString(videoEnhancementKey)?.let(::saveVideoEnhancement)
+        payload.decodeSyncBoolean(exoChaptersEnabledKey)?.let(::saveExoChaptersEnabled)
         payload.decodeSyncBoolean(preloadNextEpisodeKey)?.let(::savePreloadNextEpisode)
+        payload.decodeSyncBoolean(skipFillerEpisodesKey)?.let(::saveSkipFillerEpisodes)
+        payload.decodeSyncBoolean(dataSaverEnabledKey)?.let(::saveDataSaverEnabled)
         payload.decodeSyncBoolean(preferSameServerKey)?.let(::savePreferSameServer)
+        payload.decodeSyncString(defaultServerKeyKey)?.let(::saveDefaultServerKey)
+        payload.decodeSyncBoolean(rememberAudioDelayKey)?.let(::saveRememberAudioDelay)
+        payload.decodeSyncInt(audioDelayMsKey)?.let(::saveAudioDelayMs)
+        payload.decodeSyncBoolean(persistAudioAmplificationKey)?.let(::savePersistAudioAmplification)
+        payload.decodeSyncFloat(audioAmplificationDbKey)?.let(::saveAudioAmplificationDb)
+        payload.decodeSyncBoolean(audioDownmixKey)?.let(::saveAudioDownmix)
+        payload.decodeSyncString(audioChannelsKey)?.let(::saveAudioChannels)
+        payload.decodeSyncBoolean(audioMaintainVolumeKey)?.let(::saveAudioMaintainVolume)
+        payload.decodeSyncFloat(audioCenterMixLevelKey)?.let(::saveAudioCenterMixLevel)
         payload.decodeSyncBoolean(showLoadingOverlayKey)?.let(::saveShowLoadingOverlay)
-        payload.decodeSyncBoolean(showPlayerLoadingStatusKey)?.let(::saveShowPlayerLoadingStatus)
-        payload.decodeSyncBoolean(pauseOverlayEnabledKey)?.let(::savePauseOverlayEnabled)
         payload.decodeSyncBoolean(showParentalGuideKey)?.let(::saveShowParentalGuide)
         payload.decodeSyncString(resizeModeKey)?.let(::saveResizeMode)
         payload.decodeSyncBoolean(holdToSpeedEnabledKey)?.let(::saveHoldToSpeedEnabled)
@@ -1498,13 +1670,10 @@ actual object PlayerSettingsStorage {
         payload.decodeSyncString(streamAutoPlayModeKey)?.let(::saveStreamAutoPlayMode)
         payload.decodeSyncString(streamAutoPlaySourceKey)?.let(::saveStreamAutoPlaySource)
         payload.decodeSyncStringSet(streamAutoPlaySelectedAddonsKey)?.let(::saveStreamAutoPlaySelectedAddons)
-        payload.decodeSyncStringSet(streamAutoPlaySelectedPluginsKey)?.let(::saveStreamAutoPlaySelectedAddons)
+        payload.decodeSyncStringSet(streamAutoPlaySelectedPluginsKey)?.let(::saveStreamAutoPlaySelectedPlugins)
         payload.decodeSyncString(streamAutoPlayRegexKey)?.let(::saveStreamAutoPlayRegex)
         payload.decodeSyncInt(streamAutoPlayTimeoutSecondsKey)?.let(::saveStreamAutoPlayTimeoutSeconds)
         payload.decodeSyncBoolean(skipIntroEnabledKey)?.let(::saveSkipIntroEnabled)
-        payload.decodeSyncBoolean(autoSkipMovieCreditsKey)?.let(::saveAutoSkipMovieCredits)
-        payload.decodeSyncStringSet(autoSkipSegmentTypesKey)?.let(::saveAutoSkipSegmentTypes)
-        payload.decodeSyncBoolean(autoSkipPostCreditsKey)?.let(::saveAutoSkipPostCredits)
         payload.decodeSyncBoolean(animeSkipEnabledKey)?.let(::saveAnimeSkipEnabled)
         payload.decodeSyncString(animeSkipClientIdKey)?.let(::saveAnimeSkipClientId)
         payload.decodeSyncString(introDbApiKeyKey)?.let(::saveIntroDbApiKey)
@@ -1518,7 +1687,6 @@ actual object PlayerSettingsStorage {
         payload.decodeSyncFloat(nextEpisodeThresholdPercentKey)?.let(::saveNextEpisodeThresholdPercent)
         payload.decodeSyncFloat(nextEpisodeThresholdMinutesBeforeEndKey)?.let(::saveNextEpisodeThresholdMinutesBeforeEnd)
         payload.decodeSyncBoolean(useLibassKey)?.let(::saveUseLibass)
-        payload.decodeSyncString(libassRenderTypeKey)?.let(::saveLibassRenderType)
         payload.decodeSyncString(iosVideoOutputPresetKey)?.let(::saveIosVideoOutputPreset)
         payload.decodeSyncString(iosToneMappingModeKey)?.let(::saveIosToneMappingMode)
         payload.decodeSyncString(iosTargetPrimariesKey)?.let(::saveIosTargetPrimaries)
@@ -1534,6 +1702,5 @@ actual object PlayerSettingsStorage {
         payload.decodeSyncInt(iosContrastKey)?.let(::saveIosContrast)
         payload.decodeSyncInt(iosSaturationKey)?.let(::saveIosSaturation)
         payload.decodeSyncInt(iosGammaKey)?.let(::saveIosGamma)
-        payload.decodeSyncBoolean(nvidiaRtxSuperResolutionEnabledKey)?.let(::saveNvidiaRtxSuperResolutionEnabled)
     }
 }

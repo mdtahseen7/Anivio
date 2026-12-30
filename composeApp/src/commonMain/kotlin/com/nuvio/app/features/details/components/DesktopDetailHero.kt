@@ -1,5 +1,11 @@
 package com.nuvio.app.features.details.components
 
+import nuvio.composeapp.generated.resources.details_share
+import nuvio.composeapp.generated.resources.details_notify_new_episodes
+import nuvio.composeapp.generated.resources.details_notify_subscribed
+import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.NotificationsActive
+import com.nuvio.app.features.details.DetailShareIcon
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -186,6 +192,7 @@ fun DesktopDetailHero(
     isMdbListActive: Boolean,
     playButtonLabel: String,
     isPrimaryPlayEnabled: Boolean,
+    isPrimaryPlayable: Boolean,
     isSaved: Boolean,
     isWatched: Boolean,
     onHeightChanged: (Int) -> Unit,
@@ -201,6 +208,9 @@ fun DesktopDetailHero(
     onDownloadClick: (() -> Unit)?,
     onSaveClick: () -> Unit,
     onSaveLongClick: (() -> Unit)?,
+    isNotifySubscribed: Boolean,
+    onNotifyClick: (() -> Unit)?,
+    onShareClick: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val space = NuvioTokens.Space
@@ -311,8 +321,9 @@ fun DesktopDetailHero(
             }
             DetailActionButtons(
                 modifier = Modifier.widthIn(max = 520.dp),
-                playLabel = if (isPrimaryPlayEnabled) playButtonLabel else stringResource(Res.string.playback_unavailable),
-                playEnabled = isPrimaryPlayEnabled,
+                playLabel = if (isPrimaryPlayEnabled || !isPrimaryPlayable) playButtonLabel else stringResource(Res.string.playback_unavailable),
+                playEnabled = isPrimaryPlayEnabled || !isPrimaryPlayable,
+                isPlayable = isPrimaryPlayable,
                 pinnedAction = downloadAction ?: shuffleAction?.takeIf { shuffleEnabled },
                 secondaryActions = buildList {
                     if (!shuffleEnabled || downloadAction != null) shuffleAction?.let(::add)
@@ -344,6 +355,19 @@ fun DesktopDetailHero(
                         isActive = isSaved,
                         onClick = onSaveClick,
                         onLongClick = onSaveLongClick,
+                    ))
+                    onNotifyClick?.let { onClick ->
+                        add(DetailSecondaryAction(
+                            label = stringResource(if (isNotifySubscribed) Res.string.details_notify_subscribed else Res.string.details_notify_new_episodes),
+                            icon = if (isNotifySubscribed) Icons.Default.NotificationsActive else Icons.Default.NotificationsNone,
+                            isActive = isNotifySubscribed,
+                            onClick = onClick,
+                        ))
+                    }
+                    add(DetailSecondaryAction(
+                        label = stringResource(Res.string.details_share),
+                        icon = DetailShareIcon,
+                        onClick = onShareClick,
                     ))
                 },
                 isTablet = true,

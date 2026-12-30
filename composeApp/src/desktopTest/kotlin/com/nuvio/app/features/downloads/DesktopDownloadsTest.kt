@@ -1,7 +1,6 @@
 package com.nuvio.app.features.downloads
 
 import com.nuvio.app.core.storage.DesktopStorage
-import com.nuvio.app.features.streams.StreamSubtitle
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CompletableDeferred
@@ -19,7 +18,8 @@ import kotlin.test.assertTrue
 class DesktopDownloadsTest {
     @Test
     fun resumesDirectDownloadAndPreservesProviderHeaders() = runBlocking {
-        val video = "video-bytes".encodeToByteArray()
+        // How an MP4 starts, because a download that holds anything else is turned away.
+        val video = "\u0000\u0000\u0000\u0018ftypisom-video-bytes".encodeToByteArray()
         withServer { server ->
             server.createContext("/episode.mp4") { exchange ->
                 if (exchange.requestHeaders.getFirst("Range") == "bytes=5-" &&
@@ -71,36 +71,6 @@ class DesktopDownloadsTest {
     }
 
     @Test
-    fun savesSubtitleBesideDownloadedVideo() = runBlocking {
-        val text = "1\n00:00:01,000 --> 00:00:04,000\nOffline subtitle\n"
-        withServer { server ->
-            server.createContext("/episode.mp4") { it.respond(200, "video".encodeToByteArray()) }
-            server.createContext("/en.srt") { exchange ->
-                if (exchange.requestHeaders.getFirst("Referer") == "https://provider.example/") {
-                    exchange.respond(200, text.encodeToByteArray())
-                } else {
-                    exchange.respond(403, byteArrayOf())
-                }
-            }
-            server.start()
-            download(
-                url = server.url("/episode.mp4"),
-                subtitles = listOf(StreamSubtitle(
-                    url = server.url("/en.srt"),
-                    language = "en",
-                    headers = mapOf("Referer" to "https://provider.example/"),
-                )),
-            ) { videoUri ->
-                val track = DownloadSubtitles.localSubtitles(videoUri).single()
-                assertEquals("en", track.language)
-                assertTrue(track.url.startsWith("file:"))
-                assertEquals(text, File(URI(track.url)).readText())
-            }
-        }
-        Unit
-    }
-
-    @Test
     fun resumedByteCountDoesNotInflateMeasuredSpeed() {
         val speed = DownloadSpeedSampler()
         assertEquals(0L, speed.sample(10_000L, 1_000L))
@@ -123,7 +93,6 @@ class DesktopDownloadsTest {
         url: String,
         headers: Map<String, String> = emptyMap(),
         existingBytes: ByteArray? = null,
-        subtitles: List<StreamSubtitle> = emptyList(),
         verify: (String) -> Unit = {},
     ): ByteArray {
         val id = UUID.randomUUID().toString()
@@ -132,29 +101,11 @@ class DesktopDownloadsTest {
         val partial = File(directory, "$fileName.part")
         existingBytes?.let(partial::writeBytes)
         val result = CompletableDeferred<String>()
-        val item = DownloadItem(
-            id = id,
-            contentType = "series",
-            parentMetaId = "anilist:1",
-            parentMetaType = "series",
-            videoId = "anilist:1:1:1",
-            title = "Test",
-            streamTitle = "Local video",
-            providerName = "Test server",
-            sourceUrl = url,
-            sourceHeaders = headers,
-            sourceSubtitles = subtitles,
-            fileName = fileName,
-            status = DownloadStatus.Downloading,
-            createdAtEpochMs = 0,
-            updatedAtEpochMs = 0,
-        )
         val handle = DownloadsPlatformDownloader.start(
-            DownloadPlatformRequest(item),
+            DownloadPlatformRequest(url, headers, fileName),
             onProgress = { _, _ -> },
             onSuccess = { localFileUri, _ -> result.complete(localFileUri) },
-            onFailure = { result.completeExceptionally(AssertionError(it)) },
-            onPaused = { result.cancel() },
+            onFailure = { message, reason -> result.completeExceptionally(AssertionError("$message ($reason)")) },
         )
         return try {
             val uri = withTimeout(10_000) { result.await() }

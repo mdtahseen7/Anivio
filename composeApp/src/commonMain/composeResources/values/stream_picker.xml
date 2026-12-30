@@ -1,0 +1,5 @@
+<resources>
+    <string name="picker_episode_line">%1$s, S%2$d E%3$d</string>
+    <string name="picker_quality_height">%1$dp</string>
+    <string name="picker_quality_4k">4K</string>
+</resources>

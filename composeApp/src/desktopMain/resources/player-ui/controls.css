@@ -1128,11 +1128,10 @@ button:disabled {
 }
 
 .playback-error-action {
-  width: min(260px, 100%);
-  min-width: 180px;
+  min-width: 148px;
   margin-top: 4px;
-  padding: 12px 20px;
-  border-radius: 12px;
+  padding: 12px 24px;
+  border-radius: 999px;
   background: var(--theme-accent);
   color: var(--theme-on-accent);
   font-size: 18px;
@@ -1143,6 +1142,46 @@ button:disabled {
 
 .playback-error-action:hover {
   background: var(--theme-accent-strong);
+}
+
+.playback-error-status {
+  margin: 0;
+  color: #fff;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.playback-error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.playback-error-action.outlined {
+  background: transparent;
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .5);
+}
+
+.playback-error-action.plain {
+  background: transparent;
+  color: #fff;
+}
+
+.playback-error-action.outlined:hover,
+.playback-error-action.plain:hover {
+  background: rgba(255, 255, 255, .12);
+}
+
+.playback-error-action:disabled {
+  opacity: .45;
+  pointer-events: none;
+}
+
+.playback-error-action:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
 }
 
 .playback-error-action:active,
@@ -1552,6 +1591,46 @@ button:disabled {
   bottom: var(--slider-bottom);
   display: flex;
   flex-direction: column;
+}
+
+.seek-line {
+  position: relative;
+}
+
+.seek-preview {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: clamp(74px, var(--seek-preview-x, 0%), calc(100% - 74px));
+  width: 148px;
+  aspect-ratio: 16 / 9;
+  transform: translateX(-50%);
+  overflow: hidden;
+  border-radius: 10px;
+  background: #000;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .28);
+  pointer-events: none;
+}
+
+.seek-preview[hidden] {
+  display: none;
+}
+
+.seek-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.seek-preview span {
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, .78);
+  color: #fff;
+  font-size: 11px;
 }
 
 .scrub {
@@ -3487,4 +3566,82 @@ select.subtitle-font-picker option {
   margin: 0 0 8px;
   font-size: 13px;
   line-height: 1.45;
+}
+
+/* Side panels with no edge of their own: the video fades to black behind the list. */
+.player-side-modal {
+  background: linear-gradient(
+    90deg,
+    transparent 0,
+    transparent calc(100% - 840px),
+    rgba(4, 4, 8, .15) calc(100% - 780px),
+    rgba(4, 4, 8, .5) calc(100% - 690px),
+    rgba(4, 4, 8, .82) calc(100% - 600px),
+    rgba(4, 4, 8, .94) calc(100% - 520px),
+    rgba(4, 4, 8, .97) 100%
+  );
+}
+
+.player-side-modal .player-side-panel {
+  padding: 24px 28px 0 20px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: translateX(48px);
+}
+
+.player-side-modal.modal-closing .player-side-panel {
+  transform: translateX(48px);
+}
+
+.player-side-panel .track-title {
+  font-weight: 700;
+}
+
+.player-side-panel .panel-button {
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .12);
+}
+
+.player-side-panel .panel-button:hover {
+  background: rgba(255, 255, 255, .2);
+}
+
+.player-side-panel .track-list {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, .3) transparent;
+}
+
+.player-side-panel .track-row.source-row {
+  min-height: 56px;
+  padding: 12px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.player-side-panel .track-row.source-row:hover:not(:disabled) {
+  background: rgba(255, 255, 255, .08);
+}
+
+.player-side-panel .track-row.source-row.selected .stream-name {
+  color: #ffe2aa;
+}
+
+.player-side-panel .source-row .stream-name {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.player-side-panel .source-row .stream-subtitle {
+  font-size: 13px;
+}
+
+.player-side-panel .source-row .status-chip {
+  padding: 0;
+  background: transparent;
+  color: #ffe2aa;
+  font-size: 13px;
+  font-weight: 600;
 }

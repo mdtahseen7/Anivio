@@ -4,6 +4,7 @@ import com.nuvio.app.isDesktop
 import com.nuvio.app.core.anilist.AniZipClient
 import com.nuvio.app.core.anilist.imdbId
 import com.nuvio.app.features.anilist.parseAniListMediaId
+import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.tmdb.TmdbService
 import com.nuvio.app.features.tracking.TrackingMediaReference
 import com.nuvio.app.features.tracking.TrackingScrobbleAction
@@ -60,7 +61,83 @@ internal val PlayerScreenRuntime.activePlaybackKey: PlaybackKey
         videoId = activeVideoId,
         seasonNumber = activeSeasonNumber,
         episodeNumber = activeEpisodeNumber,
+        playbackEngine = activePlaybackEngine,
+        retryAttempt = playbackRetryAttempt,
     )
+
+internal val AndroidPlaybackEngine.switchTarget: AndroidPlaybackEngine
+    get() = if (this == AndroidPlaybackEngine.Libmpv) AndroidPlaybackEngine.ExoPlayer else AndroidPlaybackEngine.Libmpv
+
+internal fun PlayerScreenRuntime.captureSameEpisodeResumePosition() {
+    val snapshot = playbackSnapshot
+    val canResumeFromStart = errorMessage == null && initialSeekApplied && initialLoadCompleted &&
+        snapshot.durationMs > 0L && !snapshot.isLoading
+    if (snapshot.positionMs > 0L || canResumeFromStart) {
+        activeInitialPositionMs = snapshot.positionMs.coerceAtLeast(0L)
+        activeInitialProgressFraction = null
+    }
+}
+
+internal fun PlayerScreenRuntime.retryCurrentPlayback() {
+    if (isFindingRecoverySource || errorMessage == null) return
+    flushWatchProgress()
+    captureSameEpisodeResumePosition()
+    if (activeTorrentInfoHash != null) {
+        P2pStreamingEngine.stopStream()
+        p2pResolvedSourceUrl = null
+    }
+    playerController = null
+    playerControllerSourceUrl = null
+    playbackSnapshot = PlayerPlaybackSnapshot()
+    initialSeekApplied = false
+    initialLoadCompleted = false
+    errorMessage = null
+    recoverySourceUnavailable = false
+    automaticEngineOverride = null
+    automaticallySwitchedSource = null
+    cancelSourceFallback()
+    sourceFallbackHistory.fallbackCount = 0
+    linkRefreshedServers.clear()
+    shouldPlay = true
+    playbackRetryAttempt++
+}
+
+internal fun PlayerScreenRuntime.switchPlaybackEngine(automatic: Boolean = false) {
+    val currentEngine = playerController?.playbackEngine ?: activePlaybackEngine
+    val target = currentEngine.switchTarget
+    cancelSourceFallback()
+    flushWatchProgress()
+    captureSameEpisodeResumePosition()
+    carryPlaybackChoices()
+    // Drop the old controller first so seek/track effects can't fire
+    // against it while the new engine starts up. The new surface is
+    // recreated by key(playbackKey) and reports ready via
+    // onControllerReady (guarded by the same key).
+    playerController = null
+    if (automatic) {
+        automaticEngineOverride = target
+    } else {
+        playbackEngineOverride = target
+        automaticEngineOverride = null
+    }
+    // Re-arm the initial seek for the new controller. The track choice is carried over by language
+    // and name, because the two engines number their tracks differently.
+    initialSeekApplied = false
+    if (carriedTrackPreference != null) {
+        preferredAudioSelectionApplied = false
+        preferredSubtitleSelectionApplied = false
+        trackPreferenceRestoreApplied = false
+        hasScannedTextTracksOnce = false
+    }
+    selectedAudioIndex = -1
+    // Clear the stale subtitle selection: the Exo index would otherwise
+    // survive the switch and make hasActiveSubtitle true, which
+    // suppresses libmpv's slang auto-selection, so no subtitle is ever
+    // picked. -1 lets the preference effect set slang on the new
+    // controller and lets refreshTracks re-derive the selection from
+    // the new controller's own isSelected flags.
+    selectedSubtitleIndex = -1
+}
 
 internal val PlayerScreenRuntime.playbackSession: WatchProgressPlaybackSession
     get() = WatchProgressPlaybackSession(
@@ -125,7 +202,9 @@ internal fun PlayerScreenRuntime.resetIdentityStateIfNeeded() {
     val identity = activePlaybackKey
     if (lastResetPlaybackIdentity != identity) {
         lastResetPlaybackIdentity = identity
-        shouldPlay = true
+        automaticEngineOverride = null
+        shouldPlay = !carriedPause
+        carriedPause = false
         initialLoadCompleted = false
         speedBoostRestoreSpeed = null
         isHoldToSpeedGestureActive = false
@@ -136,6 +215,13 @@ internal fun PlayerScreenRuntime.resetIdentityStateIfNeeded() {
         pendingSeekScrobbleRestart = false
         autoFetchedAddonSubtitlesForKey = null
         resetTrackSelectionState()
+    }
+
+    val episodeIdentity = "$activeVideoId:$activeSeasonNumber:$activeEpisodeNumber"
+    if (lastResetEpisodeIdentity != episodeIdentity) {
+        lastResetEpisodeIdentity = episodeIdentity
+        sourceFallbackHistory.reset()
+        linkRefreshedServers.clear()
     }
 
     val videoIdentity = "$identity:$activeVideoId:$activeSeasonNumber:$activeEpisodeNumber"
@@ -359,7 +445,9 @@ internal suspend fun PlayerScreenRuntime.resolveParentalGuideImdbId(): String? {
     // always no-ops for them. ani.zip maps the AniList id to the IMDb id the parental-guide API
     // keys on — without this step content warnings never appear on any anime title.
     candidates.firstNotNullOfOrNull { it?.let(::parseAniListMediaId) }?.let { anilistId ->
-        AniZipClient.mappings(anilistId)?.imdbId()
+        AniZipClient.mappingsWithMalFallback(anilistId) {
+            playerAnimeEpisodeIds?.takeIf { it.aniListId == anilistId }?.malId
+        }?.imdbId()
             ?.let(::extractParentalGuideImdbId)
             ?.let { return it }
     }

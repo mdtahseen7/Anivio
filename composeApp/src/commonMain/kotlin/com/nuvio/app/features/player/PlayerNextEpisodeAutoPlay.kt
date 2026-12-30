@@ -40,6 +40,7 @@ internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
     )
 }
 
+/** Stops a running next-episode search or countdown, whoever started it, and clears its UI. */
 internal fun PlayerScreenRuntime.cancelNextEpisodeAutoPlay() {
     nextEpisodeAutoPlayJob?.cancel()
     nextEpisodeAutoPlayJob = null
@@ -48,6 +49,10 @@ internal fun PlayerScreenRuntime.cancelNextEpisodeAutoPlay() {
     nextEpisodeAutoPlaySourceName = null
     nextEpisodeAutoPlayCountdown = null
 }
+
+/** A next-episode search started by autoplay, not by the user, is still searching or counting down. */
+internal val PlayerScreenRuntime.isAutomaticNextEpisodeSearchRunning: Boolean
+    get() = nextEpisodeAutoPlayAutomatic && nextEpisodeAutoPlayJob?.isActive == true
 
 internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
     previousJob: Job?,

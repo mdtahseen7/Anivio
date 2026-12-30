@@ -8,6 +8,8 @@ internal fun streamServerKey(addonId: String?, label: String?): String? {
     return "$provider|$server"
 }
 
+internal fun StreamItem.serverPreferenceKey(): String? = streamServerKey(addonId, streamLabel)
+
 object StreamAutoPlaySelector {
 
     fun orderAddonStreams(

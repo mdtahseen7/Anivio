@@ -30,6 +30,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -41,7 +42,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
@@ -49,6 +53,8 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 import com.nuvio.app.core.ui.LocalPosterClickAnchor
+import com.nuvio.app.features.streams.ReleaseGate
+import com.nuvio.app.features.streams.message
 import com.nuvio.app.navigation.PosterNavigationState
 import com.nuvio.app.navigation.posterNavigationEntry
 import com.nuvio.app.core.auth.AuthRepository
@@ -65,6 +71,7 @@ import com.nuvio.app.core.sync.AppVisibility
 import com.nuvio.app.core.sync.AppVisibilityState
 import com.nuvio.app.core.sync.ProfileSettingsSync
 import com.nuvio.app.core.sync.SyncManager
+import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.core.ui.DisintegrationRequestController
 import com.nuvio.app.core.ui.NativeTabBridge
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
@@ -109,6 +116,7 @@ import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeRepository
 import com.nuvio.app.features.home.buildAddonCatalogRefreshSignature
+import com.nuvio.app.features.home.opensDetails
 import com.nuvio.app.features.home.components.shouldBlurContinueWatchingArtwork
 import com.nuvio.app.features.library.LibraryItem
 import com.nuvio.app.features.library.LibraryRepository
@@ -138,11 +146,13 @@ import com.nuvio.app.features.party.isShareableStreamUrl
 import com.nuvio.app.features.party.partyStreamRequestHeaders
 import com.nuvio.app.features.player.PlayerLaunchStore
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.player.SubtitleLanguageOption
 import com.nuvio.app.features.player.prepareExternalPlayerLaunch
 import com.nuvio.app.features.player.LockPlayerToLandscape
 import com.nuvio.app.features.player.HidePlayerSystemBars
 import com.nuvio.app.features.player.rememberExternalPlayerLauncher
+import com.nuvio.app.features.player.skip.SkipTimesList
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.AccountSettingsScreen
 import com.nuvio.app.features.settings.AddonsSettingsScreen
@@ -172,6 +182,7 @@ import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watching.application.WatchingActions
 import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.features.watchprogress.ContinueWatchingItem
+import com.nuvio.app.features.watchprogress.ContinueWatchingClickAction
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
 import com.nuvio.app.features.watchprogress.ResumePromptRepository
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
@@ -179,6 +190,9 @@ import com.nuvio.app.features.watchprogress.WatchProgressSourceCoordinator
 import com.nuvio.app.features.watchprogress.continueWatchingItemKey
 import com.nuvio.app.features.watchprogress.nextUpDismissKey
 import com.nuvio.app.features.watchprogress.toContinueWatchingItem
+import com.nuvio.app.features.widget.HomeWidgetPublisher
+import com.nuvio.app.features.widget.HomeWidgetTap
+import com.nuvio.app.features.widget.toContinueWatchingItem
 import com.nuvio.app.navigation.*
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -191,7 +205,6 @@ import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -555,6 +568,13 @@ internal fun MainAppContent(
         initialHomeReady = true
     }
 
+    // Fetched ahead of time, so skip buttons work on downloads the first time the phone is offline.
+    LaunchedEffect(networkStatusUiState.isOnline, playerSettingsUiState.skipIntroEnabled) {
+        if (!ownsAppRuntime || !networkStatusUiState.isOnline || !playerSettingsUiState.skipIntroEnabled) return@LaunchedEffect
+        kotlinx.coroutines.delay(5_000)
+        SkipTimesList.refreshIfStale()
+    }
+
     LaunchedEffect(networkStatusUiState.condition) {
         if (!ownsAppRuntime) return@LaunchedEffect
         val condition = networkStatusUiState.condition
@@ -618,6 +638,7 @@ internal fun MainAppContent(
                     val result = WatchProgressSourceCoordinator.refreshActiveSource(
                         profileId = profileId,
                         force = true,
+                        automatic = true,
                     )
                     if (result.succeeded) {
                         watchSourceReconnectPending = false
@@ -685,6 +706,7 @@ internal fun MainAppContent(
                 when (visibility) {
                     AppVisibility.Foreground -> {
                         NetworkStatusRepository.requestForegroundRefresh()
+                        if (AppFeaturePolicy.pluginsEnabled) PluginRepository.initialize()
                         DeviceSessionRegistration.registerIfAuthenticated()
                         MemberAccessRepository.refreshIfStale()
                         if (syncProfileId != null) {
@@ -750,6 +772,8 @@ internal fun MainAppContent(
                                 type = deepLink.type,
                                 id = deepLink.id,
                                 title = routeTitle,
+                                focusEpisode = deepLink.episode,
+                                focusSeason = deepLink.season,
                             )
                         ) {
                             launchSingleTop = true
@@ -796,7 +820,10 @@ internal fun MainAppContent(
                         AppDeepLinkRepository.markConsumed(deepLink)
                     }
 
-                    null -> Unit
+                    // Opened below, where playback is set up.
+                    is AppDeepLink.Widget,
+                    null,
+                    -> Unit
                 }
             }
         }
@@ -972,6 +999,7 @@ internal fun MainAppContent(
             resumeProgressFraction: Float?,
             manualSelection: Boolean,
             startFromBeginning: Boolean,
+            skipReleaseCheck: Boolean = false,
         ) {
             val targetResumePositionMs = if (startFromBeginning) 0L else (resumePositionMs ?: 0L)
             val targetResumeProgressFraction = if (startFromBeginning) null else resumeProgressFraction
@@ -1025,6 +1053,20 @@ internal fun MainAppContent(
                 NuvioToastController.show(playbackUnavailableMessage)
                 return
             }
+            // Every way of opening something ends up here, so this is where one that is not out stops.
+            if (!skipReleaseCheck) {
+                val notOutYet = ReleaseGate.notOutYet(
+                    metaType = parentMetaType,
+                    metaId = parentMetaId,
+                    videoId = videoId,
+                    season = seasonNumber,
+                    episode = episodeNumber,
+                )
+                if (notOutYet != null) {
+                    coroutineScope.launch { NuvioToastController.show(notOutYet.message()) }
+                    return
+                }
+            }
 
             val streamLaunchId = StreamLaunchStore.put(
                 StreamLaunch(
@@ -1046,6 +1088,7 @@ internal fun MainAppContent(
                     resumeProgressFraction = targetResumeProgressFraction,
                     manualSelection = manualSelection,
                     startFromBeginning = startFromBeginning,
+                    skipReleaseCheck = skipReleaseCheck,
                 ),
             )
             navController.navigate(
@@ -1105,6 +1148,8 @@ internal fun MainAppContent(
                 resumeProgressFraction = null,
                 manualSelection = true,
                 startFromBeginning = resumePositionMs == null,
+                // The host is already playing it.
+                skipReleaseCheck = true,
             )
         }
 
@@ -1278,7 +1323,63 @@ internal fun MainAppContent(
         }
 
         val onContinueWatchingClick: (ContinueWatchingItem) -> Unit = { item ->
-            openContinueWatching(item, false, false)
+            if (
+                !item.isCloudLibraryContinueWatchingItem() &&
+                continueWatchingPreferencesUiState.clickAction.opensDetails(item)
+            ) {
+                navController.navigate(
+                    DetailRoute(
+                        type = item.parentMetaType,
+                        id = item.parentMetaId,
+                        title = item.title,
+                    ),
+                )
+            } else {
+                val chooseSource = !item.isCloudLibraryContinueWatchingItem() &&
+                    continueWatchingPreferencesUiState.clickAction == ContinueWatchingClickAction.SOURCE_PICKER
+                openContinueWatching(item, chooseSource, false)
+            }
+        }
+
+        val openWidgetTap by rememberUpdatedState<(HomeWidgetTap) -> Unit> { tap ->
+            // The widget opened something, so neither the offline downloads page nor the launch
+            // screen may come up over it.
+            offlineLaunchRouteHandled = true
+            initialHomeReady = true
+            val playing = (navController.currentRoute as? PlayerRoute)?.let { PlayerLaunchStore.get(it.launchId) }
+            if (playing == null || playing.profileId != tap.profileId || playing.videoId != tap.videoId) {
+                navController.popToTabs()
+                activateTab(AppScreenTab.Home)
+                if (tap.profileId == activePlaybackProfileId && tap.canPlay(EpisodeReleaseDatePlatform.nowEpochMs())) {
+                    onContinueWatchingClick(tap.toContinueWatchingItem())
+                } else {
+                    navController.navigate(
+                        DetailRoute(
+                            type = tap.contentType,
+                            id = tap.contentId,
+                            title = tap.title,
+                            focusEpisode = tap.episode,
+                            focusSeason = tap.season,
+                        ),
+                    )
+                }
+            }
+        }
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(navController, lifecycle) {
+            if (!ownsAppRuntime) return@LaunchedEffect
+            // Android can put a second copy of the app over one that was opened from a link. Only the
+            // copy on screen may take the tap; the one below would play it where nobody sees it.
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                AppDeepLinkRepository.pendingDeepLink.collect { deepLink ->
+                    if (deepLink !is AppDeepLink.Widget) return@collect
+                    AppDeepLinkRepository.markConsumed(deepLink)
+                    openWidgetTap(deepLink.tap)
+                }
+            }
+        }
+        LaunchedEffect(Unit) {
+            if (ownsAppRuntime) HomeWidgetPublisher.run()
         }
 
         val onContinueWatchingStartFromBeginning: (ContinueWatchingItem) -> Unit = { item ->
@@ -1421,6 +1522,11 @@ internal fun MainAppContent(
                                 },
                                 onPosterLongClick = { meta ->
                                     openPosterActions(PosterActionTarget(preview = meta))
+                                },
+                                onCalendarReleaseClick = { meta, episode ->
+                                    navController.navigate(
+                                        DetailRoute(type = meta.type, id = meta.id, title = meta.name, focusEpisode = episode),
+                                    )
                                 },
                                 onLibraryPosterClick = { item ->
                                     navController.navigate(

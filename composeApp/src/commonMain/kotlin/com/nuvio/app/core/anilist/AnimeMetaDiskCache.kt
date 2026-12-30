@@ -3,9 +3,12 @@ package com.nuvio.app.core.anilist
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.anilist.ANILIST_ANIZIP_CACHE_KEY
 import com.nuvio.app.features.anilist.ANILIST_MEDIA_DETAIL_CACHE_KEY
+import com.nuvio.app.features.anilist.ANILIST_MEDIA_SUMMARY_CACHE_KEY
 import com.nuvio.app.features.anilist.ANILIST_TVDB_ARTWORK_CACHE_KEY
 import com.nuvio.app.features.anilist.AniListCacheStorage
 import kotlinx.serialization.Serializable
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.serialization.json.Json
 
 /**
@@ -142,39 +145,62 @@ internal data class CachedMediaDetail(
      * lag.
      */
     val isFresh: Boolean,
+    /** When this copy was read from AniList. */
+    val storedAtEpochMs: Long,
+    /** True for a record without the cast, reviews and related titles, see [AniListMediaSummaryDiskCache]. */
+    val isSummary: Boolean = false,
 )
 
-internal object AniListMediaDetailDiskCache {
+/** The full record, as a title's own page shows it. */
+internal object AniListMediaDetailDiskCache : AniListMediaDiskCache(
+    storageKey = ANILIST_MEDIA_DETAIL_CACHE_KEY,
     // Bumped whenever the query's selection set grows: older entries decode fine but silently lack
     // the new field, so they must be discarded rather than served for another month.
-    // 2: `recommendations`. 3: `airingSchedule`.
-    private const val VERSION = 3
-    private const val FINISHED_MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
-    private const val AIRING_MAX_AGE_MS = 24L * 60 * 60 * 1000
+    // 2: `recommendations`. 3: `airingSchedule`. `tags` needed no bump: it is nullable, and an old
+    // entry's missing value reads as "not fetched", which its one reader handles.
+    version = 3,
+    maxEntries = 200,
+    isSummary = false,
+)
 
-    /** Beyond this nothing is served without a network attempt, airing or not. */
-    private const val HARD_MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
-    private const val MAX_ENTRIES = 200
+/**
+ * The shorter record that cards, badges and reminders use ([ANILIST_MEDIA_SUMMARY_FIELDS]). It is kept
+ * apart so it never stands in for the full one, and holds more titles because Home checks every show the
+ * user has started: with too few, each check would push out what the last one read.
+ */
+internal object AniListMediaSummaryDiskCache : AniListMediaDiskCache(
+    storageKey = ANILIST_MEDIA_SUMMARY_CACHE_KEY,
+    version = 1,
+    maxEntries = 600,
+    isSummary = true,
+)
 
+internal abstract class AniListMediaDiskCache(
+    private val storageKey: String,
+    private val version: Int,
+    private val maxEntries: Int,
+    private val isSummary: Boolean,
+) {
+    private val lock = SynchronizedObject()
     private var loaded = false
     private var entries: MutableMap<String, StoredMediaDetailEntry> = linkedMapOf()
 
     private fun ensureLoaded() {
         if (loaded) return
         loaded = true
-        val payload = AniListCacheStorage.loadPayload(ANILIST_MEDIA_DETAIL_CACHE_KEY)
+        val payload = AniListCacheStorage.loadPayload(storageKey)
             ?.takeIf { it.isNotBlank() } ?: return
         val stored = runCatching { cacheJson.decodeFromString<StoredMediaDetailCache>(payload) }
-            .onFailure { error -> log.w(error) { "Discarding unreadable media detail cache" } }
+            .onFailure { error -> log.w(error) { "Discarding unreadable $storageKey" } }
             .getOrNull() ?: return
-        if (stored.version != VERSION) return
+        if (stored.version != version) return
         entries = LinkedHashMap(stored.entries)
     }
 
     private fun maxAgeFor(status: String?): Long =
         when (status?.uppercase()) {
-            "FINISHED", "CANCELLED" -> FINISHED_MAX_AGE_MS
-            else -> AIRING_MAX_AGE_MS
+            "FINISHED", "CANCELLED" -> MEDIA_FINISHED_MAX_AGE_MS
+            else -> MEDIA_AIRING_MAX_AGE_MS
         }
 
     /**
@@ -184,14 +210,10 @@ internal object AniListMediaDetailDiskCache {
      * offline lookup can still render something ([getStale]).
      */
     fun peek(mediaId: Int, nowMs: Long): CachedMediaDetail? {
-        ensureLoaded()
-        val entry = entries[mediaId.toString()] ?: return null
+        val entry = entry(mediaId) ?: return null
         val age = nowMs - entry.storedAtEpochMs
-        if (age > HARD_MAX_AGE_MS) return null
-        return CachedMediaDetail(
-            detail = entry.detail,
-            isFresh = age <= maxAgeFor(entry.detail.status),
-        )
+        if (age > MEDIA_HARD_MAX_AGE_MS) return null
+        return entry.asCached(isFresh = age <= maxAgeFor(entry.detail.status))
     }
 
     /**
@@ -201,32 +223,53 @@ internal object AniListMediaDetailDiskCache {
      * outage. A month-old synopsis renders; a failed request renders an error screen, and that was
      * the actual complaint.
      */
-    fun getStale(mediaId: Int): AniListMediaDetail? {
-        ensureLoaded()
-        return entries[mediaId.toString()]?.detail
-    }
+    fun getStale(mediaId: Int): CachedMediaDetail? = entry(mediaId)?.asCached(isFresh = false)
 
-    fun put(mediaId: Int, detail: AniListMediaDetail, nowMs: Long) {
+    fun put(mediaId: Int, detail: AniListMediaDetail, nowMs: Long) = putAll(listOf(detail.copy(id = mediaId)), nowMs)
+
+    /** Stores several records with a single write to disk. */
+    fun putAll(details: Collection<AniListMediaDetail>, nowMs: Long) = synchronized(lock) {
+        if (details.isEmpty()) return@synchronized
         ensureLoaded()
-        val key = mediaId.toString()
-        entries.remove(key)
-        entries[key] = StoredMediaDetailEntry(detail = detail, storedAtEpochMs = nowMs)
-        while (entries.size > MAX_ENTRIES) {
+        details.forEach { detail ->
+            val key = detail.id.toString()
+            entries.remove(key)
+            entries[key] = StoredMediaDetailEntry(detail = detail, storedAtEpochMs = nowMs)
+        }
+        while (entries.size > maxEntries) {
             val oldest = entries.keys.firstOrNull() ?: break
             entries.remove(oldest)
         }
         persist()
     }
 
+    private fun entry(mediaId: Int): StoredMediaDetailEntry? = synchronized(lock) {
+        ensureLoaded()
+        entries[mediaId.toString()]
+    }
+
+    private fun StoredMediaDetailEntry.asCached(isFresh: Boolean) = CachedMediaDetail(
+        detail = detail,
+        isFresh = isFresh,
+        storedAtEpochMs = storedAtEpochMs,
+        isSummary = isSummary,
+    )
+
     private fun persist() {
         runCatching {
             AniListCacheStorage.savePayload(
-                ANILIST_MEDIA_DETAIL_CACHE_KEY,
-                cacheJson.encodeToString(StoredMediaDetailCache(version = VERSION, entries = entries)),
+                storageKey,
+                cacheJson.encodeToString(StoredMediaDetailCache(version = version, entries = entries)),
             )
-        }.onFailure { error -> log.w(error) { "Failed to persist media detail cache" } }
+        }.onFailure { error -> log.w(error) { "Failed to persist $storageKey" } }
     }
 }
+
+private const val MEDIA_FINISHED_MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
+private const val MEDIA_AIRING_MAX_AGE_MS = 24L * 60 * 60 * 1000
+
+/** Beyond this nothing is served without a network attempt, airing or not. */
+private const val MEDIA_HARD_MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
 
 // ================================================================================================
 // TVDB series artwork
@@ -237,6 +280,7 @@ private data class StoredArtworkEntry(
     val posterUrl: String? = null,
     val backgroundUrl: String? = null,
     val clearLogoUrl: String? = null,
+    val posters: List<PosterArt> = emptyList(),
     val storedAtEpochMs: Long = 0L,
 )
 
@@ -254,7 +298,8 @@ private data class StoredArtworkCache(
  * hence the flat mirror.
  */
 internal object TvdbArtworkDiskCache {
-    private const val VERSION = 1
+    /** 2: keeps the posters for the home banner. */
+    private const val VERSION = 2
     private const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
     private const val MAX_ENTRIES = 300
 
@@ -284,6 +329,7 @@ internal object TvdbArtworkDiskCache {
             posterUrl = entry.posterUrl,
             backgroundUrl = entry.backgroundUrl,
             clearLogoUrl = entry.clearLogoUrl,
+            posters = entry.posters,
         )
     }
 
@@ -291,7 +337,9 @@ internal object TvdbArtworkDiskCache {
         ensureLoaded()
         // An empty result usually means TVDB was unreachable or unconfigured. Caching that for a
         // month would hide artwork long after the cause was fixed.
-        if (artwork.posterUrl == null && artwork.backgroundUrl == null && artwork.clearLogoUrl == null) {
+        if (artwork.posterUrl == null && artwork.backgroundUrl == null && artwork.clearLogoUrl == null &&
+            artwork.posters.isEmpty()
+        ) {
             return
         }
         entries.remove(seriesId)
@@ -299,6 +347,7 @@ internal object TvdbArtworkDiskCache {
             posterUrl = artwork.posterUrl,
             backgroundUrl = artwork.backgroundUrl,
             clearLogoUrl = artwork.clearLogoUrl,
+            posters = artwork.posters,
             storedAtEpochMs = nowMs,
         )
         while (entries.size > MAX_ENTRIES) {

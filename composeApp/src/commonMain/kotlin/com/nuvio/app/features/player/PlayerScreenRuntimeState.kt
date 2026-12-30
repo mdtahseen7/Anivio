@@ -1,6 +1,7 @@
 package com.nuvio.app.features.player
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.hapticfeedback.HapticFeedback
@@ -8,13 +9,17 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.addons.AddonsUiState
+import com.nuvio.app.features.anime.AnimeEpisodeIds
+import com.nuvio.app.features.anime.AnimeSeason
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaDetailsUiState
 import com.nuvio.app.features.details.MetaScreenSettingsUiState
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.p2p.P2pSettingsUiState
 import com.nuvio.app.features.p2p.P2pStreamingState
+import com.nuvio.app.features.player.skip.NextEpisodeHold
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
+import com.nuvio.app.features.player.skip.SavedSkipTime
 import com.nuvio.app.features.player.skip.SkipInterval
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.tracking.TrackingMediaReference
@@ -68,7 +73,10 @@ internal class PlayerScreenRuntime(
 ) {
     var args by mutableStateOf(args)
 
-    val title: String get() = args.title
+    /** Another season than the one the player was opened with, once an episode of it plays. */
+    var playingSeason by mutableStateOf<MetaDetails?>(null)
+
+    val title: String get() = playingSeason?.name ?: args.title
     val profileId: Int get() = args.profileId
     val sourceUrl: String get() = args.sourceUrl
     val sourceAudioUrl: String? get() = args.sourceAudioUrl
@@ -80,16 +88,16 @@ internal class PlayerScreenRuntime(
     val streamSubtitle: String? get() = args.streamSubtitle
     val initialBingeGroup: String? get() = args.initialBingeGroup
     val pauseDescription: String? get() = args.pauseDescription
-    val logo: String? get() = args.logo
-    val poster: String? get() = args.poster
-    val background: String? get() = args.background
+    val logo: String? get() = playingSeason.let { if (it != null) it.logo else args.logo }
+    val poster: String? get() = playingSeason.let { if (it != null) it.poster else args.poster }
+    val background: String? get() = playingSeason.let { if (it != null) it.background else args.background }
     val seasonNumber: Int? get() = args.seasonNumber
     val episodeNumber: Int? get() = args.episodeNumber
     val episodeTitle: String? get() = args.episodeTitle
     val episodeThumbnail: String? get() = args.episodeThumbnail
     val contentType: String? get() = args.contentType
     val videoId: String? get() = args.videoId
-    val parentMetaId: String get() = args.parentMetaId
+    val parentMetaId: String get() = playingSeason?.id ?: args.parentMetaId
     val parentMetaType: String get() = args.parentMetaType
     val providerAddonId: String? get() = args.providerAddonId
     val torrentInfoHash: String? get() = args.torrentInfoHash
@@ -182,6 +190,31 @@ internal class PlayerScreenRuntime(
     val playerReleaseSurfaceRetention = PlayerReleaseSurfaceRetention()
     var playerControllerSourceUrl by mutableStateOf<String?>(null)
     var errorMessage by mutableStateOf<String?>(null)
+    var playbackRetryAttempt by mutableStateOf(0)
+    var isFindingRecoverySource by mutableStateOf(false)
+    var recoverySourceUnavailable by mutableStateOf(false)
+    /** The source that already got the other engine by itself. */
+    var automaticallySwitchedSource: String? = null
+    var showSwitchEngineConfirm by mutableStateOf(false)
+    /** The engine the user switched to, for the rest of the session. */
+    var playbackEngineOverride by mutableStateOf<AndroidPlaybackEngine?>(null)
+    /** The engine a failed source was switched to, for that source only. */
+    var automaticEngineOverride by mutableStateOf<AndroidPlaybackEngine?>(null)
+    /** The app, not the user, picked the active source. */
+    var sourceAutoSelected by mutableStateOf(args.sourceAutoSelected)
+    val sourceFallbackHistory = SourceFallbackHistory()
+    var sourceFallbackServices = SourceFallbackServices()
+    var sourceFallbackJob: Job? = null
+    var isFallingBackToNextSource by mutableStateOf(false)
+    /** The error to show when no other source is found. */
+    var pendingFallbackMessage: String? = null
+    /** Servers whose link was refreshed after an error, so that one that keeps failing isn't refreshed forever. */
+    val linkRefreshedServers = mutableSetOf<String>()
+    /** What the next source or engine takes over from this one. */
+    var carriedTrackPreference: PersistedPlayerTrackPreference? = null
+    var carriedPlaybackSpeed: Float? = null
+    var carriedPause = false
+    var partyPreviousKey: String? = null
     var isScrubbingTimeline by mutableStateOf(false)
     var scrubbingPositionMs by mutableStateOf<Long?>(null)
     var pausedOverlayVisible by mutableStateOf(false)
@@ -225,9 +258,20 @@ internal class PlayerScreenRuntime(
     var episodeStreamsPanelState by mutableStateOf(EpisodeStreamsPanelState())
     var playerMetaVideos by mutableStateOf<List<MetaVideo>>(emptyList())
     var playerMeta by mutableStateOf<MetaDetails?>(null)
-    var skipIntervals by mutableStateOf<List<SkipInterval>>(emptyList())
     val autoSkippedIntervals = mutableSetOf<SkipInterval>()
     var lastManualSkipSeekPositions by mutableStateOf<Pair<Long, Long>?>(null)
+    var playerAnimeEpisodeIds by mutableStateOf<AnimeEpisodeIds?>(null)
+    /** Every season of the anime being played, when it has more than one. */
+    var animeSeasons by mutableStateOf<List<AnimeSeason>>(emptyList())
+    /** The other seasons whose episodes were asked for, by title. */
+    val seasonMetas = mutableStateMapOf<String, MetaDetails>()
+    var browsedSeasonId by mutableStateOf<String?>(null)
+    var isLoadingSeason by mutableStateOf(false)
+    var seasonLoadJob: Job? = null
+    var skipIntervals by mutableStateOf<List<SkipInterval>>(emptyList())
+    /** What the online services answered, now or for the download; [skipIntervals] adds Anivio's saved list to it. */
+    var onlineSkipIntervals by mutableStateOf<List<SkipInterval>>(emptyList())
+    var savedSkipTimes by mutableStateOf<List<SavedSkipTime>>(emptyList())
     var activeSkipInterval by mutableStateOf<SkipInterval?>(null)
     var skipIntervalDismissed by mutableStateOf(false)
     val autoSkippedIntervalKeys = mutableSetOf<String>()
@@ -237,12 +281,17 @@ internal class PlayerScreenRuntime(
     var playbackStartedForParentalGuide by mutableStateOf(false)
     var nextEpisodeInfo by mutableStateOf<NextEpisodeInfo?>(null)
     var showNextEpisodeCard by mutableStateOf(false)
-    var nextEpisodeCardDismissed by mutableStateOf(false)
     var nextEpisodeAutoPlaySearching by mutableStateOf(false)
     var nextEpisodeAutoPlaySourceName by mutableStateOf<String?>(null)
     var nextEpisodeAutoPlayCountdown by mutableStateOf<Int?>(null)
     var nextEpisodeAutoPlayJob by mutableStateOf<Job?>(null)
+    /** True while [nextEpisodeAutoPlayJob] was started by autoplay rather than by the user. */
     var nextEpisodeAutoPlayAutomatic by mutableStateOf(false)
+    var nextEpisodeHold by mutableStateOf(NextEpisodeHold.NONE)
+    var consecutiveAutoPlayCount by mutableStateOf(0)
+    var stillWatchingCountdown by mutableStateOf<Int?>(null)
+    var stillWatchingJob by mutableStateOf<Job?>(null)
+    var stillWatchingPlaybackPaused by mutableStateOf(false)
     var pendingP2pSwitch by mutableStateOf<PendingPlayerP2pSwitch?>(null)
     var credentialRefreshJob by mutableStateOf<Job?>(null)
     var credentialRefreshAttemptedSourceUrl by mutableStateOf<String?>(null)
@@ -259,6 +308,7 @@ internal class PlayerScreenRuntime(
     var showVideoSettingsModal by mutableStateOf(false)
     var audioTracks by mutableStateOf<List<AudioTrack>>(emptyList())
     var subtitleTracks by mutableStateOf<List<SubtitleTrack>>(emptyList())
+    var videoQualities by mutableStateOf<List<VideoQuality>>(emptyList())
     var selectedAudioIndex by mutableStateOf(-1)
     var selectedSubtitleIndex by mutableStateOf(-1)
     var selectedAddonSubtitleId by mutableStateOf<String?>(null)
@@ -278,4 +328,5 @@ internal class PlayerScreenRuntime(
     var lastSyncedSettingsResizeMode: PlayerResizeMode? = null
     var lastResetPlaybackIdentity: PlaybackKey? = null
     var lastResetVideoIdentity: String? = null
+    var lastResetEpisodeIdentity: String? = null
 }

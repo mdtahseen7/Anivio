@@ -46,6 +46,30 @@ class AppUpdaterRepositoryTest {
     }
 
     @Test
+    fun windowsLooksPastPhoneReleasesAndDraftsOnEveryChannel() {
+        val installer = """{"name": "Anivio-Windows-x64.exe", "browser_download_url": "https://example.com/setup.exe"}"""
+        val apk = """{"name": "Anivio-arm64-v8a.apk", "browser_download_url": "https://example.com/android.apk"}"""
+        val response = """[
+            {"tag_name": "v5.4.0", "draft": true, "assets": [$apk, $installer]},
+            {"tag_name": "v5.3.10", "assets": [$apk]},
+            {"tag_name": "v4.2.0", "assets": [$apk, $installer]},
+            {"tag_name": "v0.1.31+windows", "assets": [$installer]}
+        ]"""
+        fun find(body: String, channel: UpdateChannel) = AppUpdaterRepository.selectUpdate(
+            responseBody = body,
+            channel = channel,
+            supportedAbis = emptyList(),
+            selector = AppUpdateAssetSelector(fileExtensions = listOf(".msi", ".exe")),
+            stableUsesReleaseList = true,
+        )
+        UpdateChannel.entries.forEach { channel ->
+            assertEquals("v4.2.0", find(response, channel)?.tag, channel.name)
+            assertEquals("https://example.com/setup.exe", find(response, channel)?.assetUrl, channel.name)
+            assertNull(find("""[{"tag_name": "v5.3.10", "assets": [$apk]}]""", channel), channel.name)
+        }
+    }
+
+    @Test
     fun stableRejectsLegacyBetaNamesEvenIfGithubMarksThemStable() {
         val response = """{
             "tag_name": "1.1.0", "name": "Beta 1.1.0 Hotfix",

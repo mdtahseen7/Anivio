@@ -10,4 +10,10 @@ internal actual object ProfileStorage {
     actual fun savePayload(payload: String) {
         store.putString("profiles", payload)
     }
+
+    actual fun loadLastSync(profileIndex: Int): String? = store.getString("last_sync_$profileIndex")
+
+    actual fun saveLastSync(profileIndex: Int, payload: String) {
+        store.putString("last_sync_$profileIndex", payload)
+    }
 }

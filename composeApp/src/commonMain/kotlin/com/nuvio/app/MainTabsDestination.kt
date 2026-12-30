@@ -1,11 +1,14 @@
 package com.nuvio.app
 
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.animation.core.animateFloatAsState
+import com.nuvio.app.features.anilist.rememberHasUnreadNotifications
 import nuvio.composeapp.generated.resources.compose_search_discover_title
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -60,7 +63,6 @@ import nuvio.composeapp.generated.resources.compose_nav_home
 import nuvio.composeapp.generated.resources.compose_nav_library
 import nuvio.composeapp.generated.resources.compose_nav_profile
 import nuvio.composeapp.generated.resources.compose_nav_search
-import nuvio.composeapp.generated.resources.compose_nav_settings
 import nuvio.composeapp.generated.resources.sidebar_library
 import nuvio.composeapp.generated.resources.sidebar_search
 import org.jetbrains.compose.resources.stringResource
@@ -143,6 +145,12 @@ internal fun MainTabsDestination(
         }
         val navBarGlowEnabled by ThemeSettingsRepository.navBarGlowEnabled.collectAsStateWithLifecycle()
         var isTopProfileSwitcherOpen by remember { mutableStateOf(false) }
+        // The bell lives on the Profile page, so the way there says when something is new.
+        val showProfileDot = rememberHasUnreadNotifications()
+        var profileTabPage by rememberSaveable { mutableStateOf(ProfileTabPage.Profile) }
+        LaunchedEffect(state.requestedSettingsPageName) {
+            if (state.requestedSettingsPageName != null) profileTabPage = ProfileTabPage.Settings
+        }
         val floatingNavigationItems = listOf(
             FloatingNavigationItem(
                 selected = selectedTab == AppScreenTab.Home,
@@ -171,7 +179,7 @@ internal fun MainTabsDestination(
             FloatingNavigationItem(
                 selected = selectedTab == AppScreenTab.Settings,
                 onClick = { onTabSelected(AppScreenTab.Settings) },
-                label = stringResource(if (isDesktop) Res.string.compose_nav_settings else Res.string.compose_nav_profile),
+                label = stringResource(Res.string.compose_nav_profile),
                 content = { onClick ->
                     ProfileSwitcherTab(
                         selected = selectedTab == AppScreenTab.Settings,
@@ -182,6 +190,7 @@ internal fun MainTabsDestination(
                         onPopupStateChanged = { isTopProfileSwitcherOpen = it },
                         avatarSize = if (isDesktop && screenWidth < 800.dp) 26 else if (isDesktop && screenWidth > 1600.dp) 30 else 28,
                         popupBelowAnchor = isDesktop || isTabletLayout,
+                        showDot = showProfileDot,
                     )
                 },
             ),
@@ -223,6 +232,7 @@ internal fun MainTabsDestination(
                                 onClick = { onTabSelected(AppScreenTab.Settings) },
                                 onProfileSelected = onProfileSelected,
                                 onAddProfileRequested = onAddProfileRequested,
+                                showDot = showProfileDot,
                             )
                         }
                     }
@@ -252,8 +262,10 @@ internal fun MainTabsDestination(
                         state = state.copy(
                             tabsRouteActiveState = tabsRouteActiveState,
                             topChromePadding = topChromePadding,
+                            profileTabPage = profileTabPage,
+                            onLeaveSettings = if (useDesktopSidebar) null else ({ profileTabPage = ProfileTabPage.Profile }),
                         ),
-                        actions = tabActions,
+                        actions = tabActions.copy(onProfileTabPage = { profileTabPage = it }),
                         modifier = Modifier
                             .fillMaxSize()
                             .then(if (requiresNavBarHaze) Modifier.hazeSource(state = navBarHazeState) else Modifier)
@@ -274,6 +286,9 @@ internal fun MainTabsDestination(
                         hoverSource = sidebarHoverSource,
                         profileStackVisible = isProfileStackVisible,
                         onProfileStackVisibleChange = { isProfileStackVisible = it },
+                        profileTabPage = profileTabPage,
+                        onProfileTabPage = { profileTabPage = it },
+                        showProfileDot = showProfileDot,
                         modifier = Modifier.align(Alignment.CenterStart),
                     )
                 }

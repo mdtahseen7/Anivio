@@ -1,181 +1,250 @@
 package com.nuvio.app.features.downloads
 
-import com.nuvio.app.core.storage.DesktopStorage
+import okhttp3.ResponseBody
+import com.nuvio.app.core.network.DesktopIPv4FirstDns
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runBlocking
+import okhttp3.Call
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okio.BufferedSource
+import okio.buffer
+import okio.source
+import nuvio.composeapp.generated.resources.*
+import org.jetbrains.compose.resources.getString
 import java.awt.Desktop
 import java.io.File
 import java.io.FileOutputStream
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.time.Duration
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.io.path.createDirectories
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
-private val desktopDownloadHttpClient: HttpClient = HttpClient.newBuilder()
-    .connectTimeout(Duration.ofSeconds(60))
-    .followRedirects(HttpClient.Redirect.NORMAL)
+private val downloadHttpClient = OkHttpClient.Builder()
+    .connectTimeout(30, TimeUnit.SECONDS)
+    .readTimeout(60, TimeUnit.SECONDS)
+    .writeTimeout(60, TimeUnit.SECONDS)
+    // Transparently retry when a pooled connection drops mid-download instead of failing the task.
+    .retryOnConnectionFailure(true)
+    .followRedirects(true)
+    .followSslRedirects(true)
+    .dns(DesktopIPv4FirstDns())
     .build()
 
 internal actual object DownloadsPlatformDownloader {
-    private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val transfers = ConcurrentHashMap<String, Job>()
-    private val downloadsDir: File
-        get() = File(DesktopStorage.rootDir.resolve("downloads").also { it.createDirectories() }.toUri())
-
-    actual fun restoreItem(item: DownloadItem): DownloadItem =
-        if (item.status == DownloadStatus.Downloading) {
-            item.copy(status = DownloadStatus.Paused, errorMessage = null)
-        } else {
-            item
-        }
+    private val runs = DownloadRuns()
 
     actual fun start(
         request: DownloadPlatformRequest,
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
         onSuccess: (localFileUri: String, totalBytes: Long?) -> Unit,
-        onFailure: (message: String) -> Unit,
-        onPaused: () -> Unit,
+        onFailure: (message: String, reason: DownloadFailureReason) -> Unit,
     ): DownloadsTaskHandle {
-        val fileName = request.destinationFileName
-        lateinit var job: Job
-        var previous: Job? = null
-        job = downloadScope.launch(start = CoroutineStart.LAZY) {
-            val destination = File(downloadsDir, fileName)
-            val tempFile = File(destination.parentFile, "$fileName.part")
+        val job = SupervisorJob()
+        val scope = CoroutineScope(job + Dispatchers.IO)
+        val call = AtomicReference<Call?>()
+
+        fun execute(request: Request): Response =
+            downloadHttpClient.newCall(request).also(call::set).execute()
+
+        runs.launch(scope, request.destinationFileName) {
+            val downloadsDir = desktopDownloadsDir
+            val destination = File(downloadsDir, request.destinationFileName)
+            val tempFile = File(downloadsDir, "${request.destinationFileName}.part")
+            val effectiveHeaders = request.sourceHeaders.withDefaultDownloadHeaders()
 
             try {
-                previous?.join()
-                var lastProgressAt = 0L
-                transferFile(request, tempFile) { bytes, total ->
-                    val now = System.nanoTime()
-                    if (lastProgressAt == 0L || now - lastProgressAt >= 250_000_000L) {
-                        lastProgressAt = now
-                        withContext(Dispatchers.Main) { onProgress(bytes, total) }
+                val files = DesktopHlsDownloadFiles(downloadsDir, request.destinationFileName)
+
+                // HLS playlists are downloaded by segment and joined into a playable file.
+                suspend fun downloadPlaylist() {
+                    DownloadsHlsPipeline.run(
+                        playlistUrl = request.sourceUrl,
+                        headers = effectiveHeaders,
+                        files = files,
+                        onProgress = onProgress,
+                        onlySameVideo = request.renewed?.onlySameVideo == true,
+                    )
+                    // Paused right here: the record stays, so resuming finds the finished file.
+                    ensureActive()
+                    onSuccess(destination.toURI().toString(), destination.length())
+                    ensureActive()
+                    files.deleteRecord()
+                }
+
+                // Only a playlist has a record, so what is saved goes on as one whatever the link looks like.
+                if (request.sourceUrl.isHlsPlaylistUrl() || files.readRecord() != null) {
+                    downloadPlaylist()
+                    return@launch
+                }
+
+                var resumeFromBytes = tempFile.takeIf { it.exists() }?.length()?.coerceAtLeast(0L) ?: 0L
+
+                fun buildRequest(rangeStart: Long?): Request {
+                    val requestBuilder = Request.Builder().url(request.sourceUrl)
+                    effectiveHeaders.forEach { (key, value) ->
+                        requestBuilder.header(key, value)
+                    }
+                    if (rangeStart != null && rangeStart > 0L) {
+                        requestBuilder.header("Range", "bytes=$rangeStart-")
+                    }
+                    return requestBuilder.get().build()
+                }
+
+                var attemptedRangeRequest = resumeFromBytes > 0L
+                var httpRequest = buildRequest(if (attemptedRangeRequest) resumeFromBytes else null)
+                var response = execute(httpRequest)
+
+                // Another link can lead to another file, and only the size can tell. Never join two of them.
+                val renewed = request.renewed
+                if (attemptedRangeRequest && renewed != null && response.isSuccessful) {
+                    val size = if (response.code == 206) {
+                        parseContentRangeTotal(response.header("Content-Range"))
+                    } else {
+                        response.requireBody().contentLength()
+                    }
+                    if (size == null || size != renewed.totalBytes) {
+                        response.close()
+                        if (renewed.onlySameVideo) throw DownloadFailure.OtherVideo()
+                        resumeFromBytes = 0L
+                        attemptedRangeRequest = false
+                        httpRequest = buildRequest(null)
+                        response = execute(httpRequest)
                     }
                 }
-                ensureActive()
-                try {
-                    Files.move(tempFile.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-                } catch (_: AtomicMoveNotSupportedException) {
-                    Files.move(tempFile.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+
+                if (attemptedRangeRequest && response.code == 416) {
+                    response.close()
+                    tempFile.delete()
+                    resumeFromBytes = 0L
+                    attemptedRangeRequest = false
+                    httpRequest = buildRequest(null)
+                    response = execute(httpRequest)
                 }
-                val localUri = destination.toURI().toString()
-                DownloadSubtitles.prepareAvailable(request.item, localUri)
-                withContext(Dispatchers.Main) {
-                    onSuccess(localUri, destination.length())
+
+                if (attemptedRangeRequest && response.code == 403) {
+                    // Some CDNs reject Range requests outright; retry the full body without it. What is saved
+                    // stays until that works, because the link can also have stopped working altogether.
+                    response.close()
+                    resumeFromBytes = 0L
+                    attemptedRangeRequest = false
+                    httpRequest = buildRequest(null)
+                    response = execute(httpRequest)
+                }
+
+                val isPlaylist = response.use { response ->
+                    if (response.code.isRefusedDownloadStatus) {
+                        throw DownloadFailure.LinkExpired(DownloadHttpException(response.code))
+                    }
+                    if (!response.isSuccessful) {
+                        error(
+                            runBlocking {
+                                getString(Res.string.downloads_error_http_failed, response.code)
+                            },
+                        )
+                    }
+
+                    val isPartialResume = attemptedRangeRequest && response.code == 206 && resumeFromBytes > 0L
+                    val appendToTemp = isPartialResume
+                    val startingBytes = if (appendToTemp) resumeFromBytes else 0L
+
+                    // Checked before anything saved is replaced, because the answer can also be an error page.
+                    val start = if (appendToTemp) {
+                        tempFile.readStart(DOWNLOAD_START_LENGTH)
+                    } else {
+                        response.requireBody().source().peek().readStart(DOWNLOAD_START_LENGTH)
+                    }
+                    when (downloadContentOf(start)) {
+                        DownloadContent.HlsPlaylist -> return@use true
+                        DownloadContent.NotVideo -> {
+                            if (appendToTemp) tempFile.delete()
+                            throw DownloadFailure.NotVideo()
+                        }
+                        DownloadContent.Video -> Unit
+                    }
+
+                    if (!appendToTemp && tempFile.exists()) {
+                        tempFile.delete()
+                    }
+
+                    val body = response.body ?: error(
+                        runBlocking { getString(Res.string.downloads_error_empty_body) },
+                    )
+                    val totalBytes = resolveTotalBytes(
+                        startingBytes = startingBytes,
+                        isPartialResume = isPartialResume,
+                        contentRangeHeader = response.header("Content-Range"),
+                        contentLength = body.contentLength().takeIf { it > 0L },
+                    )
+                    var downloadedBytes = startingBytes
+                    onProgress(downloadedBytes, totalBytes)
+
+                    body.byteStream().use { input ->
+                        FileOutputStream(tempFile, appendToTemp).use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                ensureActive()
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                output.write(buffer, 0, read)
+                                downloadedBytes += read.toLong()
+                                onProgress(downloadedBytes, totalBytes)
+                            }
+                            output.flush()
+                        }
+                    }
+
+                    tempFile.replaceFile(destination)
+
+                    val finalSize = destination.length()
+                    onSuccess(destination.toURI().toString(), totalBytes ?: finalSize)
+                    false
+                }
+                if (isPlaylist) {
+                    files.discard()
+                    downloadPlaylist()
                 }
             } catch (error: CancellationException) {
-                withContext(NonCancellable + Dispatchers.Main) {
-                    if (transfers[fileName] === job) onPaused()
-                }
+                // Paused/cancelled: leave the .part file in place and report nothing (the repository
+                // keeps the item Paused). Never fall through to onFailure/onSuccess.
                 throw error
-            } catch (error: Exception) {
-                withContext(Dispatchers.Main) { onFailure(error.message ?: "Download failed") }
+            } catch (error: Throwable) {
+                // Pausing cancels the request, which surfaces here as a network error.
+                ensureActive()
+                onFailure(error.downloadFailureMessage(), error.downloadFailureReason)
             }
         }
-        previous = transfers.put(fileName, job)
-        previous?.cancel()
-        job.invokeOnCompletion { transfers.remove(fileName, job) }
-        job.start()
-        return DesktopDownloadsTaskHandle(job)
-    }
 
-    private suspend fun transferFile(
-        request: DownloadPlatformRequest,
-        tempFile: File,
-        onProgress: suspend (Long, Long?) -> Unit,
-    ) {
-        var startingBytes = tempFile.length()
-        var response = runInterruptible { sendDownloadRequest(request, startingBytes.takeIf { it > 0 }) }
-        if (response.statusCode() == 416 && startingBytes > 0) {
-            response.body().close()
-            startingBytes = 0
-            response = runInterruptible { sendDownloadRequest(request, null) }
-        }
-
-        response.body().use { input ->
-            if (response.statusCode() !in 200..299) {
-                error("Download failed with HTTP ${response.statusCode()}")
-            }
-            val isPlaylist = request.sourceUrl.isHlsPlaylistUrl() ||
-                response.uri().toString().isHlsPlaylistUrl() ||
-                response.headers().firstValue("Content-Type").orElse("").contains("mpegurl", ignoreCase = true)
-            if (isPlaylist) {
-                input.close()
-                FileOutputStream(tempFile).use { output ->
-                    DownloadsHlsPipeline.run(
-                        playlistUrl = response.uri().toString(),
-                        headers = request.sourceHeaders,
-                        onProgress = onProgress,
-                        appendChunk = { output.write(it) },
-                    )
-                }
-                check(tempFile.length() > 0) { "HLS download is empty" }
-                return
-            }
-
-            val range = response.headers().firstValue("Content-Range").orElse(null)
-            val append = response.statusCode() == 206 && startingBytes > 0
-            if (append && range?.substringAfter("bytes ")?.substringBefore('-')?.toLongOrNull() != startingBytes) {
-                tempFile.delete()
-                error("Server returned the wrong download range")
-            }
-            if (!append) startingBytes = 0
-            val total = resolveTotalBytes(
-                startingBytes = startingBytes,
-                isPartialResume = append,
-                contentRangeHeader = range,
-                contentLength = response.headers().firstValue("Content-Length").orElse(null)?.toLongOrNull(),
-            )
-            var bytes = startingBytes
-            onProgress(bytes, total)
-            FileOutputStream(tempFile, append).use { output ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    val read = runInterruptible { input.read(buffer) }
-                    if (read < 0) break
-                    output.write(buffer, 0, read)
-                    bytes += read
-                    onProgress(bytes, total)
-                }
-            }
-            check(bytes > 0 && (total == null || bytes == total)) { "Download ended before the file was complete" }
-        }
+        return DesktopDownloadsTaskHandle(job, call)
     }
 
     actual fun removeFile(localFileUri: String?): Boolean {
         if (localFileUri.isNullOrBlank()) return false
         val file = localFileUri.toLocalFileOrNull() ?: return false
-        return runCatching {
-            val removed = file.delete()
-            DownloadSubtitleStorage(file.toURI().toString()).remove()
-            removed
-        }.getOrDefault(false)
+        return runCatching { PublicDownloadsFolder.files.delete(file) }.getOrDefault(false)
     }
 
     actual fun removePartialFile(destinationFileName: String): Boolean {
-        val tempFile = File(downloadsDir, "$destinationFileName.part")
-        if (!tempFile.exists()) return true
-        return runCatching { tempFile.delete() }.getOrDefault(false)
+        val files = DesktopHlsDownloadFiles(desktopDownloadsDir, destinationFileName)
+        PublicDownloadsFolder.files.deleteEverything(destinationFileName)
+        // A run that was just cancelled can still finish a write, so clean up again when it has ended.
+        runs.onCurrentRunEnd(destinationFileName) {
+            files.discard()
+            files.finished.delete()
+        }
+        return files.discard()
     }
 
     actual fun saveAuxiliaryFile(destinationFileName: String, bytes: ByteArray): String? {
-        val file = File(downloadsDir, destinationFileName)
+        val file = File(desktopDownloadsDir, destinationFileName)
         return runCatching {
             file.writeBytes(bytes)
             file.toURI().toString()
@@ -185,69 +254,59 @@ internal actual object DownloadsPlatformDownloader {
     actual fun resolveLocalFileUri(localFileUri: String?, destinationFileName: String): String? {
         localFileUri
             ?.toLocalFileOrNull()
-            ?.takeIf { it.exists() }
+            ?.takeIf { it.exists() && it.canRead() }
             ?.let { return it.toURI().toString() }
 
         val fileName = destinationFileName.trim().takeIf { it.isNotBlank() }
-            ?: localFileUri?.toLocalFileOrNull()?.name?.takeIf { it.isNotBlank() }
+            ?: localFileUri
+                ?.toLocalFileOrNull()
+                ?.name
+                ?.takeIf { it.isNotBlank() }
             ?: return null
-        return File(downloadsDir, fileName).takeIf { it.exists() }?.toURI()?.toString()
+        val localFile = File(desktopDownloadsDir, fileName)
+        return localFile.takeIf { it.exists() }?.toURI()?.toString()
     }
 
-    actual fun openDownloadsDirectory(): Boolean {
-        val directory = downloadsDir
-        val desktop = runCatching { Desktop.getDesktop() }.getOrNull()
+    actual fun readStart(localFileUri: String, length: Int): ByteArray? =
+        runCatching { localFileUri.toLocalFileOrNull()?.readStart(length) }.getOrNull()
 
-        if (desktop != null && Desktop.isDesktopSupported() && desktop.isSupported(Desktop.Action.OPEN)) {
-            val opened = runCatching { desktop.open(directory) }.isSuccess
-            if (opened) return true
-        }
-
-        return openDirectoryWithPlatformCommand(directory)
+    actual fun openDownloadsDirectory(): OpenFolderResult {
+        val folder = PublicDownloadsFolder.files.publicDirectory.takeIf(File::isDirectory) ?: desktopDownloadsDir
+        return if (openInFileExplorer(folder)) OpenFolderResult.Opened else OpenFolderResult.Failed
     }
-
-    private fun sendDownloadRequest(
-        request: DownloadPlatformRequest,
-        rangeStart: Long?,
-    ): HttpResponse<java.io.InputStream> {
-        val builder = HttpRequest.newBuilder()
-            .uri(URI(request.sourceUrl))
-            .timeout(Duration.ofSeconds(60))
-            .GET()
-        builder.addDownloadRequestHeaders(request.sourceHeaders)
-        if (rangeStart != null && rangeStart > 0L) {
-            builder.header("Range", "bytes=$rangeStart-")
-        }
-        return desktopDownloadHttpClient.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream())
-    }
-}
-
-private fun openDirectoryWithPlatformCommand(directory: File): Boolean {
-    val osName = System.getProperty("os.name").orEmpty().lowercase()
-    val command = when {
-        osName.contains("mac") -> listOf("open", directory.absolutePath)
-        osName.contains("win") -> listOf("explorer", directory.absolutePath)
-        else -> listOf("xdg-open", directory.absolutePath)
-    }
-    return runCatching { ProcessBuilder(command).start() }.isSuccess
 }
 
 private class DesktopDownloadsTaskHandle(
     private val job: Job,
+    private val call: AtomicReference<Call?>,
 ) : DownloadsTaskHandle {
     override fun cancel() {
         job.cancel()
+        call.get()?.cancel()
     }
 }
 
-private fun String.toLocalFileOrNull(): File? =
-    runCatching {
-        if (startsWith("file:")) {
-            File(URI(this))
-        } else {
-            File(this)
-        }
-    }.getOrNull()
+private fun openInFileExplorer(folder: File): Boolean {
+    val opened = runCatching {
+        Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN) &&
+            Desktop.getDesktop().open(folder).let { true }
+    }.getOrDefault(false)
+    if (opened) return true
+    val osName = System.getProperty("os.name").orEmpty().lowercase()
+    val command = when {
+        "win" in osName && "darwin" !in osName -> "explorer"
+        "mac" in osName -> "open"
+        else -> "xdg-open"
+    }
+    return runCatching { ProcessBuilder(command, folder.absolutePath).start() }.isSuccess
+}
+
+private fun File.readStart(length: Int): ByteArray = source().buffer().use { it.readStart(length) }
+
+private fun BufferedSource.readStart(length: Int): ByteArray {
+    request(length.toLong())
+    return readByteArray(minOf(length.toLong(), buffer.size))
+}
 
 private fun resolveTotalBytes(
     startingBytes: Long,
@@ -273,3 +332,72 @@ private fun parseContentRangeTotal(headerValue: String?): Long? {
     if (totalPart == "*") return null
     return totalPart.toLongOrNull()?.takeIf { it > 0L }
 }
+
+actual suspend fun httpDownloadText(
+    url: String,
+    headers: Map<String, String>,
+    maxBytes: Long,
+): String = httpDownloadPlaylist(url, headers, maxBytes).text
+
+internal actual suspend fun httpDownloadPlaylist(
+    url: String,
+    headers: Map<String, String>,
+    maxBytes: Long,
+): DownloadedText = download(url, headers) { response ->
+    val source = response.requireBody().source()
+    // Stops right there, because the link can also lead to a whole video.
+    if (source.request(maxBytes + 1)) error("Downloaded playlist exceeds the size limit")
+    DownloadedText(response.request.url.toString(), source.readUtf8())
+}
+
+actual suspend fun httpDownloadBytes(
+    url: String,
+    headers: Map<String, String>,
+): ByteArray = download(url, headers) { response -> response.requireBody().bytes() }
+
+internal actual suspend fun httpDownloadRange(
+    url: String,
+    headers: Map<String, String>,
+    range: HlsByteRange,
+): ByteArray {
+    val last = range.offset + range.length - 1
+    return download(url, headers + ("Range" to "bytes=${range.offset}-$last")) { response ->
+        val source = response.requireBody().source()
+        // A server that ignores the range sends the whole file from the start.
+        if (response.code != 206) source.skip(range.offset)
+        if (source.request(range.length)) source.readByteArray(range.length) else source.readByteArray()
+    }
+}
+
+private suspend fun <T> download(
+    url: String,
+    headers: Map<String, String>,
+    read: (Response) -> T,
+): T {
+    val requestBuilder = Request.Builder().url(url)
+    headers.forEach { (key, value) ->
+        requestBuilder.header(key, value)
+    }
+    val call = downloadHttpClient.newCall(requestBuilder.get().build())
+
+    return withContext(Dispatchers.IO) {
+        // The request blocks its thread, so cancelling the coroutine has to cancel the call as well.
+        val cancelCall = launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                awaitCancellation()
+            } finally {
+                call.cancel()
+            }
+        }
+        try {
+            call.execute().use { response ->
+                if (!response.isSuccessful) throw DownloadHttpException(response.code)
+                read(response)
+            }
+        } finally {
+            cancelCall.cancel()
+        }
+    }
+}
+
+private fun Response.requireBody(): ResponseBody = body ?: error("The server sent nothing")

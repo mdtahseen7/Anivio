@@ -18,6 +18,8 @@ data class ScheduleEntry(
     /** Epoch seconds when the episode airs. */
     val airingAtEpochSec: Long,
     val isAnime: Boolean,
+    /** Wide artwork, for the one release that gets a big picture. */
+    val bannerUrl: String? = null,
 )
 
 /** Pure helpers over the raw AniList GraphQL data so they can be unit-tested. */
@@ -38,6 +40,7 @@ internal object ScheduleParsing {
                 episodeNumber = node["episode"]?.jsonPrimitive?.intOrNull,
                 airingAtEpochSec = airingAt,
                 isAnime = media["type"]?.jsonPrimitive?.contentOrNull != "MANGA",
+                bannerUrl = media["bannerImage"]?.jsonPrimitive?.contentOrNull,
             )
         }
     }

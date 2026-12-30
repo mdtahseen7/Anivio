@@ -42,7 +42,7 @@ internal class InfusePlaybackCallbacks(
         val session = InfusePlaybackSession(
             id = Uuid.random().toString(),
             sourceUrl = request.sourceUrl,
-            playbackSession = request.playbackSession,
+            playbackSession = request.session,
             durationMs = request.durationMs?.takeIf { it > 0L },
         )
         save(json.encodeToString(session))

@@ -308,7 +308,7 @@
     <string name="collections_pinned">Sabitlendi</string>
     <string name="collections_tab_all">Tümü</string>
     <string name="collections_your_collections">Koleksiyonların</string>
-    <string name="compose_about_made_with">Made with ❤️ by Md Tahseen Hussain</string>
+    <string name="compose_about_made_with">Made with ❤️ by Stella</string>
     <string name="compose_about_version_format">Sürüm %1$s (%2$s)</string>
     <string name="compose_action_off">Kapalı</string>
     <string name="compose_action_on">Açık</string>
@@ -999,12 +999,8 @@
     <string name="settings_playback_regex_preset_quality_4k_remux">4K / Remux</string>
     <string name="settings_playback_regex_preset_quality_720p_smaller">720p / Daha küçük</string>
     <string name="settings_playback_regex_preset_web_sources">WEB kaynakları</string>
-    <string name="settings_playback_render_type">Gösterim tipi</string>
-    <string name="settings_playback_render_type_cues">Standart (Cues)</string>
-    <string name="settings_playback_render_type_effects_canvas">Efekt Canvas</string>
-    <string name="settings_playback_render_type_effects_opengl">Efekt OpenGL</string>
-    <string name="settings_playback_render_type_overlay_canvas">Overlay Canvas</string>
-    <string name="settings_playback_render_type_overlay_opengl">Overlay OpenGL</string>
+    <string name="settings_playback_render_scale">Altyazı İşleme Çözünürlüğü</string>
+    <string name="settings_playback_render_scale_description">Düşük çözünürlük, keskinlik pahasına ağır dizgiye sahip altyazılarda performansı artırır.</string>
     <string name="settings_playback_reuse_last_link">Son bağlantıyı tekrar kullan</string>
     <string name="settings_playback_reuse_last_link_description">Önbellek hâlâ geçerliyse aynı film/bölüm için son çalışan yayını otomatik oynat.</string>
     <string name="settings_playback_secondary_audio_language">İkinci ses dili</string>
@@ -1828,7 +1824,6 @@
     <string name="settings_debrid_size_range">Boyut aralığı</string>
     <string name="settings_debrid_size_range_desc">Sonuçları dosya boyutuna göre filtreleyin.</string>
     <!-- Debrid misc -->
-    <string name="settings_debrid_learn_more">Daha fazla bilgi edinin</string>
     <string name="settings_debrid_template_default_format">Varsayılan biçim</string>
     <string name="settings_debrid_template_original_format">Orijinal biçim</string>
     <string name="settings_debrid_release_groups_hint">Her satıra bir grup girin.</string>
@@ -2166,4 +2161,29 @@ Bu özelliği tamamen kendi sorumluluğunuzda kullanırsınız. P2P istediğiniz
     <string name="movie_status_rumored">Söylenti</string>
     <string name="movie_status_in_production">Yapım Aşamasında</string>
     <string name="movie_status_post_production">Post Prodüksiyon</string>
+    <string name="settings_playback_exo_native_memory">ExoPlayer yerel bellek</string>
+    <string name="settings_playback_exo_native_memory_description">Oynatma arabelleğini Java yığını yerine yerel bellekte tutar. Büyük dosyalar bellek baskısı olmadan daha ileri yüklenebilir.</string>
+    <string name="settings_playback_exo_native_memory_unsupported">Bu cihaz yerel oynatma belleğini desteklemiyor.</string>
+    <string name="settings_playback_exo_native_memory_device">Cihaz belleği: %1$s. Güvenli arabellek sınırı: %2$d MB.</string>
+    <string name="settings_playback_buffer_custom">Özel oynatma arabelleği</string>
+    <string name="settings_playback_buffer_custom_description">Oynatıcı arabelleğini değiştirir. Kapalıyken ExoPlayer normal arabelleği kullanır; yerel bellek açıksa onun varsayılanları geçerli olur.</string>
+    <string name="settings_playback_buffer_warning">Bu değerler oynatma öncesi ve sırasındaki yükleme miktarını değiştirir. Çok küçük değer takılmaya, çok büyük değer fazla bellek kullanımına yol açabilir.</string>
+    <string name="settings_playback_buffer_min">Minimum arabellek</string>
+    <string name="settings_playback_buffer_max">Maksimum arabellek</string>
+    <string name="settings_playback_buffer_initial">Başlangıç arabelleği</string>
+    <string name="settings_playback_buffer_rebuffer">Takılma sonrası arabellek</string>
+    <string name="settings_playback_buffer_back">Geriye dönük arabellek</string>
+    <string name="settings_playback_buffer_target">Hedef arabellek boyutu</string>
+    <string name="settings_playback_buffer_seconds">%1$d sn</string>
+    <string name="settings_playback_buffer_same_as_min">%1$d sn (minimumla aynı)</string>
+    <string name="settings_playback_buffer_target_warning">Güvenli sınırın (%1$d MB) üzerinde. Oynatma bellek yetersizliğine düşebilir.</string>
+    <string name="settings_playback_vod_cache">VOD disk önbelleği</string>
+    <string name="settings_playback_vod_cache_description">Güncel progressive yayını diske yazar. Geri sarma bellek arabelleğinin ötesinde anında kalır ve kısa ağ kopmaları oynatmayı kesmez. HLS ve DASH önbelleğe alınmaz.</string>
+    <string name="settings_playback_vod_cache_auto_size">Otomatik boyut</string>
+    <string name="settings_playback_vod_cache_auto_size_description">Önbelleği boş disk alanına göre boyutlandırır. Boyutu kendiniz seçmek için kapatın.</string>
+    <string name="settings_playback_vod_cache_size">VOD önbellek boyutu</string>
+    <string name="settings_playback_vod_cache_size_value">%1$d MB</string>
+    <string name="settings_playback_vod_cache_warning">Önbellekli yayın oynarken diske yazma sürer. Yeni boyut uygulamanın bir sonraki açılışında geçerli olur.</string>
+    <string name="settings_playback_page_buffer">Arabellek ve önbellek</string>
+    <string name="settings_playback_page_buffer_description">Bellek, arabelleğe alma ve disk önbelleği</string>
 </resources>

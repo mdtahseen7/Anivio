@@ -1,4 +1,4 @@
-@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 
 package com.nuvio.app.features.player
 
@@ -8,15 +8,16 @@ import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
-import androidx.media3.common.Player
 import androidx.media3.common.text.Cue
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.extractor.text.CuesWithTiming
 import androidx.media3.extractor.text.DefaultSubtitleParserFactory
 import androidx.media3.extractor.text.SubtitleParser
 import androidx.media3.ui.SubtitleView
 import com.nuvio.app.R
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
+import com.nuvio.tv.libass.media.AssHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,25 +35,31 @@ private const val EMPTY_CUE_SIGNATURE = 0x4E5556494FL // "NUVIO"
 
 internal class SidecarSubtitleController(
     private val scope: CoroutineScope,
-    private val getPlayer: () -> Player?,
+    private val getPlayer: () -> ExoPlayer?,
+    private val layoutCues: (List<Cue>) -> List<Cue>,
     private val getSubtitleDelayMs: () -> Int = { 0 },
+    /** Applies the ASS/SSA style override to cues when libass isn't drawing them. */
+    private val styleAssCue: (Cue) -> Cue? = { it },
+    /** Called when libass starts or stops drawing a subtitle file. */
+    private val onAssTrackChanged: () -> Unit = {},
 ) {
     private var sidecarSubtitleJob: Job? = null
+    /** Volatile: also checked off the main thread, before handing a file to libass. */
+    @Volatile
     var activeSidecarSubtitleKey: String? = null
         private set
+    /** The file libass is drawing, kept because a new media item makes libass drop its tracks. */
+    private var assSubtitle: ByteArray? = null
     var sidecarTimedCues: List<CuesWithTiming> = emptyList()
         private set
+    private var sidecarMime: String? = null
     private var lastSidecarCueSignature: Long? = null
     private var exoSubtitleViewRef: WeakReference<SubtitleView>? = null
 
     fun isSidecarActive(): Boolean = activeSidecarSubtitleKey != null
 
-    fun canAttachAddonSubtitleViaSidecar(url: String, useLibass: Boolean): Boolean {
-        val mime = PlayerSubtitleUtils.mimeTypeFromUrl(url)
-        if (mime == MimeTypes.TEXT_SSA && useLibass) {
-            return false
-        }
-        val format = Format.Builder().setSampleMimeType(mime).build()
+    fun canAttachAddonSubtitleViaSidecar(url: String): Boolean {
+        val format = Format.Builder().setSampleMimeType(PlayerSubtitleUtils.mimeTypeFromUrl(url)).build()
         return sidecarParserFactory.supportsFormat(format)
     }
 
@@ -72,6 +79,7 @@ internal class SidecarSubtitleController(
         activeSidecarSubtitleKey = null
         sidecarTimedCues = emptyList()
         lastSidecarCueSignature = null
+        clearAssTrack()
         if (clearView) {
             postToSubtitleView { view ->
                 view.setTag(R.id.player_view_sidecar_generation_tag, null)
@@ -83,14 +91,15 @@ internal class SidecarSubtitleController(
     fun startSidecarAddonSubtitle(
         url: String,
         headers: Map<String, String> = emptyMap(),
-        useLibass: Boolean = false,
     ): Boolean {
-        if (!canAttachAddonSubtitleViaSidecar(url, useLibass)) return false
+        if (!canAttachAddonSubtitleViaSidecar(url)) return false
 
         val subtitleKey = url
         val urlMimeHint = PlayerSubtitleUtils.mimeTypeFromUrl(url)
 
         sidecarSubtitleJob?.cancel()
+        activeSidecarSubtitleKey = null
+        clearAssTrack()
         activeSidecarSubtitleKey = subtitleKey
         lastSidecarCueSignature = null
         sidecarTimedCues = emptyList()
@@ -105,6 +114,19 @@ internal class SidecarSubtitleController(
                     httpGetTextWithHeaders(url = url, headers = headers)
                 }
                 if (activeSidecarSubtitleKey != subtitleKey) return@launch
+
+                // From the content alone: a URL ending in .ass can still serve plain text.
+                val assHandler = getPlayer()?.getAssHandlerCompat()
+                    ?.takeIf { PlayerSubtitleUtils.sniffSubtitleMimeType(rawBody) == MimeTypes.TEXT_SSA }
+                if (assHandler != null) {
+                    val bytes = rawBody.toByteArray(Charsets.UTF_8)
+                    if (setAssTrack(assHandler, subtitleKey, bytes)) {
+                        assSubtitle = bytes
+                        Log.d(SIDECAR_TAG, "Sidecar subtitle ready url=$url mime=${MimeTypes.TEXT_SSA} source=libass (buffer preserved)")
+                        onAssTrackChanged()
+                    }
+                    return@launch
+                }
 
                 val resolvedMime = PlayerSubtitleUtils.sniffSubtitleMimeType(rawBody, url)
                 val parseResult = withContext(Dispatchers.Default) {
@@ -126,6 +148,7 @@ internal class SidecarSubtitleController(
                     return@launch
                 }
 
+                sidecarMime = parseResult.effectiveMime
                 sidecarTimedCues = parseResult.cues
                 Log.d(
                     SIDECAR_TAG,
@@ -155,6 +178,36 @@ internal class SidecarSubtitleController(
         return true
     }
 
+    /** Gives libass the active file again after a new media item made it drop every track. */
+    fun restoreAssTrack() {
+        val bytes = assSubtitle ?: return
+        val key = activeSidecarSubtitleKey ?: return
+        val assHandler = getPlayer()?.getAssHandlerCompat() ?: return
+        sidecarSubtitleJob?.cancel()
+        sidecarSubtitleJob = scope.launch {
+            if (setAssTrack(assHandler, key, bytes)) onAssTrackChanged()
+        }
+    }
+
+    /**
+     * Parses [data] into libass off the main thread, unless [key] stopped being the active subtitle.
+     * Holding the handler's own lock while checking means a stop either prevents this or clears it.
+     */
+    private suspend fun setAssTrack(assHandler: AssHandler, key: String, data: ByteArray): Boolean =
+        withContext(Dispatchers.Default) {
+            synchronized(assHandler) {
+                (activeSidecarSubtitleKey == key).also { if (it) assHandler.setExternalTrack(data) }
+            }
+        }
+
+    /** Call with [activeSidecarSubtitleKey] already cleared, so a load in progress can't add its track after this. */
+    private fun clearAssTrack() {
+        assSubtitle = null
+        val assHandler = getPlayer()?.getAssHandlerCompat() ?: return
+        assHandler.clearExternalTrack()
+        onAssTrackChanged()
+    }
+
     fun renderSidecarCuesAtCurrentPosition() {
         val cues = sidecarTimedCues
         if (cues.isEmpty() || activeSidecarSubtitleKey == null) return
@@ -168,7 +221,15 @@ internal class SidecarSubtitleController(
         val currentKey = activeSidecarSubtitleKey ?: return
         postToSubtitleView { view ->
             if (view.getTag(R.id.player_view_sidecar_generation_tag) == currentKey) {
-                view.setCues(active)
+                view.setCues(
+                    layoutCues(
+                        when (sidecarMime) {
+                            MimeTypes.TEXT_VTT -> active.normalizeExternalVttPositions()
+                            MimeTypes.TEXT_SSA -> active.mapNotNull(styleAssCue)
+                            else -> active
+                        }
+                    )
+                )
             }
         }
     }
@@ -197,10 +258,9 @@ internal fun parseSidecarTimedCuesRobust(rawText: String, sourceUrl: String): Si
     for (mime in candidates) {
         val parsed = parseSidecarTimedCuesWithMime(cleaned, mime)
         if (parsed.isNotEmpty()) {
-            val fixed = PlayerSubtitleRtlFix.fixTimedCues(parsed, isBuiltInSubtitle = false)
-            val normalized = if (mime == MimeTypes.TEXT_VTT) normalizeTimedCuePositions(fixed) else fixed
+            val fixed = PlayerSubtitleRtlFix.fixTimedCues(parsed)
             return SidecarParseResult(
-                normalized,
+                fixed,
                 mime,
                 source = "media3"
             )
@@ -214,10 +274,9 @@ internal fun parseSidecarTimedCuesRobust(rawText: String, sourceUrl: String): Si
         parseSidecarTimedCuesLenient(cleaned, sourceUrl)
     }
     if (lenient.isNotEmpty()) {
-        val fixed = PlayerSubtitleRtlFix.fixTimedCues(lenient, isBuiltInSubtitle = false)
-        val normalized = if (sniffedMime == MimeTypes.TEXT_VTT) normalizeTimedCuePositions(fixed) else fixed
+        val fixed = PlayerSubtitleRtlFix.fixTimedCues(lenient)
         return SidecarParseResult(
-            normalized,
+            fixed,
             sniffedMime,
             source = "lenient"
         )
@@ -228,19 +287,6 @@ internal fun parseSidecarTimedCuesRobust(rawText: String, sourceUrl: String): Si
         effectiveMime = candidates.firstOrNull() ?: MimeTypes.APPLICATION_SUBRIP,
         source = "none"
     )
-}
-
-private fun normalizeTimedCuePositions(cues: List<CuesWithTiming>): List<CuesWithTiming> {
-    return cues.map { entry ->
-        val normalized = entry.cues.map { normalizeSidecarCuePosition(it) }
-        val durationUs = when {
-            entry.durationUs != C.TIME_UNSET -> entry.durationUs
-            entry.endTimeUs != C.TIME_UNSET && entry.startTimeUs != C.TIME_UNSET ->
-                (entry.endTimeUs - entry.startTimeUs).coerceAtLeast(1L)
-            else -> C.TIME_UNSET
-        }
-        CuesWithTiming(normalized, entry.startTimeUs, durationUs)
-    }
 }
 
 private fun parseSidecarTimedCuesWithMime(rawText: String, mimeType: String): List<CuesWithTiming> {
@@ -313,19 +359,10 @@ private fun activeCueSignature(cues: List<Cue>): Long {
         hash = 31L * hash + (cue.text?.hashCode()?.toLong() ?: 0L)
         hash = 31L * hash + cue.line.toBits().toLong()
         hash = 31L * hash + cue.position.toBits().toLong()
+        hash = 31L * hash + cue.lineType.toLong()
         hash = 31L * hash + cue.lineAnchor.toLong()
         hash = 31L * hash + cue.positionAnchor.toLong()
         hash = 31L * hash + cue.size.toBits().toLong()
     }
     return hash
-}
-
-private fun normalizeSidecarCuePosition(cue: Cue): Cue {
-    if (cue.bitmap != null || cue.verticalType != Cue.TYPE_UNSET || cue.line == Cue.DIMEN_UNSET) {
-        return cue
-    }
-    return cue.buildUpon()
-        .setLine(Cue.DIMEN_UNSET, Cue.TYPE_UNSET)
-        .setLineAnchor(Cue.TYPE_UNSET)
-        .build()
 }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +34,7 @@ import com.nuvio.app.core.ui.NuvioSurfaceCard
 import coil3.compose.AsyncImage
 import nuvio.composeapp.generated.resources.*
 import nuvio.composeapp.generated.resources.about_author_title
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -75,9 +77,12 @@ private fun AboutBody(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                AppBrandWordmark(
-                    contentDescription = stringResource(Res.string.about_app_name),
-                    modifier = Modifier.width(170.dp),
+                AppBrandMark(Modifier.padding(bottom = 8.dp).height(40.dp))
+                Text(
+                    text = stringResource(Res.string.about_app_name),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold,
                 )
                 Text(
                     text = stringResource(
@@ -130,27 +135,16 @@ private fun CreatorSpotlight() {
                 fontWeight = FontWeight.Bold,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
+                Image(
+                    painter = painterResource(Res.drawable.creator_stella),
+                    contentDescription = "Anivio creator profile picture",
                     modifier = Modifier
                         .size(82.dp)
-                        .clip(CircleShape)
-                        .background(colors.surface.copy(alpha = 0.86f))
-                        .border(2.dp, colors.primary.copy(alpha = 0.72f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "S",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.primary,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    AsyncImage(
-                        model = "https://github.com/mdtahseen7.png?size=160",
-                        contentDescription = "Anivio creator profile picture",
-                        modifier = Modifier.size(78.dp).clip(CircleShape),
-                        contentScale = ContentScale.Crop,
-                    )
-                }
+                        .border(2.dp, colors.primary.copy(alpha = 0.72f), CircleShape)
+                        .padding(2.dp)
+                        .clip(CircleShape),
+                    contentScale = ContentScale.Crop,
+                )
                 Spacer(modifier = Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(

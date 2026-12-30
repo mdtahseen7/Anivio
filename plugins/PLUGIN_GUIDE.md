@@ -55,7 +55,7 @@ globalThis.getStreams = getStreams;   // belt and braces
 | Argument | Type | Notes |
 |---|---|---|
 | `tmdbId` | `string` | **Not always a TMDB id.** See §3. |
-| `mediaType` | `string` | Always `"movie"` or `"tv"`. `normalizePluginType` maps `series`/`show`/`other` to `tv`. |
+| `mediaType` | `string` | `"movie"` or `"tv"`. Episodes arrive as `"series"` instead if your manifest's `supportedTypes` lists `"series"`. |
 | `season` | `number \| undefined` | `undefined` for movies. |
 | `episode` | `number \| undefined` | `undefined` for movies. |
 
@@ -63,6 +63,10 @@ Return an array. Returning `undefined`, `null` or throwing all yield an empty li
 is logged and swallowed, so it will not crash the app but you also will not see a user-facing error.
 
 Hard timeout is **60 seconds** for the entire call (`PLUGIN_TIMEOUT_MS`).
+
+Every call runs in a fresh engine, so globals never carry over from one call to the next. The engine
+is shut down as soon as `getStreams` returns: timers and requests still running are cancelled. A call
+is also cancelled when the user picks a source or leaves the screen.
 
 ---
 
@@ -129,7 +133,7 @@ A working reference implementation is in `plugins/anivio-runtime-check.js`.
 
 ## 4. Available globals
 
-From `JsBindings.buildPolyfillCode`. Anything not listed does not exist.
+From `JsBindings.staticPolyfillCode`. Anything not listed does not exist.
 
 ### Injected values
 
@@ -148,7 +152,7 @@ Backed by the native HTTP client, so no CORS. The response is a **limited** obje
 const res = await fetch(url, {
   method: 'POST',                       // default GET
   headers: { 'User-Agent': 'Anivio' },
-  body: 'a=1',                          // string only
+  body: 'a=1',                          // string, ArrayBuffer or typed array
   redirect: 'manual',                   // anything else follows redirects
 });
 
@@ -159,10 +163,14 @@ res.url           // final URL after redirects
 res.headers.get('content-type')   // .get() only — no iteration, no .has()
 await res.text()  // string
 await res.json()  // parsed, or null on invalid JSON (does NOT throw)
+await res.arrayBuffer()  // the exact bytes received
 ```
 
 Note `res.json()` resolving to `null` rather than rejecting. Check for `null` explicitly.
-There is no `res.arrayBuffer()`, `res.blob()` or `res.body`.
+There is no `res.blob()` or `res.body`. A response is cut off after 1 MB.
+
+Requests run in parallel, so use `Promise.all` for pages that don't depend on each other. Calls to
+AniList are the exception: they share the app's rate limit and go one at a time.
 
 ### HTML parsing: cheerio
 
@@ -192,7 +200,7 @@ this is read-only scraping.
 
 ### Other
 
-`atob`, `btoa`, `TextEncoder`, `TextDecoder`, `AbortController`, `AbortSignal`,
+`setTimeout`, `setInterval` and their `clear` functions (60 seconds at most), `atob`, `btoa`, `TextEncoder`, `TextDecoder`, `AbortController`, `AbortSignal`,
 `console.log/warn/error`, `Array.prototype.flat/flatMap`, `Object.entries`.
 
 `require()` resolves **only** `cheerio`, `cheerio-without-node-native`, `react-native-cheerio` and
@@ -201,7 +209,10 @@ this is read-only scraping.
 `WebAssembly.instantiate` is a **stub** that logs a warning and returns empty exports. Do not rely
 on it.
 
-No Node built-ins, no `Buffer`, no `setTimeout`.
+Aborting an `AbortSignal` calls its listeners but does not stop a `fetch`. To give up on a slow
+request, race it against a timer.
+
+No Node built-ins, no `Buffer`.
 
 ---
 
@@ -292,8 +303,8 @@ Set `"hasSettings": true` in the manifest or the sheet will not offer them. A mi
 }
 ```
 
-`filename` is resolved relative to the manifest URL. `supportedTypes` is normalised, so `series`
-works and means `tv`.
+`filename` is resolved relative to the manifest URL. In `supportedTypes`, `tv` and
+`series` match the same titles; they only differ in the `mediaType` you receive (§2).
 
 Serve the folder and add the manifest URL under **Settings → Content & Discovery → Plugins**:
 
@@ -311,8 +322,8 @@ playstore builds.
 
 ### Locally with Node
 
-Fast for logic, but it does **not** prove the plugin works in Anivio. Node has `import`, `Buffer`,
-`setTimeout` and a real `fetch`; QuickJS has none of those. Code can pass here and fail on device.
+Fast for logic, but it does **not** prove the plugin works in Anivio. Node has `import`, `Buffer` and
+a real `fetch`; QuickJS has none of those. Code can pass here and fail on device.
 
 ```js
 globalThis.SCRAPER_SETTINGS = {};

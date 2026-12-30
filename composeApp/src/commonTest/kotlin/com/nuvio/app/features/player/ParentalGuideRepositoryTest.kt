@@ -1,8 +1,13 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.core.anilist.ANILIST_MEDIA_DETAIL_FIELDS
+import com.nuvio.app.core.anilist.AniListMediaDetail
+import com.nuvio.app.core.anilist.AniListMediaTag
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ParentalGuideRepositoryTest {
 
@@ -74,18 +79,78 @@ class ParentalGuideRepositoryTest {
         )
         val warnings = buildAniListContentWarnings(
             tags = listOf(
-                AniListTagNode(name = "Gore", rank = 80),
-                AniListTagNode(name = "Nudity", rank = 40),
-                AniListTagNode(name = "Drugs", rank = 20),
-                AniListTagNode(name = "Time Skip", rank = 90),          // not a content tag
-                AniListTagNode(name = "Male Protagonist", rank = 95),   // not a content tag
-                AniListTagNode(name = "Cannibalism", rank = 8),         // below mild floor
-                AniListTagNode(name = "Cannibalism", rank = 70, isMediaSpoiler = true), // spoiler
+                AniListMediaTag(name = "Gore", rank = 80),
+                AniListMediaTag(name = "Nudity", rank = 40),
+                AniListMediaTag(name = "Drugs", rank = 20),
+                AniListMediaTag(name = "Time Skip", rank = 90),          // not a content tag
+                AniListMediaTag(name = "Male Protagonist", rank = 95),   // not a content tag
+                AniListMediaTag(name = "Cannibalism", rank = 8),         // below mild floor
+                AniListMediaTag(name = "Cannibalism", rank = 70, isMediaSpoiler = true), // spoiler
             ),
             labels = labels,
         )
 
         assertEquals(listOf("Gore", "Nudity", "Drugs"), warnings.map { it.label })
         assertEquals(listOf("Severe", "Moderate", "Mild"), warnings.map { it.severity })
+    }
+
+    @Test
+    fun `tags from the details record give the same warnings as the standalone tags query`() {
+        val tags = """
+            [
+                {"name": "Gore", "rank": 80, "isMediaSpoiler": false},
+                {"name": "Nudity", "rank": 40, "isMediaSpoiler": false},
+                {"name": "Suicide", "rank": 90, "isMediaSpoiler": true},
+                {"name": "Time Skip", "rank": 95, "isMediaSpoiler": false}
+            ]
+        """
+        val detail = lenientJson.decodeFromString(
+            AniListMediaDetail.serializer(),
+            """{"id": 1, "status": "FINISHED", "genres": ["Action"], "tags": $tags}""",
+        )
+        val standalone = lenientJson.decodeFromString(AniListTagsMedia.serializer(), """{"tags": $tags}""")
+
+        val fromDetail = buildAniListContentWarnings(requireNotNull(detail.tags), aniListLabels)
+
+        assertEquals(buildAniListContentWarnings(standalone.tags, aniListLabels), fromDetail)
+        assertEquals(listOf("Gore", "Nudity"), fromDetail.map { it.label })
+    }
+
+    @Test
+    fun `details cached before tags were requested read as unknown rather than as no tags`() {
+        // Same settings as the media detail disk cache, which stores this model as JSON.
+        val cacheJson = Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+        val beforeTags = cacheJson.decodeFromString(
+            AniListMediaDetail.serializer(),
+            """{"id": 1, "status": "FINISHED", "genres": ["Action"]}""",
+        )
+        val withoutTags = cacheJson.decodeFromString(AniListMediaDetail.serializer(), """{"id": 1, "tags": []}""")
+        val stored = AniListMediaDetail(id = 1, tags = listOf(AniListMediaTag(name = "Gore", rank = 80)))
+        val roundTripped = cacheJson.decodeFromString(
+            AniListMediaDetail.serializer(),
+            cacheJson.encodeToString(AniListMediaDetail.serializer(), stored),
+        )
+
+        assertNull(beforeTags.tags)
+        assertEquals(emptyList<AniListMediaTag>(), withoutTags.tags)
+        assertEquals(stored.tags, roundTripped.tags)
+    }
+
+    @Test
+    fun `details query asks for every tag field the warnings read`() {
+        assertTrue("tags { name rank isMediaSpoiler }" in ANILIST_MEDIA_DETAIL_FIELDS)
+    }
+
+    private companion object {
+        /** Same settings as `AniListClient.json`, without starting the client. */
+        val lenientJson = Json { ignoreUnknownKeys = true }
+
+        val aniListLabels = ParentalGuideLabels(
+            nudity = "", violence = "", profanity = "", alcohol = "", frightening = "",
+            severe = "Severe", moderate = "Moderate", mild = "Mild",
+        )
     }
 }

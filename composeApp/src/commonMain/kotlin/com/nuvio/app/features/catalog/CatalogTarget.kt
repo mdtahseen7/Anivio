@@ -42,6 +42,8 @@ sealed interface CatalogTarget {
         override val contentType: String,
         override val supportsPagination: Boolean = true,
         val searchQuery: String? = null,
+        val searchGenre: String? = null,
+        val searchSort: String = "relevance",
     ) : CatalogTarget
 }
 

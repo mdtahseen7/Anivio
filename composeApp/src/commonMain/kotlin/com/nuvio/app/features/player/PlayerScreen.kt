@@ -44,6 +44,7 @@ internal fun PlayerScreen(
     contentLanguage: String? = null,
     launchId: Long? = null,
     onOpenPartyMedia: (com.nuvio.app.features.party.PartyMedia, PlayerReleaseBeforeBack) -> Unit = { _, _ -> },
+    sourceAutoSelected: Boolean = false,
 ) {
     PlayerScreenContent(
         PlayerScreenArgs(
@@ -86,6 +87,7 @@ internal fun PlayerScreen(
             contentLanguage = contentLanguage,
             launchId = launchId,
             onOpenPartyMedia = onOpenPartyMedia,
+            sourceAutoSelected = sourceAutoSelected,
         )
     )
 }

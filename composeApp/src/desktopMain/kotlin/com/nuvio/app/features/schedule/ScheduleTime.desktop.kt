@@ -29,4 +29,17 @@ internal actual object ScheduleTime {
             else -> day.format(dateFormatter)
         }
     }
+
+    actual fun weekdayShortLabel(startEpochSec: Long): String =
+        Instant.ofEpochSecond(startEpochSec).atZone(zone()).format(DateTimeFormatter.ofPattern("EEE"))
+
+    actual fun dayNumber(startEpochSec: Long): String =
+        Instant.ofEpochSecond(startEpochSec).atZone(zone()).dayOfMonth.toString()
+
+    actual fun monthYearLabel(startEpochSec: Long): String =
+        Instant.ofEpochSecond(startEpochSec).atZone(zone()).format(DateTimeFormatter.ofPattern("MMMM yyyy"))
+
+    actual fun dayStartOffset(startEpochSec: Long, dayOffset: Int): Long =
+        Instant.ofEpochSecond(startEpochSec).atZone(zone()).toLocalDate()
+            .plusDays(dayOffset.toLong()).atStartOfDay(zone()).toEpochSecond()
 }

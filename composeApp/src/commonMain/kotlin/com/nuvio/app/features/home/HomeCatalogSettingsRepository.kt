@@ -178,12 +178,17 @@ object HomeCatalogSettingsRepository {
         }
     }
 
-    private fun syncCatalogsInternal(addons: List<ManagedAddon>) {
+    private suspend fun syncCatalogsInternal(addons: List<ManagedAddon>) {
         ensureLoaded()
         val collections = CollectionRepository.collections.value
         val syncInput = Triple(addons, collections, Locale.current.toLanguageTag())
         if (lastCatalogSync == syncInput) return
-        definitions = buildAllHomeCatalogDefinitions(addons)
+        val builtDefinitions = buildAllHomeCatalogDefinitions(addons)
+        // Building can suspend on a cold string cache. A profile switch landing in that gap resets
+        // this repository, so reload before normalising and persisting rather than overwrite the
+        // new profile's saved layout with defaults.
+        ensureLoaded()
+        definitions = builtDefinitions
         collectionDefinitions = buildCollectionDefinitions(collections)
         lastCatalogSync = syncInput
         lastCollectionSync = lastCollectionSync?.takeIf {
@@ -208,14 +213,19 @@ object HomeCatalogSettingsRepository {
         }
     }
 
-    private fun syncCollectionsInternal(
+    private suspend fun syncCollectionsInternal(
         collections: List<Collection>,
         addons: List<ManagedAddon>,
     ) {
         ensureLoaded()
         val syncInput = collections to Locale.current.toLanguageTag()
         if (lastCollectionSync == syncInput) return
-        if (definitions.isEmpty()) definitions = buildAllHomeCatalogDefinitions(addons)
+        if (definitions.isEmpty()) {
+            val builtDefinitions = buildAllHomeCatalogDefinitions(addons)
+            // The profile may have changed while they were built.
+            ensureLoaded()
+            definitions = builtDefinitions
+        }
         collectionDefinitions = buildCollectionDefinitions(collections)
         lastCatalogSync = lastCatalogSync?.takeIf {
             it.second == collections && it.third == syncInput.second

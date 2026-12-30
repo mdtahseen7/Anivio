@@ -1,5 +1,7 @@
 package com.nuvio.app.features.profiles
 
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -111,6 +113,7 @@ fun ProfileSwitcherTab(
     popupAlignment: Alignment = Alignment.BottomCenter,
     modifier: Modifier = Modifier,
     popupBelowAnchor: Boolean = false,
+    showDot: Boolean = false,
 ) {
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -128,7 +131,7 @@ fun ProfileSwitcherTab(
     var showPopup by remember { mutableStateOf(false) }
     // Keep popup composed while exit animation plays
     var popupVisible by remember { mutableStateOf(false) }
-    var pinProfile by remember { mutableStateOf<NuvioProfile?>(null) }
+    val lock = LocalProfileLock.current
     var dragTargetProfileIndex by remember { mutableStateOf<Int?>(null) }
     var triggerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val profileBubbleBounds = remember(profiles.map { it.profileIndex }) {
@@ -148,7 +151,6 @@ fun ProfileSwitcherTab(
     }
 
     fun updateDragTarget(localPosition: Offset) {
-        if (pinProfile != null) return
         val trigger = triggerCoordinates ?: return
         val screenPosition = trigger.localToScreen(localPosition)
         val nextTargetProfileIndex = profileBubbleBounds.entries
@@ -172,7 +174,10 @@ fun ProfileSwitcherTab(
                     showPopup = false
                 }
             },
-            onPinRequired = { pinProfile = it },
+            onPinRequired = {
+                showPopup = false
+                lock.open(ProfileLockRequest.Unlock(it) { onProfileSelected(it) })
+            },
             onProfileSelected = {
                 showPopup = false
                 onProfileSelected(it)
@@ -211,7 +216,6 @@ fun ProfileSwitcherTab(
                 popupScale.animateTo(0.96f, tween(160, easing = FastOutSlowInEasing))
                 // Remove from composition after animation completes
                 popupVisible = false
-                pinProfile = null
                 dragTargetProfileIndex = null
             }
         }
@@ -269,12 +273,22 @@ fun ProfileSwitcherTab(
                 size = avatarSize,
             )
         }
+        if (showDot) {
+            Box(
+                Modifier.align(Alignment.TopEnd)
+                    .offset(x = 3.dp, y = (-3).dp)
+                    .size(13.dp)
+                    .background(Color(0xFF1C1C1E), CircleShape)
+                    .padding(2.dp)
+                    .background(MaterialTheme.nuvio.colors.textPrimary, CircleShape),
+            )
+        }
 
         // Floating profile popup (stays composed during exit animation)
         if (popupVisible && profiles.isNotEmpty()) {
             var opensBelow by remember { mutableStateOf(popupBelowAnchor) }
             var availableHeight by remember { mutableStateOf<Dp?>(null) }
-            val dismissPopup = { if (pinProfile != null) pinProfile = null else showPopup = false }
+            val dismissPopup = { showPopup = false }
             Popup(
                 popupPositionProvider = remember(density, popupBelowAnchor) {
                     ProfilePopupPositionProvider(
@@ -295,7 +309,6 @@ fun ProfileSwitcherTab(
                     avatars = avatars,
                     activeProfileIndex = activeProfile?.profileIndex,
                     hoveredProfileIndex = dragTargetProfileIndex,
-                    pinProfile = pinProfile,
                     hazeState = hazeState,
                     opensBelow = opensBelow,
                     availableHeight = availableHeight,
@@ -315,16 +328,6 @@ fun ProfileSwitcherTab(
                         showPopup = false
                         onAddProfileRequested()
                     },
-                    onPinCancelled = { pinProfile = null },
-                    onPinVerified = { profile ->
-                        if (
-                            showPopup && pinProfile?.profileIndex == profile.profileIndex &&
-                            profile.profileIndex != ProfileRepository.state.value.activeProfile?.profileIndex
-                        ) {
-                            onProfileSelected(profile)
-                            showPopup = false
-                        }
-                    },
                 )
             }
         }
@@ -342,7 +345,7 @@ fun SidebarProfileSwitcherStack(
     val activeProfile = profileState.activeProfile
     val profiles = profileState.profiles
     val avatars by AvatarRepository.avatars.collectAsStateWithLifecycle()
-    var pinProfile by remember { mutableStateOf<NuvioProfile?>(null) }
+    val lock = LocalProfileLock.current
 
     LaunchedEffect(Unit) {
         AvatarRepository.fetchAvatars()
@@ -355,7 +358,8 @@ fun SidebarProfileSwitcherStack(
             return
         }
         if (profile.pinEnabled) {
-            pinProfile = profile
+            onDismissRequest()
+            lock.open(ProfileLockRequest.Unlock(profile) { onProfileSelected(profile) })
         } else {
             onProfileSelected(profile)
             onDismissRequest()
@@ -363,40 +367,23 @@ fun SidebarProfileSwitcherStack(
     }
 
     Box(modifier = modifier) {
-        if (pinProfile == null) {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                profiles.forEach { profile ->
-                    SidebarProfileSwitcherRow(
-                        profile = profile,
-                        avatars = avatars,
-                        isActive = profile.profileIndex == activeProfile?.profileIndex,
-                        onClick = { chooseProfile(profile) },
-                    )
-                }
-
-                if (profiles.size < MAX_PROFILES) {
-                    SidebarAddProfileRow(
-                        onClick = {
-                            onDismissRequest()
-                            onAddProfileRequested()
-                        },
-                    )
-                }
+        Column(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            profiles.forEach { profile ->
+                SidebarProfileSwitcherRow(
+                    profile = profile,
+                    avatars = avatars,
+                    isActive = profile.profileIndex == activeProfile?.profileIndex,
+                    onClick = { chooseProfile(profile) },
+                )
             }
-        } else {
-            pinProfile?.let { profile ->
-                SidebarCompactPinEntry(
-                    profileName = profile.name,
-                    onVerified = {
-                        onProfileSelected(profile)
-                        pinProfile = null
+
+            if (profiles.size < MAX_PROFILES) {
+                SidebarAddProfileRow(
+                    onClick = {
                         onDismissRequest()
-                    },
-                    onCancel = { pinProfile = null },
-                    verifyPin = { pin ->
-                        ProfileRepository.verifyPin(profile.profileIndex, pin)
+                        onAddProfileRequested()
                     },
                 )
             }
@@ -504,222 +491,6 @@ private fun SidebarAddProfileRow(
 }
 
 @Composable
-private fun SidebarCompactPinEntry(
-    profileName: String,
-    onVerified: () -> Unit,
-    onCancel: () -> Unit,
-    verifyPin: suspend (String) -> PinVerifyResult,
-) {
-    val tokens = MaterialTheme.nuvio
-    var pin by remember(profileName) { mutableStateOf("") }
-    var error by remember(profileName) { mutableStateOf<String?>(null) }
-    var isVerifying by remember(profileName) { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    val haptic = LocalHapticFeedback.current
-    val focusRequester = remember { FocusRequester() }
-
-    fun submitDigit(digit: String) {
-        if (pin.length < 4 && !isVerifying) {
-            error = null
-            pin += digit
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            if (pin.length == 4) {
-                isVerifying = true
-                scope.launch {
-                    val result = verifyPin(pin)
-                    if (result.unlocked) {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onVerified()
-                    } else {
-                        error = if (result.retryAfterSeconds > 0) {
-                            getString(Res.string.pin_locked_try_again, result.retryAfterSeconds)
-                        } else {
-                            getString(Res.string.pin_incorrect)
-                        }
-                        pin = ""
-                    }
-                    isVerifying = false
-                }
-            }
-        }
-    }
-
-    fun deleteDigit() {
-        if (pin.isNotEmpty() && !isVerifying) {
-            pin = pin.dropLast(1)
-            error = null
-        }
-    }
-
-    LaunchedEffect(profileName) {
-        focusRequester.requestFocus()
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .focusRequester(focusRequester)
-            .focusable()
-            .onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                val digit = event.utf16CodePoint.takeIf { it in '0'.code..'9'.code }?.toChar()?.toString()
-                when {
-                    digit != null -> {
-                        submitDigit(digit)
-                        true
-                    }
-                    event.key == Key.Backspace || event.key == Key.Delete -> {
-                        deleteDigit()
-                        true
-                    }
-                    event.key == Key.Escape -> {
-                        onCancel()
-                        true
-                    }
-                    else -> false
-                }
-            }
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(tokens.shapes.avatar)
-                    .background(tokens.colors.surfaceCard)
-                    .clickable(onClick = onCancel),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(Res.string.action_back),
-                    tint = tokens.colors.textPrimary,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-            Text(
-                text = stringResource(Res.string.pin_enter_for, profileName),
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelSmall,
-                color = tokens.colors.textMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(10.dp))
-
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            repeat(4) { index ->
-                val filled = index < pin.length
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(tokens.shapes.avatar)
-                        .then(
-                            if (filled) {
-                                Modifier.background(tokens.colors.accent)
-                            } else {
-                                Modifier.border(tokens.borders.thin, tokens.colors.borderDefault, tokens.shapes.avatar)
-                            },
-                        ),
-                )
-            }
-        }
-
-        AnimatedVisibility(
-            visible = error != null,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            Text(
-                text = error.orEmpty(),
-                style = MaterialTheme.typography.labelSmall,
-                color = tokens.colors.danger,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                modifier = Modifier.padding(top = 6.dp),
-            )
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        SidebarCompactPinKeypad(
-            onDigit = ::submitDigit,
-            onBackspace = ::deleteDigit,
-        )
-    }
-}
-
-@Composable
-private fun SidebarCompactPinKeypad(
-    onDigit: (String) -> Unit,
-    onBackspace: () -> Unit,
-) {
-    val tokens = MaterialTheme.nuvio
-    val rows = listOf(
-        listOf("1", "2", "3"),
-        listOf("4", "5", "6"),
-        listOf("7", "8", "9"),
-        listOf("", "0", "⌫"),
-    )
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        rows.forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-            ) {
-                row.forEach { key ->
-                    when (key) {
-                        "" -> Spacer(modifier = Modifier.size(30.dp))
-                        "⌫" -> {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(tokens.shapes.avatar)
-                                    .background(tokens.colors.surface)
-                                    .clickable(onClick = onBackspace),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Backspace,
-                                    contentDescription = stringResource(Res.string.pin_backspace),
-                                    tint = tokens.colors.textPrimary,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
-                        }
-                        else -> {
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(tokens.shapes.avatar)
-                                    .background(tokens.colors.surface)
-                                    .clickable { onDigit(key) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = key,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = tokens.colors.textPrimary,
-                                    fontWeight = FontWeight.Medium,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun NativeProfileSwitcherPopup(
     visible: Boolean,
     isSwitchingProfile: Boolean,
@@ -739,7 +510,7 @@ fun NativeProfileSwitcherPopup(
 
     var showPopup by remember { mutableStateOf(false) }
     var popupVisible by remember { mutableStateOf(false) }
-    var pinProfile by remember { mutableStateOf<NuvioProfile?>(null) }
+    val lock = LocalProfileLock.current
 
     LaunchedEffect(Unit) {
         AvatarRepository.refreshAvatars()
@@ -772,7 +543,10 @@ fun NativeProfileSwitcherPopup(
                     onDismissRequest()
                 }
             },
-            onPinRequired = { pinProfile = it },
+            onPinRequired = {
+                showPopup = false
+                lock.open(ProfileLockRequest.Unlock(it) { onProfileSelected(it) })
+            },
             onProfileSelected = {
                 showPopup = false
                 onDismissRequest()
@@ -813,7 +587,6 @@ fun NativeProfileSwitcherPopup(
             launch {
                 popupTranslateY.animateTo(30f, tween(200, easing = FastOutSlowInEasing))
                 popupVisible = false
-                pinProfile = null
             }
         }
     }
@@ -860,7 +633,7 @@ fun NativeProfileSwitcherPopup(
                                         profile = profile,
                                         avatars = avatars,
                                         isActive = profile.profileIndex == activeProfile?.profileIndex,
-                                        isSelected = pinProfile?.profileIndex == profile.profileIndex,
+                                        isSelected = false,
                                         delayMs = index * 50,
                                         onBoundsChanged = {},
                                         onClick = { chooseProfile(profile) },
@@ -874,34 +647,6 @@ fun NativeProfileSwitcherPopup(
                                             showPopup = false
                                             onDismissRequest()
                                             onAddProfileRequested()
-                                        },
-                                    )
-                                }
-                            }
-
-                            AnimatedVisibility(
-                                visible = pinProfile != null,
-                                enter = expandVertically(
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioLowBouncy,
-                                        stiffness = Spring.StiffnessMediumLow,
-                                    ),
-                                ) + fadeIn(tween(200)),
-                                exit = shrinkVertically(tween(150)) + fadeOut(tween(100)),
-                            ) {
-                                pinProfile?.let { profile ->
-                                    InlinePinEntry(
-                                        profileName = profile.name,
-                                        onVerified = {
-                                            showPopup = false
-                                            onDismissRequest()
-                                            if (profile.profileIndex != ProfileRepository.state.value.activeProfile?.profileIndex) {
-                                                onProfileSelected(profile)
-                                            }
-                                        },
-                                        onCancel = { pinProfile = null },
-                                        verifyPin = { pin ->
-                                            ProfileRepository.verifyPin(profile.profileIndex, pin)
                                         },
                                     )
                                 }

@@ -102,7 +102,7 @@ internal fun PlayerLaunch.toExternalPlayerPlaybackRequest(): ExternalPlayerPlayb
             seasonNumber = seasonNumber,
             episodeNumber = episodeNumber,
         )?.durationMs?.takeIf { it > 0L },
-        playbackSession = externalPlaybackSession(),
+        session = externalPlaybackSession(),
         season = seasonNumber,
         episode = episodeNumber,
         episodeTitle = episodeTitle,

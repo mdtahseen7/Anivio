@@ -91,7 +91,7 @@ if [[ -z "$icon_source" ]]; then
     icon_source="$(find "$app_dir/lib" -maxdepth 1 -type f -name '*.png' | head -n 1)"
 fi
 if [[ -z "$icon_source" || ! -f "$icon_source" ]]; then
-    repo_icon="$script_dir/../../composeApp/src/desktopMain/resources/icons/nuvio-app-icon-transparent.png"
+    repo_icon="$script_dir/../../composeApp/src/desktopMain/resources/icons/app-icon-anivio-transparent.png"
     if [[ -f "$repo_icon" ]]; then
         icon_source="$repo_icon"
     fi

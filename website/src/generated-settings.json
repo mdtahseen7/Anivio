@@ -15,6 +15,13 @@
   },
   {
     "feature": "theme_settings",
+    "key": "home_top_bar_style",
+    "type": "string",
+    "group": "Appearance",
+    "title": "Home top bar style"
+  },
+  {
+    "feature": "theme_settings",
     "key": "liquid_glass_native_tab_bar_enabled",
     "type": "boolean",
     "group": "Appearance",
@@ -379,10 +386,24 @@
   },
   {
     "feature": "player_settings",
+    "key": "auto_fallback_to_next_source",
+    "type": "boolean",
+    "group": "Playback",
+    "title": "Auto fallback to next source"
+  },
+  {
+    "feature": "player_settings",
     "key": "auto_switch_playback_engine_on_error",
     "type": "boolean",
     "group": "Playback",
     "title": "Auto switch playback engine on error"
+  },
+  {
+    "feature": "player_settings",
+    "key": "data_saver_enabled",
+    "type": "boolean",
+    "group": "Playback",
+    "title": "Data saver enabled"
   },
   {
     "feature": "player_settings",
@@ -561,13 +582,6 @@
   },
   {
     "feature": "player_settings",
-    "key": "libass_render_type",
-    "type": "string",
-    "group": "Playback",
-    "title": "Libass render type"
-  },
-  {
-    "feature": "player_settings",
     "key": "map_dv7_to_hevc",
     "type": "boolean",
     "group": "Playback",
@@ -684,6 +698,13 @@
     "type": "boolean",
     "group": "Playback",
     "title": "Show pause overlay"
+  },
+  {
+    "feature": "player_settings",
+    "key": "skip_filler_episodes",
+    "type": "boolean",
+    "group": "Playback",
+    "title": "Skip filler episodes"
   },
   {
     "feature": "player_settings",

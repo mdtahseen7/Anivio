@@ -43,15 +43,19 @@ import org.jetbrains.compose.resources.stringResource
 private const val TmdbUrl = "https://www.themoviedb.org"
 private const val AniListUrl = "https://anilist.co"
 private const val AniZipUrl = "https://ani.zip"
+private const val FribbAnimeListsUrl = "https://github.com/Fribb/anime-lists"
 private const val KitsuUrl = "https://kitsu.app"
 private const val FanartUrl = "https://fanart.tv"
 private const val TvdbUrl = "https://thetvdb.com"
+private const val TvMazeUrl = "https://www.tvmaze.com"
+private const val MangaBakaUrl = "https://mangabaka.org"
 private const val ImdbDatasetsUrl = "https://developer.imdb.com/non-commercial-datasets/"
 private const val PremiumizeUrl = "https://www.premiumize.me"
 private const val TorboxUrl = "https://torbox.app"
 private const val MdbListUrl = "https://mdblist.com"
 private const val IntroDbUrl = "https://introdb.app/"
 private const val MpvUrl = "https://github.com/mpv-player/mpv"
+private const val AniSkipDataUrl = "https://github.com/aniskip/sanitize-db-dump"
 private const val MpvKitUrl = "https://github.com/mpvkit/MPVKit"
 private const val ApacheLicenseUrl = "https://www.apache.org/licenses/LICENSE-2.0"
 private const val HazeLicenseUrl = "https://github.com/chrisbanes/haze/blob/1.7.2/LICENSE"
@@ -420,6 +424,13 @@ private fun attributionItems(): List<AttributionItem> = listOf(
         link = AniZipUrl,
     ),
     AttributionItem(
+        titleRes = Res.string.settings_licenses_attributions_fribb_title,
+        bodyRes = Res.string.settings_licenses_attributions_fribb_body,
+        logo = null,
+        logoUrl = faviconUrl("github.com"),
+        link = FribbAnimeListsUrl,
+    ),
+    AttributionItem(
         titleRes = Res.string.settings_licenses_attributions_kitsu_title,
         bodyRes = Res.string.settings_licenses_attributions_kitsu_body,
         logo = null,
@@ -439,6 +450,13 @@ private fun attributionItems(): List<AttributionItem> = listOf(
         logo = null,
         logoUrl = faviconUrl("fanart.tv"),
         link = FanartUrl,
+    ),
+    AttributionItem(
+        titleRes = Res.string.settings_licenses_attributions_tvmaze_title,
+        bodyRes = Res.string.settings_licenses_attributions_tvmaze_body,
+        logo = null,
+        logoUrl = faviconUrl("tvmaze.com"),
+        link = TvMazeUrl,
     ),
     AttributionItem(
         titleRes = Res.string.settings_licenses_attributions_tmdb_title,
@@ -471,6 +489,13 @@ private fun attributionItems(): List<AttributionItem> = listOf(
         bodyRes = Res.string.settings_licenses_attributions_introdb_body,
         logo = IntegrationLogo.IntroDb,
         link = IntroDbUrl,
+    ),
+    AttributionItem(
+        titleRes = Res.string.settings_licenses_attributions_aniskip_title,
+        bodyRes = Res.string.settings_licenses_attributions_aniskip_body,
+        logo = null,
+        logoUrl = faviconUrl("aniskip.com"),
+        link = AniSkipDataUrl,
     ),
     AttributionItem(
         titleRes = Res.string.settings_licenses_attributions_imdb_title,

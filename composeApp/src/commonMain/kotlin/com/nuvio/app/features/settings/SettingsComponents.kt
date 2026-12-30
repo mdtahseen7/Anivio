@@ -118,6 +118,7 @@ internal fun TabletPageHeader(
     title: String,
     showBack: Boolean,
     onBack: () -> Unit,
+    actions: @Composable () -> Unit = {},
 ) {
     val tokens = MaterialTheme.nuvio
     Box(
@@ -147,10 +148,12 @@ internal fun TabletPageHeader(
             }
             Text(
                 text = title,
+                modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.headlineLarge,
                 color = tokens.colors.textPrimary,
                 fontWeight = FontWeight.SemiBold,
             )
+            actions()
         }
     }
 }

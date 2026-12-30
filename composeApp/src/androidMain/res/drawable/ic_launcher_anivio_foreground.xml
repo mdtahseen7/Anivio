@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="1024" android:viewportHeight="1024">
+    <group android:pivotX="539.0" android:pivotY="531.0" android:scaleX="0.66" android:scaleY="0.66" android:translateX="-27.0" android:translateY="-19.0">
+        <path android:fillColor="#FFFFFF" android:strokeColor="#FFFFFF" android:strokeWidth="35.2" android:strokeLineJoin="round" android:pathData="M 244,318 L 566,318 L 566,396 L 244,396 Z" />
+        <path android:fillColor="#FFFFFF" android:strokeColor="#FFFFFF" android:strokeWidth="35.2" android:strokeLineJoin="round" android:pathData="M 494,394 L 566,394 L 468,516 L 402,482 Z" />
+        <path android:fillColor="#FFFFFF" android:strokeColor="#FFFFFF" android:strokeWidth="35.2" android:strokeLineJoin="round" android:pathData="M 356 392 L 436 392 C 432 566 384 662 298 744 L 240 690 C 318 616 354 536 356 392 Z" />
+        <path android:fillColor="#FFFFFF" android:strokeColor="#FFFFFF" android:strokeWidth="35.2" android:strokeLineJoin="round" android:pathData="M 626,420 L 778,420 L 778,498 L 626,498 Z" />
+        <path android:fillColor="#E8412C" android:strokeColor="#E8412C" android:strokeWidth="35.2" android:strokeLineJoin="round" android:pathData="M 596,626 L 626,620 L 838,680 L 626,740 L 596,734 Z" />
+    </group>
+</vector>

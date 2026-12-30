@@ -1,6 +1,7 @@
 package com.nuvio.app.features.watched
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.anilist.AniListBackgroundWork
 import com.nuvio.app.core.sync.AppVisibilityState
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
@@ -72,7 +73,8 @@ suspend fun resolveWatchedBadgesBulk(
     log.i { "Bulk badge resolution starting: ${touchedSeriesIds.size} series candidates" }
 
     val semaphore = Semaphore(BADGE_RESOLUTION_CONCURRENCY)
-    val resolutions = coroutineScope {
+    val resolutions = withContext(AniListBackgroundWork) {
+        MetaDetailsRepository.prefetch(type = "series", ids = touchedSeriesIds)
         touchedSeriesIds.map { contentId ->
             async {
                 semaphore.withPermit {

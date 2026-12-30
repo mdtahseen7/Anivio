@@ -55,7 +55,7 @@ data class HomeCatalogDefinition(
  * addon catalogs the user has installed. Distinct by key, so an addon whose manifest id happened to
  * be `anilist` could not shadow a built-in row.
  */
-fun buildAllHomeCatalogDefinitions(addons: List<ManagedAddon>): List<HomeCatalogDefinition> =
+suspend fun buildAllHomeCatalogDefinitions(addons: List<ManagedAddon>): List<HomeCatalogDefinition> =
     (buildAniListCatalogDefinitions() + buildHomeCatalogDefinitions(addons))
         .distinctBy(HomeCatalogDefinition::key)
 
