@@ -194,6 +194,10 @@ object PartyRepository {
         }
     }
 
+    fun setDiscordInvite(enabled: Boolean) {
+        scope.launch { updateParty { if (it.isHost) it.copy(discordInvite = enabled) else it } }
+    }
+
     fun shareStream(stream: PartyStream?) {
         scope.launch {
             val party = _state.value.party ?: return@launch

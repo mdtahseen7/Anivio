@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -126,9 +127,12 @@ internal class DiscordActivitySession(
             remember(null)
             reply = put(change.activity, null)
         }
-        if (reply.status == HTTP_BAD_REQUEST && "assets" in change.activity) {
-            // Better the title without its picture than nothing at all.
-            reply = put(JsonObject(change.activity - "assets"), null)
+        // Better the title without its button, or without its picture, than nothing at all.
+        var activity: Map<String, JsonElement> = change.activity
+        for (extras in listOf(setOf("buttons", "metadata"), setOf("assets"))) {
+            if (reply.status != HTTP_BAD_REQUEST || extras.none { it in activity }) continue
+            activity = activity - extras
+            reply = put(JsonObject(activity), null)
         }
         if (reply.isSuccess) {
             remember(

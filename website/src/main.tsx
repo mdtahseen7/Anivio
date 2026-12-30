@@ -3752,7 +3752,9 @@ function PublicPage({ path }: { path: string }) {
             A watch party stores what is playing, each member’s name,
             picture and a device ID, and the chat messages in Anivio’s
             database. The other members can see your name, picture and
-            messages.
+            messages. If you host a party and turn on its Discord button,
+            everyone who can see your Discord profile gets a link to join
+            it while seats are free.
           </p>
           <h2>Titles, artwork and other lookups</h2>
           <p>

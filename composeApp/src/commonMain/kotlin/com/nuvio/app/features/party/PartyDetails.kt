@@ -60,6 +60,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtonStyle
 import com.nuvio.app.core.ui.DialogButtons
@@ -69,6 +70,8 @@ import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.openPageDetailColor
 import com.nuvio.app.core.ui.openPageFrosted
+import com.nuvio.app.features.discord.DiscordAuth
+import com.nuvio.app.features.discord.DiscordConnectionMode
 import com.nuvio.app.features.player.formatPlaybackTime
 import com.nuvio.app.features.settings.SettingsSwitchRow
 import kotlinx.coroutines.delay
@@ -78,6 +81,9 @@ import nuvio.composeapp.generated.resources.action_remove
 import nuvio.composeapp.generated.resources.party_behind
 import nuvio.composeapp.generated.resources.party_code_label
 import nuvio.composeapp.generated.resources.party_copy_invite
+import nuvio.composeapp.generated.resources.party_discord_description
+import nuvio.composeapp.generated.resources.party_discord_description_sharing
+import nuvio.composeapp.generated.resources.party_discord_title
 import nuvio.composeapp.generated.resources.party_end
 import nuvio.composeapp.generated.resources.party_end_message
 import nuvio.composeapp.generated.resources.party_end_title
@@ -566,6 +572,17 @@ internal fun HostSettings(
             onCheckedChange = onSharingChange,
         )
         if (party.sharing && sharingNote != null) PartyNote(sharingNote)
+        val discord by DiscordAuth.uiState.collectAsStateWithLifecycle()
+        if (discord.mode == DiscordConnectionMode.CONNECTED && discord.rpcEnabled) {
+            PartySwitch(
+                title = stringResource(Res.string.party_discord_title),
+                description = stringResource(
+                    if (party.sharing) Res.string.party_discord_description_sharing else Res.string.party_discord_description,
+                ),
+                checked = party.discordInvite,
+                onCheckedChange = PartyRepository::setDiscordInvite,
+            )
+        }
     }
 }
 
