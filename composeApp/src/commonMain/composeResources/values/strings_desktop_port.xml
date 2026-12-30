@@ -28,4 +28,8 @@
     <string name="settings_playback_subtitle_font_serif">Serif</string>
     <string name="settings_playback_subtitle_font_monospace">Monospace</string>
     <string name="discord_desktop_presence_incognito">Activity is paused while incognito mode is on.</string>
+    <string name="discord_desktop_card_off">Off. Turn it on to show friends what you watch.</string>
+    <string name="discord_desktop_card_preview">What friends see while you watch</string>
+    <string name="discord_desktop_card_preview_empty">The title and episode show here once you watch something.</string>
+    <string name="discord_desktop_card_time_left">%1$s left</string>
 </resources>

@@ -1230,6 +1230,65 @@ public:
         return json.str();
     }
 
+    // The qualities of an adaptive stream: mpv lists each as a video track of its own.
+    std::string videoTracksJson() {
+        const long long count = int64Property("track-list/count", 0);
+        std::ostringstream json;
+        json << '[';
+        bool first = true;
+        for (long long index = 0; index < count; index++) {
+            const std::string prefix = "track-list/" + std::to_string(index);
+            if (stringProperty((prefix + "/type").c_str(), "") != "video") continue;
+            if (flagProperty((prefix + "/albumart").c_str(), false)) continue;
+            const long long id = int64Property((prefix + "/id").c_str(), -1);
+            if (id < 0) continue;
+            if (!first) json << ',';
+            first = false;
+            json << "{\"id\":" << id
+                 << ",\"width\":" << int64Property((prefix + "/demux-w").c_str(), 0)
+                 << ",\"height\":" << int64Property((prefix + "/demux-h").c_str(), 0)
+                 << ",\"bitrate\":" << int64Property((prefix + "/hls-bitrate").c_str(), 0) << '}';
+        }
+        json << ']';
+        return json.str();
+    }
+
+    // Moves to another quality. Where each quality carries its own sound, that has to move too, or both are downloaded.
+    void selectVideoTrackId(int trackId) {
+        const long long count = int64Property("track-list/count", 0);
+        long long program = -1;
+        long long soundProgram = -1;
+        std::string soundLanguage;
+        for (long long index = 0; index < count; index++) {
+            const std::string prefix = "track-list/" + std::to_string(index);
+            const std::string type = stringProperty((prefix + "/type").c_str(), "");
+            if (type == "video" && int64Property((prefix + "/id").c_str(), -1) == trackId) {
+                program = int64Property((prefix + "/program-id").c_str(), -1);
+            } else if (type == "audio" && flagProperty((prefix + "/selected").c_str(), false)) {
+                soundProgram = int64Property((prefix + "/program-id").c_str(), -1);
+                soundLanguage = trackStringAtIndex(index, "lang");
+            }
+        }
+        setTrack("vid", trackId);
+        if (program < 0 || soundProgram < 0 || program == soundProgram) return;
+        for (long long index = 0; index < count; index++) {
+            const std::string prefix = "track-list/" + std::to_string(index);
+            if (stringProperty((prefix + "/type").c_str(), "") != "audio") continue;
+            if (int64Property((prefix + "/program-id").c_str(), -1) != program) continue;
+            if (trackStringAtIndex(index, "lang") != soundLanguage) continue;
+            const long long sound = int64Property((prefix + "/id").c_str(), -1);
+            if (sound >= 0) setTrack("aid", sound);
+            return;
+        }
+    }
+
+    void setTrack(const char *property, long long trackId) {
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        if (!mpv) return;
+        int64_t id = trackId;
+        mpvApi().setProperty(mpv, property, MPV_FORMAT_INT64, &id);
+    }
+
     bool setVideoShaders(const std::string &files) {
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return false;
@@ -2571,6 +2630,18 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_selectAudioTrack(JNIEnv *, jobject, jlong handle, jint trackId) {
     auto player = playerFromHandle(handle);
     if (player) player->selectAudioTrackId(trackId);
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_videoTracksJson(JNIEnv *env, jobject, jlong handle) {
+    auto player = playerFromHandle(handle);
+    return env->NewStringUTF(player ? player->videoTracksJson().c_str() : "[]");
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_selectVideoTrack(JNIEnv *, jobject, jlong handle, jint trackId) {
+    auto player = playerFromHandle(handle);
+    if (player) player->selectVideoTrackId(trackId);
 }
 
 extern "C" JNIEXPORT void JNICALL

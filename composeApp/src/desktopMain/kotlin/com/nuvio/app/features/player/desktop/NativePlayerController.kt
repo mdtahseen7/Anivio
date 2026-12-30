@@ -22,6 +22,9 @@ import com.nuvio.app.features.player.PlayerChapter
 import com.nuvio.app.features.player.EnhancementResolution
 import com.nuvio.app.features.player.EnhancementResult
 import com.nuvio.app.features.player.VideoEnhancement
+import com.nuvio.app.features.player.VideoQuality
+import com.nuvio.app.features.player.VideoVariant
+import com.nuvio.app.features.player.buildVideoQualityOptions
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import com.nuvio.app.features.player.PlayerResizeMode
 import com.nuvio.app.features.player.SUBTITLE_DELAY_MAX_MS
@@ -1129,6 +1132,28 @@ internal class NativePlayerController(
         }.getOrDefault(emptyList())
     }
 
+    /** The quality the viewer chose, with the player it was chosen in. Another source starts on Auto. */
+    private var pinnedVideoTrack: Pair<Long, Int>? = null
+
+    override fun getVideoQualities(): List<VideoQuality> {
+        val current = handle.takeIf { it != 0L } ?: return emptyList()
+        val pinned = pinnedVideoTrack?.takeIf { it.first == current }?.second
+        return buildVideoQualityOptions(videoTracks(current).map { it.toVariant(pinned) })
+    }
+
+    override fun selectVideoQuality(id: String?) {
+        val current = handle.takeIf { it != 0L } ?: return
+        // mpv does not change quality by itself. Auto is what it starts with: the best one there is.
+        val track = if (id == null) videoTracks(current).maxByOrNull { it.bitrate }?.id else id.toIntOrNull()
+        if (track == null) return
+        pinnedVideoTrack = if (id == null) null else current to track
+        runCatching { NativePlayerBridge.selectVideoTrack(current, track) }
+    }
+
+    private fun videoTracks(current: Long): List<NativeVideoTrack> = runCatching {
+        kotlinx.serialization.json.Json.decodeFromString<List<NativeVideoTrack>>(NativePlayerBridge.videoTracksJson(current))
+    }.getOrDefault(emptyList())
+
     private var lastEnhancement: Triple<Long, VideoEnhancement, EnhancementResolution>? = null
 
     override suspend fun configureVideoEnhancement(
@@ -1232,6 +1257,17 @@ private data class NativeMpvTrack(
     val selected: Boolean = false,
     val forced: Boolean = false,
 )
+
+@Serializable
+private data class NativeVideoTrack(
+    val id: Int,
+    val width: Int = 0,
+    val height: Int = 0,
+    val bitrate: Int = 0,
+) {
+    fun toVariant(pinned: Int?) =
+        VideoVariant(id.toString(), width, height, bitrate.takeIf { it > 0 }, isSelected = id == pinned)
+}
 
 private fun resolveTrackId(index: Int, tracks: List<NativeMpvTrack>): Int? =
     tracks.firstNotNullOfOrNull { track ->
@@ -1626,6 +1662,18 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean): String =
         append(',')
         appendJsonField("showVideoSettings", showVideoSettings)
         append(',')
+        appendJsonField("titleAtTop", titleAtTop)
+        append(',')
+        appendJsonField("videoQualityTitle", videoQualityTitle)
+        append(',')
+        appendJsonArrayField("videoQualities", videoQualities) { quality ->
+            append('{')
+            appendJsonField("label", quality.label)
+            append(',')
+            appendJsonField("isSelected", quality.isSelected)
+            append('}')
+        }
+        append(',')
         appendJsonArrayField("videoEnhancementChoices", videoEnhancementChoices) { append(it.toJsonString()) }
         append(',')
         appendJsonField("videoEnhancementChoice", videoEnhancementChoice)
@@ -1905,6 +1953,8 @@ private fun StringBuilder.appendEpisodeItemJson(item: PlayerControlEpisodeItem) 
     appendJsonField("isCurrent", item.isCurrent)
     append(',')
     appendJsonField("isWatched", item.isWatched)
+    append(',')
+    appendJsonField("progress", item.progress.toDouble())
     append('}')
 }
 

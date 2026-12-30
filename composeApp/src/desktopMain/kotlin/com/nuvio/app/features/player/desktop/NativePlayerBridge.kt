@@ -162,6 +162,9 @@ internal object NativePlayerBridge {
     external fun setAudioTuning(handle: Long, delayMs: Int, gainDb: Float)
     external fun setNightMode(handle: Long, level: Int)
     external fun chaptersJson(handle: Long): String
+    /** Windows only, like [selectVideoTrack]. */
+    external fun videoTracksJson(handle: Long): String
+    external fun selectVideoTrack(handle: Long, trackId: Int)
     external fun setVideoShaders(handle: Long, files: String): Boolean
     external fun setSubtitleFontFamily(handle: Long, family: Int, preserveEmbeddedStyles: Boolean, bold: Boolean)
     external fun applySubtitleStyle(

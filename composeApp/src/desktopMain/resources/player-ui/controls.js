@@ -42,6 +42,8 @@ const fullscreenIcon = document.getElementById("fullscreenIcon");
 const title = document.getElementById("title");
 const episode = document.getElementById("episode");
 const playbackMetadata = document.querySelector(".metadata");
+const playerHeader = document.querySelector(".header");
+const playbackProgress = document.querySelector(".progress");
 const streamTitle = document.getElementById("streamTitle");
 const providerName = document.getElementById("providerName");
 const resizeLabel = document.getElementById("resizeLabel");
@@ -97,6 +99,9 @@ const audioTuning = document.getElementById("audioTuning");
 const audioDelayValue = document.getElementById("audioDelayValue");
 const audioGainValue = document.getElementById("audioGainValue");
 const chapterSection = document.getElementById("chapterSection");
+const videoQualitySection = document.getElementById("videoQualitySection");
+const videoQualityLabel = document.getElementById("videoQualityLabel");
+const videoQualityList = document.getElementById("videoQualityList");
 const chapterPicker = document.getElementById("chapterPicker");
 chapterPicker.addEventListener("change", () => {
   const index = Number(chapterPicker.value) - 1;
@@ -158,7 +163,6 @@ const sourceModal = document.getElementById("sourceModal");
 const sourcePanelTitle = document.getElementById("sourcePanelTitle");
 const sourceReloadButton = document.getElementById("sourceReloadButton");
 const sourceCloseButton = document.getElementById("sourceCloseButton");
-const sourceContextLabel = document.getElementById("sourceContextLabel");
 const sourceFilterList = document.getElementById("sourceFilterList");
 const sourceList = document.getElementById("sourceList");
 const episodesModal = document.getElementById("episodesModal");
@@ -172,7 +176,6 @@ const streamsPanelTitle = document.getElementById("streamsPanelTitle");
 const episodeBackButton = document.getElementById("episodeBackButton");
 const episodeReloadButton = document.getElementById("episodeReloadButton");
 const episodeStreamsCloseButton = document.getElementById("episodeStreamsCloseButton");
-const episodeStreamContextLabel = document.getElementById("episodeStreamContextLabel");
 const episodeStreamFilterList = document.getElementById("episodeStreamFilterList");
 const episodeStreamList = document.getElementById("episodeStreamList");
 const submitIntroModal = document.getElementById("submitIntroModal");
@@ -1068,6 +1071,13 @@ const openPlayerModal = modal => {
   modalElements.forEach(modalElement => {
     setModalVisibility(modalElement, modalElement === targetModal);
   });
+  if (modal === "episodes") {
+    // Opens at the episode that is playing, like on the phone.
+    window.requestAnimationFrame(() => {
+      const current = episodeList.querySelector('[aria-current="true"]');
+      if (current) episodeList.scrollTop = current.offsetTop - episodeList.offsetTop - 12;
+    });
+  }
   renderChrome();
 };
 
@@ -1236,7 +1246,8 @@ const appendSubtitleLanguageRow = item => {
     renderSubtitleModal();
     if (event.detail === 0 && item.key !== "__off__") {
       window.requestAnimationFrame(() => {
-        const firstOption = addonSubtitleList.querySelector('.track-row:not([disabled]):not([hidden])');
+        const firstOption = addonSubtitleList.querySelector('.subtitle-option-row') ||
+          addonSubtitleList.querySelector('.track-row:not([disabled]):not([hidden])');
         if (firstOption) firstOption.focus();
       });
     }
@@ -1323,12 +1334,10 @@ const renderSubtitleSelectionRails = () => {
   const activeOptions = options.filter(option => option.languageKey === activeSubtitleLanguageKey);
   if (activeSubtitleLanguageKey === "__off__") {
     appendSubtitleOptionsEmptyState(state.noneLabel || "None");
-  } else if (activeOptions.length > 0) {
-    activeOptions.forEach(appendSubtitleOptionRow);
-  } else if (state.isLoadingAddonSubtitles) {
-    appendSubtitleOptionsEmptyState("Loading subtitles...");
   } else {
-    appendSubtitleOptionsEmptyState(state.fetchSubtitlesLabel || "Tap to fetch subtitles", true);
+    if (state.isLoadingAddonSubtitles) appendSubtitleOptionsEmptyState("Loading subtitles...");
+    else appendSubtitleOptionsEmptyState(state.fetchSubtitlesLabel || "Tap to fetch subtitles", true);
+    activeOptions.forEach(appendSubtitleOptionRow);
   }
   const styleVisible = activeSubtitleLanguageKey !== "__off__" && activeOptions.some(option =>
     option.id === pendingSubtitleOptionId || (!pendingSubtitleOptionId && option.selected));
@@ -1498,6 +1507,11 @@ const appendFilterChip = (container, label, selected, onSelect, isLoading = fals
   container.appendChild(chip);
 };
 
+const labelIconButton = (button, label) => {
+  button.setAttribute("aria-label", label);
+  button.title = label;
+};
+
 const renderFilterRow = (container, filters, selectedId, onSelect) => {
   container.textContent = "";
   const list = normalizeItems(filters);
@@ -1514,8 +1528,8 @@ const renderFilterRow = (container, filters, selectedId, onSelect) => {
   });
 };
 
-const SourceRowEstimatedHeight = 116;
-const SourceRowGap = 8;
+const SourceRowEstimatedHeight = 62;
+const SourceRowGap = 0;
 const SourceRowOverscanPx = 720;
 
 const sourceKeyForItems = items => {
@@ -1573,6 +1587,13 @@ const sourceIndexForOffset = offset => {
   return result;
 };
 
+const buildPlayingWord = () => {
+  const playing = document.createElement("span");
+  playing.className = "playing-word";
+  playing.textContent = state.playingLabel || "Playing";
+  return playing;
+};
+
 const buildSourceRow = (item, onSelect) => {
   const row = document.createElement("button");
   row.type = "button";
@@ -1592,18 +1613,13 @@ const buildSourceRow = (item, onSelect) => {
   name.className = "stream-name";
   name.textContent = item.label || "Stream";
   top.appendChild(name);
-  if (item.isCurrent) {
-    const chip = document.createElement("span");
-    chip.className = "status-chip";
-    chip.textContent = state.playingLabel || "Playing";
-    top.appendChild(chip);
-  }
 
   let subtitle = null;
-  if (item.subtitle) {
+  if (item.subtitle || item.isCurrent) {
     subtitle = document.createElement("span");
     subtitle.className = "stream-subtitle";
-    subtitle.textContent = item.subtitle;
+    if (item.isCurrent) subtitle.appendChild(buildPlayingWord());
+    subtitle.appendChild(document.createTextNode(item.subtitle || ""));
   }
 
 function formatCssColor(colorStr) {
@@ -1759,11 +1775,9 @@ const requestSourceVirtualRender = () => {
 };
 
 const renderSourceModal = () => {
-  sourcePanelTitle.textContent = state.sourcesPanelTitle || "Sources";
-  sourceReloadButton.textContent = state.reloadLabel || "Reload";
-  sourceCloseButton.textContent = state.panelCloseLabel || "Close";
-  sourceContextLabel.textContent = state.episodeText || state.title || "";
-  sourceContextLabel.hidden = !sourceContextLabel.textContent;
+  sourcePanelTitle.textContent = state.episodeText || state.title || state.sourcesPanelTitle || "Sources";
+  labelIconButton(sourceReloadButton, state.reloadLabel || "Reload");
+  labelIconButton(sourceCloseButton, state.panelCloseLabel || "Close");
 
   const filters = normalizeItems(state.sourceFilters);
   if (sourceFilterId && !filters.some(filter => String(filter.id || "") === sourceFilterId)) {
@@ -1817,6 +1831,8 @@ const appendEpisodeRow = (container, item) => {
     send("selectEpisode", Number(item.index) || 0);
   });
 
+  const still = document.createElement("span");
+  still.className = "episode-still";
   const thumb = document.createElement("span");
   thumb.className = `episode-thumb${state.blurUnwatchedEpisodes && !item.isWatched && !item.isCurrent ? " blurred" : ""}`;
   if (item.thumbnail) {
@@ -1826,30 +1842,46 @@ const appendEpisodeRow = (container, item) => {
     setImageSource(image, item.thumbnail);
     thumb.appendChild(image);
   }
-  if (item.code) {
-    const code = document.createElement("span");
-    code.className = "episode-code";
-    code.textContent = item.code;
-    thumb.appendChild(code);
+  still.appendChild(thumb);
+  if (item.progress > 0) {
+    const progress = document.createElement("span");
+    progress.className = "episode-progress";
+    const filled = document.createElement("span");
+    filled.style.width = `${Math.min(1, Number(item.progress)) * 100}%`;
+    progress.appendChild(filled);
+    still.appendChild(progress);
   }
-  if (item.isWatched) {
-    const watched = document.createElement("span");
-    watched.className = "episode-watched";
-    watched.appendChild(buildCheckIcon());
-    thumb.appendChild(watched);
+  if (Number(item.episode) > 0) {
+    const number = document.createElement("span");
+    const digits = String(item.episode).length;
+    number.className = `episode-number${digits > 2 ? (digits > 3 ? " tiny" : " small") : ""}`;
+    number.textContent = String(item.episode);
+    if (item.code) number.setAttribute("aria-label", item.code);
+    still.appendChild(number);
   }
-  row.appendChild(thumb);
+  row.appendChild(still);
 
   const copy = document.createElement("span");
   copy.className = "episode-copy";
   const name = document.createElement("span");
   name.className = "episode-name";
   name.textContent = item.title || item.code || "Episode";
-  copy.appendChild(name);
-  if (item.released) {
+  if (item.isWatched) {
+    const top = document.createElement("span");
+    top.className = "episode-row-top";
+    top.appendChild(name);
+    const watched = buildCheckIcon();
+    watched.classList.add("episode-watched");
+    top.appendChild(watched);
+    copy.appendChild(top);
+  } else {
+    copy.appendChild(name);
+  }
+  if (item.released || item.isCurrent) {
     const released = document.createElement("span");
     released.className = "episode-release";
-    released.textContent = item.released;
+    if (item.isCurrent) released.appendChild(buildPlayingWord());
+    released.appendChild(document.createTextNode(item.released || ""));
     copy.appendChild(released);
   }
   if (item.overview) {
@@ -1884,9 +1916,11 @@ const ensureEpisodeSeason = () => {
   return selectedEpisodeSeason;
 };
 
+let shownEpisodeSeason = null;
+
 const renderEpisodeList = () => {
   episodesPanelTitle.textContent = state.episodesPanelTitle || "Episodes";
-  episodesCloseButton.textContent = state.panelCloseLabel || "Close";
+  labelIconButton(episodesCloseButton, state.panelCloseLabel || "Close");
 
   const selectedSeason = ensureEpisodeSeason();
   const seasons = normalizeItems(state.episodeSeasons);
@@ -1904,6 +1938,13 @@ const renderEpisodeList = () => {
       renderEpisodeList();
     },
   );
+  // The seasons are the title, like on the phone. Without any, the word "Episodes" stands there.
+  episodesPanelTitle.hidden = seasons.length > 0;
+  const chosenSeason = seasonFilterList.querySelector(".selected");
+  if (chosenSeason && selectedSeason !== shownEpisodeSeason) {
+    shownEpisodeSeason = selectedSeason;
+    seasonFilterList.scrollLeft = chosenSeason.offsetLeft - seasonFilterList.offsetLeft - 48;
+  }
 
   episodeList.textContent = "";
   if (state.episodeSeasonIsLoading) {
@@ -1922,12 +1963,10 @@ const renderEpisodeList = () => {
 };
 
 const renderEpisodeStreams = () => {
-  streamsPanelTitle.textContent = state.streamsPanelTitle || "Streams";
-  episodeBackButton.textContent = state.backLabel || "Back";
-  episodeReloadButton.textContent = state.reloadLabel || "Reload";
-  episodeStreamsCloseButton.textContent = state.panelCloseLabel || "Close";
-  episodeStreamContextLabel.textContent = state.selectedEpisodeLabel || "";
-  episodeStreamContextLabel.hidden = !episodeStreamContextLabel.textContent;
+  streamsPanelTitle.textContent = state.selectedEpisodeLabel || state.streamsPanelTitle || "Streams";
+  labelIconButton(episodeBackButton, state.backLabel || "Back");
+  labelIconButton(episodeReloadButton, state.reloadLabel || "Reload");
+  labelIconButton(episodeStreamsCloseButton, state.panelCloseLabel || "Close");
 
   const filters = normalizeItems(state.episodeStreamFilters);
   if (episodeStreamFilterId && !filters.some(filter => String(filter.id || "") === episodeStreamFilterId)) {
@@ -2045,10 +2084,33 @@ const renderEnhancementPicker = (picker, labels, selected) => {
   });
 };
 
+const renderVideoQualities = () => {
+  const qualities = normalizeItems(state.videoQualities);
+  setVisible(videoQualitySection, qualities.length > 0);
+  videoQualityLabel.textContent = state.videoQualityTitle || "Quality";
+  videoQualityList.textContent = "";
+  qualities.forEach((quality, index) => {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = `track-row${quality.isSelected ? " selected" : ""}`;
+    row.setAttribute("aria-pressed", quality.isSelected ? "true" : "false");
+    row.addEventListener("click", event => {
+      event.stopPropagation();
+      send("selectVideoQuality", index);
+    });
+    const label = document.createElement("span");
+    label.className = "track-label";
+    label.textContent = quality.label || "";
+    row.appendChild(label);
+    videoQualityList.appendChild(row);
+  });
+};
+
 const renderVideoEnhancementModal = () => {
   renderEnhancementPicker(videoEnhancementMode, state.videoEnhancementChoices, state.videoEnhancementChoice);
   renderEnhancementPicker(videoEnhancementResolution, state.enhancementOutputChoices, state.enhancementOutputChoice);
   videoEnhancementMessage.textContent = state.videoEnhancementMessage || "";
+  renderVideoQualities();
   const chapters = Array.isArray(state.chapters) ? state.chapters : [];
   setVisible(chapterSection, chapters.length > 0);
   if (chapters.length > 0) {
@@ -2204,7 +2266,7 @@ const syncSkipPromptPlacement = showSkip => {
   let targetLift = 0;
   if (showSkip && state.controlsVisible && (title.textContent || episode.textContent)) {
     const rootTop = root.getBoundingClientRect().top;
-    const metadataTop = playbackMetadata.getBoundingClientRect().top - rootTop;
+    const metadataTop = (state.titleAtTop ? playbackProgress : playbackMetadata).getBoundingClientRect().top - rootTop;
     const promptBottom = skipPrompt.offsetTop + skipPrompt.offsetHeight + currentLift;
     const requiredLift = Math.max(0, Math.ceil(promptBottom - metadataTop + 14));
     const availableLift = Math.max(0, skipPrompt.offsetTop + currentLift - 12);
@@ -2407,6 +2469,14 @@ const finishChromePointerInteraction = event => {
   noteChromeActivity(true);
 };
 
+/** "Title at top" in Playback settings: the title moves from over the timeline to beside the window's buttons. */
+const placeMetadata = () => {
+  const atTop = Boolean(state.titleAtTop);
+  root.classList.toggle("title-at-top", atTop);
+  const parent = atTop ? playerHeader : playbackProgress;
+  if (playbackMetadata.parentElement !== parent) parent.prepend(playbackMetadata);
+};
+
 const renderChrome = () => {
   const durationMs = Math.max(0, Number(state.durationMs) || 0);
   const positionMs = isScrubbing ? scrubPositionMs : Math.max(0, Number(state.positionMs) || 0);
@@ -2422,6 +2492,7 @@ const renderChrome = () => {
   if (state.pauseOverlayEnabled || showError) renderPauseMetadataOverlay(showOpening || showError);
   syncParentalGuide(showOpening || showError);
 
+  placeMetadata();
   title.textContent = state.title || "";
   setText(episode, state.episodeText);
   setText(streamTitle, state.streamTitle);
@@ -2828,6 +2899,7 @@ document.querySelectorAll("[data-command]").forEach(button => {
       return;
     }
     if (command === "videoSettings" && state.videoEnhancementChoices?.length > 0) {
+      send("videoSettingsOpened", 0);
       openPlayerModal("videoEnhancement");
       return;
     }

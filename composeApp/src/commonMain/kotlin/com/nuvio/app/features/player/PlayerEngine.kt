@@ -239,6 +239,10 @@ data class PlayerControlsState(
     val nextEpisodePlayable: Boolean = false,
     val showSubmitIntro: Boolean = false,
     val showVideoSettings: Boolean = false,
+    val titleAtTop: Boolean = false,
+    val videoQualityTitle: String = "",
+    /** Auto and then every fixed quality. Empty when the stream comes in one. */
+    val videoQualities: List<PlayerControlQualityItem> = emptyList(),
     val videoEnhancementChoices: List<String> = emptyList(),
     val videoEnhancementChoice: Int = 0,
     val enhancementOutputChoices: List<String> = emptyList(),
@@ -302,6 +306,11 @@ data class PlayerControlsState(
     val notificationToken: Long = 0L,
 )
 
+data class PlayerControlQualityItem(
+    val label: String = "",
+    val isSelected: Boolean = false,
+)
+
 data class PlayerControlFilterItem(
     val id: String = "",
     val label: String = "",
@@ -353,6 +362,8 @@ data class PlayerControlEpisodeItem(
     val episode: Int = 0,
     val isCurrent: Boolean = false,
     val isWatched: Boolean = false,
+    /** How far it has been watched, from 0 to 1. */
+    val progress: Float = 0f,
 )
 
 data class PlayerControlAddonSubtitleItem(
