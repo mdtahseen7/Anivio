@@ -134,7 +134,14 @@ private fun PresenceSnapshot.toDiscordActivity(): DiscordActivity = when (this) 
             } else {
                 null
             },
-            assets = posterUrl?.let { DiscordActivityAssets(largeImage = it, largeText = title) },
+            assets = posterUrl?.let {
+                DiscordActivityAssets(
+                    largeImage = it,
+                    largeText = title,
+                    smallImage = DiscordBadgeUrl,
+                    smallText = "Anivio",
+                )
+            },
         )
     }
 }

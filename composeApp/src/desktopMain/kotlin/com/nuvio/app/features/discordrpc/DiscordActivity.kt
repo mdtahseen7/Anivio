@@ -30,4 +30,12 @@ internal data class DiscordActivityTimestamps(
 internal data class DiscordActivityAssets(
     @SerialName("large_image") val largeImage: String? = null,
     @SerialName("large_text") val largeText: String? = null,
+    // The round badge on the corner of the large image.
+    @SerialName("small_image") val smallImage: String? = null,
+    @SerialName("small_text") val smallText: String? = null,
 )
+
+// The アニ badge. It is sent by address, like the posters, so it works with any Discord application
+// and nobody has to upload it as an art asset. The file lives on the main branch.
+internal const val DiscordBadgeUrl =
+    "https://raw.githubusercontent.com/mdtahseen7/Anivio/main/design/anivio-branding/anivio-discord-badge.png"
