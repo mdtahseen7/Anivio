@@ -119,6 +119,24 @@ class DiscordPresencePayloadTest {
     }
 
     @Test
+    fun `badge sits on the poster and is dropped when there is no poster`() {
+        fun assets(large: String?, small: String?) = buildDiscordWatchingActivity(
+            activity = DiscordWatchingActivity(contentTitle = "Frieren", isPlaying = true),
+            applicationId = applicationId,
+            largeImageKey = large,
+            startEpochMs = null,
+            smallImageKey = small,
+        )["assets"]?.jsonObject
+
+        val withBadge = assets("mp:external/cover", "mp:external/badge")!!
+        assertEquals("mp:external/cover", withBadge["large_image"]?.jsonPrimitive?.content)
+        assertEquals("mp:external/badge", withBadge["small_image"]?.jsonPrimitive?.content)
+        assertEquals("Anivio", withBadge["small_text"]?.jsonPrimitive?.content)
+        assertNull(assets("mp:external/cover", null)!!["small_image"])
+        assertNull(assets(null, "mp:external/badge"))
+    }
+
+    @Test
     fun `paused playback never sends a start timestamp`() {
         val payload = buildDiscordWatchingActivity(
             activity = DiscordWatchingActivity(contentTitle = "Frieren", isPlaying = false, positionMs = 30_000L),

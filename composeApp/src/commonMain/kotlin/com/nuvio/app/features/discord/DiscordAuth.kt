@@ -73,6 +73,8 @@ interface DiscordAuthController {
  * full presence envelope and resolves [imageUrl] into an `external-assets` key first. Mirrors
  * Luna-Native's activity shape.
  *
+ * @param smallImageKey the round badge on the corner of the large image; left out when there is no
+ *   large image, because Discord has nothing to put it on.
  * @param startEpochMs playback start anchored to [DiscordWatchingActivity.positionMs], or null
  *   when the position is unknown (elapsed time is omitted from the activity).
  */
@@ -81,6 +83,7 @@ fun buildDiscordWatchingActivity(
     applicationId: String,
     largeImageKey: String?,
     startEpochMs: Long?,
+    smallImageKey: String? = null,
 ): JsonObject {
     val appName = activity.contentTitle.ifBlank { DEFAULT_ACTIVITY_NAME }
     val details = buildList {
@@ -109,11 +112,22 @@ fun buildDiscordWatchingActivity(
                 buildJsonObject {
                     put("large_image", largeImageKey)
                     put("large_text", appName)
+                    if (smallImageKey != null) {
+                        put("small_image", smallImageKey)
+                        put("small_text", DEFAULT_ACTIVITY_NAME)
+                    }
                 },
             )
         }
     }
 }
+
+/**
+ * The アニ badge. It is sent by address, like the posters, so it works with any Discord application
+ * and nobody has to upload it as an art asset. Keep the file at this path on main.
+ */
+const val DISCORD_BADGE_URL =
+    "https://raw.githubusercontent.com/mdtahseen7/Anivio/main/design/anivio-branding/anivio-discord-badge.png"
 
 private const val ACTIVITY_TYPE_WATCHING = 3
 private const val DEFAULT_ACTIVITY_NAME = "Anivio"
