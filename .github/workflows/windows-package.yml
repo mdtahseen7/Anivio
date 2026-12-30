@@ -38,6 +38,42 @@ jobs:
           Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$version/microsoft.web.webview2.$version.nupkg" -OutFile $archive
           Expand-Archive $archive $sdk
           "WEBVIEW2_SDK=$sdk" >> $env:GITHUB_ENV
+      # The same built-in keys as the phone build, for the ones the Windows app reads. Some are
+      # read from local.properties only, so they can't be passed as plain environment variables.
+      - name: Configure the built-in keys
+        shell: python
+        env:
+          ANIVIO_DEVICE_LINK_URL: ${{ vars.ANIVIO_DEVICE_LINK_URL }}
+          ANIVIO_SUPABASE_FALLBACK_URL: ${{ secrets.ANIVIO_SUPABASE_FALLBACK_URL }}
+          FANART_API_KEY: ${{ secrets.FANART_API_KEY }}
+          TVDB_API_KEY: ${{ secrets.TVDB_API_KEY }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
+          SIMKL_APP_NAME: ${{ secrets.SIMKL_APP_NAME }}
+          PREMIUMIZE_CLIENT_ID: ${{ secrets.PREMIUMIZE_CLIENT_ID }}
+          INTRODB_API_URL: ${{ secrets.INTRODB_API_URL }}
+          IMDB_RATINGS_API_BASE_URL: ${{ secrets.IMDB_RATINGS_API_BASE_URL }}
+          IMDB_TAPFRAME_API_BASE_URL: ${{ secrets.IMDB_TAPFRAME_API_BASE_URL }}
+        run: |
+          import os
+          from pathlib import Path
+          names = ['ANIVIO_DEVICE_LINK_URL',
+                   'ANIVIO_SUPABASE_FALLBACK_URL',
+                   'FANART_API_KEY',
+                   'TVDB_API_KEY',
+                   'TMDB_API_KEY',
+                   'SIMKL_CLIENT_ID',
+                   'SIMKL_APP_NAME',
+                   'PREMIUMIZE_CLIENT_ID',
+                   'INTRODB_API_URL',
+                   'IMDB_RATINGS_API_BASE_URL',
+                   'IMDB_TAPFRAME_API_BASE_URL']
+          values = {name: os.environ.get(name, '').strip() for name in names}
+          def escape(value):
+              return value.replace('\\', '\\\\').replace('\n', '\\n').replace('\r', '\\r')
+          Path('local.properties').write_text(
+              ''.join(f'{name}={escape(value)}\n' for name, value in values.items() if value))
+          print('Not set in this repository:', ', '.join(n for n, v in values.items() if not v) or 'none')
       - name: Build Anivio Setup
         shell: pwsh
         env:
