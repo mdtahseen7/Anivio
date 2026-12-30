@@ -9,7 +9,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -28,8 +27,6 @@ import java.util.UUID
 
 private const val OpcodeHandshake = 0
 private const val OpcodeFrame = 1
-private val discordUserId = Regex("[0-9]{17,20}")
-private val discordAvatarHash = Regex("(a_)?[0-9a-f]{32}")
 
 private val discordIpcJson = Json {
     ignoreUnknownKeys = true
@@ -152,18 +149,7 @@ internal class DiscordIpcClient(private val clientId: String) {
             val response = discordIpcJson.parseToJsonElement(payload).jsonObject
             val evt = response["evt"]?.jsonPrimitive?.contentOrNull
             check(opcode == OpcodeFrame && evt == "READY") { "unexpected handshake response: opcode=$opcode evt=$evt" }
-            val user = ((response["data"] as? JsonObject)?.get("user") as? JsonObject)
-            val userId = (user?.get("id") as? JsonPrimitive)?.contentOrNull
-            val avatar = (user?.get("avatar") as? JsonPrimitive)?.contentOrNull
-            DiscordProfileAvatar.update(
-                if (userId != null && discordUserId.matches(userId) &&
-                    avatar != null && discordAvatarHash.matches(avatar)
-                ) {
-                    "https://cdn.discordapp.com/avatars/$userId/$avatar.png?size=256"
-                } else {
-                    null
-                },
-            )
+            DesktopDiscordAuth.connected((response["data"] as? JsonObject)?.get("user") as? JsonObject)
             pipe = opened
             true
         } catch (e: CancellationException) {
@@ -208,6 +194,6 @@ internal class DiscordIpcClient(private val clientId: String) {
     suspend fun disconnect() = withContext(Dispatchers.IO) {
         runCatching { pipe?.close() }
         pipe = null
-        DiscordProfileAvatar.update(null)
+        DesktopDiscordAuth.disconnected()
     }
 }

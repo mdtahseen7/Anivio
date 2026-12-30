@@ -120,7 +120,7 @@ private const val DEFAULT_ACTIVITY_NAME = "Anivio"
 private const val PLAYING_STATE = "Watching on Anivio"
 private const val PAUSED_STATE = "Paused"
 
-/** Installed by Android startup; a no-op elsewhere so common code can call it freely. */
+/** Installed by the phone and the PC app at startup; a no-op elsewhere so common code can call it freely. */
 object DiscordAuth {
     private val unavailable = object : DiscordAuthController {
         override val uiState: StateFlow<DiscordAuthUiState> = MutableStateFlow(DiscordAuthUiState())
