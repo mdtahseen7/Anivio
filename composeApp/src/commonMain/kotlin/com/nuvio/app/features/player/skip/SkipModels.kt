@@ -74,11 +74,20 @@ data class SubmitIntroRequest(
     @SerialName("segment_type") val segmentType: String,
 )
 
-// --- TheIntroDB (theintrodb.org) v3 API models ---
+// --- TheIntroDB (theintrodb.org) v4 API models ---
+
+/** An answer from TheIntroDB: the [media] it has times for, or the [errorCode] that says why it has none. */
+internal data class TheIntroDbReply(
+    val media: TheIntroDbMediaResponse? = null,
+    val errorCode: String? = null,
+) {
+    /** TheIntroDB doesn't know which TheTVDB episode this is, so it can still be asked by TheTVDB's own ids. */
+    val isAnimeNotMapped: Boolean get() = errorCode == "anime_not_mapped"
+}
 
 @Serializable
 data class TheIntroDbMediaResponse(
-    @SerialName("tmdb_id") val tmdbId: Long? = null,
+    @SerialName("tvdb_id") val tvdbId: Long? = null,
     @SerialName("type") val type: String? = null,
     @SerialName("season") val season: Int? = null,
     @SerialName("episode") val episode: Int? = null,

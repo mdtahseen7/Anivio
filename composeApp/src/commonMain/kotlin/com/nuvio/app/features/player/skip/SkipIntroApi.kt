@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player.skip
 
+import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
 import kotlinx.serialization.json.Json
 
@@ -25,18 +26,19 @@ internal object SkipIntroApi {
     private const val ARM_BASE = "https://arm.haglund.dev/api/v2/"
     private const val ANIMESKIP_BASE = "https://api.anime-skip.com/"
 
-    /** TheIntroDB (theintrodb.org) — v3 read + submit both require an account API key. */
-    private const val THE_INTRO_DB_BASE = "https://api.theintrodb.org/v3/"
+    /** TheIntroDB (theintrodb.org). */
+    private const val THE_INTRO_DB_BASE = "https://api.theintrodb.org/v4/"
 
     /** Anime-Skip sends every episode of a show at once. */
     private const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 
-    private suspend inline fun <reified T : Any> request(
+    /** Sends a request and returns the service's answer, or throws when it gave none. */
+    private suspend fun send(
         url: String,
         method: String = "GET",
         headers: Map<String, String> = emptyMap(),
         body: String = "",
-    ): T? {
+    ): RawHttpResponse {
         val response = httpRequestRaw(
             method = method,
             url = url,
@@ -46,31 +48,32 @@ internal object SkipIntroApi {
             abortOnCancel = true,
         )
         if (!isSkipServiceAnswer(response.status)) throw SkipServiceUnavailable("HTTP ${response.status}")
-        if (response.status !in 200..299 || response.body.isBlank()) return null
-        return json.decodeFromString<T?>(response.body)
+        return response
     }
 
-    // --- TheIntroDB (theintrodb.org) v3 ---
+    private inline fun <reified T : Any> decodeOrNull(body: String): T? =
+        if (body.isBlank()) null else json.decodeFromString<T?>(body)
 
-    suspend fun getTheIntroDbSegments(
-        tmdbId: String,
-        isMovie: Boolean,
-        season: Int?,
-        episode: Int?,
-        durationMs: Long?,
-    ): TheIntroDbMediaResponse? {
-        if (tmdbId.isBlank()) return null
-        val params = buildList {
-            add("tmdb_id=$tmdbId")
-            add("type=${if (isMovie) "movie" else "tv"}")
-            if (!isMovie) {
-                if (season != null) add("season=$season")
-                if (episode != null) add("episode=$episode")
-            }
-            if (durationMs != null && durationMs > 0) add("duration_ms=$durationMs")
+    private suspend inline fun <reified T : Any> request(
+        url: String,
+        method: String = "GET",
+        headers: Map<String, String> = emptyMap(),
+        body: String = "",
+    ): T? {
+        val response = send(url, method, headers, body)
+        return if (response.status in 200..299) decodeOrNull(response.body) else null
+    }
+
+    // --- TheIntroDB (theintrodb.org) v4 ---
+
+    /** What TheIntroDB has for the episode or film that [query] names, such as `anilist_id=21&episode=5`. */
+    suspend fun getTheIntroDbMedia(query: String): TheIntroDbReply {
+        val response = send(THE_INTRO_DB_BASE + "media?" + query)
+        return if (response.status in 200..299) {
+            TheIntroDbReply(media = decodeOrNull(response.body))
+        } else {
+            TheIntroDbReply(errorCode = theIntroDbErrorCode(response.body))
         }
-        val url = THE_INTRO_DB_BASE + "media?" + params.joinToString("&")
-        return request(url)
     }
 
     // --- Legacy IntroDb (introdb.app) — kept for backward compatibility ---
