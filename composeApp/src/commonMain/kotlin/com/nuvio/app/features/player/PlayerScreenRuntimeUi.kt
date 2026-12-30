@@ -451,6 +451,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
         audioDelayMs = playerSettingsUiState.audioDelayMs,
         audioGainDb = playerSettingsUiState.audioAmplificationDb,
         chapters = chapters,
+        titleAtTop = playerSettingsUiState.playerTitleAtTop,
+        videoQualityTitle = stringResource(Res.string.player_quality_title),
+        videoQualities = if (isDesktop) buildPlayerControlQualityItems() else emptyList(),
         videoEnhancementChoices = if (isWindows) VideoEnhancement.entries.map { stringResource(it.label) } else emptyList(),
         videoEnhancementChoice = playerSettingsUiState.videoEnhancement.ordinal,
         enhancementOutputChoices = if (isWindows) EnhancementResolution.entries.map { stringResource(it.label) } else emptyList(),
@@ -1222,6 +1225,12 @@ private fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: D
             playerController?.seekTo(position)
             scheduleProgressSyncAfterSeek()
         }
+        "videoSettingsOpened" -> refreshVideoQualities()
+        "selectVideoQuality" -> {
+            // The first row is Auto.
+            val id = if (value.toInt() == 0) null else videoQualities.getOrNull(value.toInt() - 1)?.id ?: return true
+            applyVideoQualitySelection(id)
+        }
         "videoEnhancementMode" -> {
             if (!isWindows) return false
             val mode = VideoEnhancement.entries.getOrNull(value.toInt()) ?: return true
@@ -1757,7 +1766,8 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeItems(): List<PlayerCon
             episodeNumber = video.episode,
             fallbackVideoId = video.id,
         )
-        val isWatched = watchProgressUiState.byVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
+        val progress = watchProgressUiState.byVideoId[episodeVideoId]
+        val isWatched = progress?.isEffectivelyCompleted == true ||
             WatchingState.isEpisodeWatched(
                 watchedKeys = watchedUiState.watchedKeys,
                 metaType = parentMetaType,
@@ -1780,10 +1790,20 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeItems(): List<PlayerCon
                 episode = video.episode ?: 0,
                 isCurrent = isPlayingSeason && video.season == activeSeasonNumber && video.episode == activeEpisodeNumber,
                 isWatched = isWatched,
+                progress = progress?.takeUnless { it.isEffectivelyCompleted }?.progressFraction ?: 0f,
             ),
         )
     }
     return items
+}
+
+@Composable
+private fun PlayerScreenRuntime.buildPlayerControlQualityItems(): List<PlayerControlQualityItem> {
+    val qualities = videoQualities
+    if (qualities.size < 2) return emptyList()
+    val auto = stringResource(Res.string.player_quality_auto)
+    return listOf(PlayerControlQualityItem(auto, isSelected = qualities.none { it.isSelected })) +
+        qualities.map { PlayerControlQualityItem(it.label, it.isSelected) }
 }
 
 @Composable

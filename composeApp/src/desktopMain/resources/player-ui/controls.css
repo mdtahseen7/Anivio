@@ -3583,7 +3583,8 @@ select.subtitle-font-picker option {
 }
 
 .player-side-modal .player-side-panel {
-  padding: 24px 28px 0 20px;
+  width: clamp(420px, 32vw, 560px);
+  padding: 28px 32px 0 20px;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
@@ -3594,28 +3595,114 @@ select.subtitle-font-picker option {
   transform: translateX(48px);
 }
 
+.player-side-panel .track-header-row {
+  min-height: 44px;
+  gap: 8px;
+}
+
 .player-side-panel .track-title {
+  flex: 1 1 auto;
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 600;
+}
+
+.panel-icon-button {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .13);
+  color: #fff;
+  transition: background-color var(--motion-standard) ease;
+}
+
+.panel-icon-button:hover {
+  background: rgba(255, 255, 255, .22);
+}
+
+.panel-icon-button svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* The providers. */
+.player-side-panel .filter-row {
+  gap: 8px;
+  margin-top: 12px;
+  padding: 0;
+}
+
+.player-side-panel .filter-row .filter-chip {
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .13);
+  color: #fff;
+}
+
+.player-side-panel .filter-row .filter-chip.has-error {
+  color: #ff8f8f;
+}
+
+/* The seasons, as the panel's title: big words with the chosen one bright. */
+.season-words {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  gap: 20px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.season-words::-webkit-scrollbar {
+  display: none;
+}
+
+#seasonFilterList.season-words .filter-chip,
+#seasonFilterList.season-words .filter-chip.selected,
+#seasonFilterList.season-words .filter-chip.selected:hover:not(:disabled) {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent !important;
+  color: rgba(255, 255, 255, .62) !important;
+  font-size: 24px;
+  line-height: 32px;
   font-weight: 700;
 }
 
-.player-side-panel .panel-button {
-  border: 0;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, .12);
-}
-
-.player-side-panel .panel-button:hover {
-  background: rgba(255, 255, 255, .2);
+#seasonFilterList.season-words .filter-chip.selected,
+#seasonFilterList.season-words .filter-chip.selected:hover:not(:disabled),
+#seasonFilterList.season-words .filter-chip:hover:not(:disabled) {
+  color: #fff !important;
 }
 
 .player-side-panel .track-list {
+  margin: 12px -12px 0;
+  gap: 0;
+  padding: 0 0 24px;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, .3) transparent;
 }
 
-.player-side-panel .track-row.source-row {
+.playing-word {
+  margin-right: 8px;
+  color: #ffe2aa;
+  font-weight: 600;
+}
+
+/* A source: no box, its name over its details. */
+.player-side-panel .track-row.source-row,
+.player-side-panel .track-row.source-row.selected {
   min-height: 56px;
-  padding: 12px;
+  padding: 9px 12px;
   border-color: transparent;
   background: transparent;
   box-shadow: none;
@@ -3629,19 +3716,238 @@ select.subtitle-font-picker option {
   color: #ffe2aa;
 }
 
+.player-side-panel .source-row .track-copy {
+  gap: 3px;
+}
+
 .player-side-panel .source-row .stream-name {
   font-size: 16px;
+  line-height: 22px;
   font-weight: 600;
 }
 
 .player-side-panel .source-row .stream-subtitle {
+  color: rgba(255, 255, 255, .72);
   font-size: 13px;
+  line-height: 19px;
+  font-weight: 400;
 }
 
-.player-side-panel .source-row .status-chip {
-  padding: 0;
+/* An episode: its number over a still that fades into the dark on both sides. */
+.player-side-panel #episodeList {
+  gap: 4px;
+  padding-top: 0;
+}
+
+.player-side-panel .track-row.episode-row,
+.player-side-panel .track-row.episode-row.selected {
+  min-height: 0;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+}
+
+.player-side-panel .track-row.episode-row:hover:not(:disabled) {
+  background: rgba(255, 255, 255, .08);
+}
+
+.episode-still {
+  position: relative;
+  width: 176px;
+  height: 96px;
+  flex: 0 0 auto;
+}
+
+.player-side-panel .episode-thumb {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 166px;
+  height: 96px;
+  border-radius: 0;
+  background: transparent;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 40%, #000 72%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 40%, #000 72%, transparent);
+}
+
+.episode-number {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  transform: translateY(-50%);
+  color: #fff;
+  font-size: 42px;
+  line-height: 46px;
+  font-weight: 700;
+  text-shadow: 0 0 18px rgba(0, 0, 0, .55);
+}
+
+.episode-number.small {
+  font-size: 34px;
+}
+
+.episode-number.tiny {
+  font-size: 27px;
+}
+
+.episode-row.selected .episode-number {
+  color: #ffe2aa;
+}
+
+.episode-progress {
+  position: absolute;
+  right: 26px;
+  bottom: 5px;
+  width: 104px;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .35);
+}
+
+.episode-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #ffe2aa;
+}
+
+.player-side-panel .episode-copy {
+  gap: 2px;
+  padding-top: 4px;
+}
+
+.player-side-panel .episode-name {
+  flex: 1 1 auto;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.player-side-panel .episode-watched {
+  position: static;
+  width: 18px;
+  height: 18px;
+  background: transparent;
+  color: #fff;
+  opacity: 1;
+}
+
+.player-side-panel .episode-release,
+.player-side-panel .episode-overview {
+  color: rgba(255, 255, 255, .72);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+}
+
+/* Audio, subtitles, speed and video: on the same shade, with the chosen row in gold instead of a filled box. */
+.player-rail-modal {
+  background:
+    linear-gradient(90deg, rgba(4, 4, 8, .94) 0, rgba(4, 4, 8, .8) 36%, rgba(4, 4, 8, .2) 82%, transparent 100%),
+    linear-gradient(0deg, rgba(4, 4, 8, .5), transparent 60%);
+}
+
+.player-rail-modal .track-header {
+  font-weight: 700;
+}
+
+.player-rail-modal .track-list {
+  margin-inline: -14px;
+}
+
+.player-rail-modal .track-row.selected,
+.enhancement-options .track-row[aria-pressed="true"] {
   background: transparent;
   color: #ffe2aa;
-  font-size: 13px;
   font-weight: 600;
+}
+
+.player-rail-modal .track-row.selected:hover:not(:disabled) {
+  background: rgba(255, 255, 255, .08);
+}
+
+.player-rail-modal .track-row.selected .track-check {
+  color: #ffe2aa;
+}
+
+.player-rail-modal .track-row.selected .subtitle-option-metadata,
+.player-rail-modal .track-row.selected .audio-track-language {
+  color: rgba(255, 226, 170, .8);
+  font-weight: 400;
+}
+
+.player-rail-modal .subtitle-count,
+.player-rail-modal .subtitle-language-row.selected .subtitle-count {
+  background: rgba(255, 255, 255, .13);
+  color: #fff;
+}
+
+.player-rail-modal .subtitle-option-row.selected .subtitle-source-chip {
+  border: 0;
+  background: rgba(255, 255, 255, .13);
+  color: #fff;
+}
+
+.player-rail-modal .panel-button:not(.primary) {
+  border: 0;
+  background: rgba(255, 255, 255, .13);
+  color: #fff;
+}
+
+.player-rail-modal .panel-button,
+.player-rail-modal .round-step,
+.player-rail-modal .stepper-value {
+  border-radius: 999px;
+}
+
+.player-rail-modal .round-step {
+  background: rgba(255, 255, 255, .13);
+}
+
+.player-rail-modal .stepper-value {
+  background: transparent;
+}
+
+/* It can be taller than a small window now that it lists the qualities too. */
+#videoEnhancementModal .track-panel {
+  margin-inline: -14px;
+  padding-inline: 14px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.player-rail-modal .quality-list {
+  align-self: stretch;
+  gap: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+.player-rail-modal .quality-list .track-row {
+  min-height: 42px;
+  padding-block: 8px;
+}
+
+/* "Title at top" in Playback settings. */
+.title-at-top .header {
+  justify-content: space-between;
+}
+
+.title-at-top .metadata {
+  flex: 1 1 auto;
+  padding: 0;
+}
+
+.title-at-top.parental-visible .metadata {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.title-at-top .header-actions {
+  margin-left: auto;
 }
