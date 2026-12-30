@@ -103,37 +103,37 @@ private val IdleActivity = DiscordActivity(
     details = "Browsing Anivio",
 )
 
-private fun String.toDiscordEpisodeLabel(): String {
+private fun String.toDiscordEpisodeLabel(withTitle: Boolean): String {
     val match = Regex("""S(\d+)E(\d+)(?:\s*-\s*(.*))?""").matchEntire(trim())
         ?: return this
     val season = match.groupValues[1]
     val episode = match.groupValues[2]
     val title = match.groupValues.getOrNull(3).orEmpty().trim()
-    return if (title.isBlank()) "S$season, E$episode" else "S$season, E$episode: $title"
+    return if (title.isBlank() || !withTitle) "S$season, E$episode" else "S$season, E$episode: $title"
 }
 
 
-private fun PresenceSnapshot.toDiscordActivity(): DiscordActivity = when (this) {
+internal fun PresenceSnapshot.toDiscordActivity(): DiscordActivity = when (this) {
     is PresenceSnapshot.Tab -> DiscordActivity(type = WatchingActivityType, details = "Browsing ${tab.name}")
     is PresenceSnapshot.Details -> DiscordActivity(type = WatchingActivityType, details = "Viewing $title")
     is PresenceSnapshot.Player -> {
-        val episode = episodeLabel?.toDiscordEpisodeLabel()
-        // Discord expects Unix timestamps in seconds, not milliseconds.
-        val startSecs = (System.currentTimeMillis() - positionMs) / 1_000L
+        val line = if (isPlaying) moment.line else "Paused"
+        // The line takes the place of the episode's title, because Discord cuts long text.
+        val episode = episodeLabel?.toDiscordEpisodeLabel(withTitle = !isPlaying || line == null)
         DiscordActivity(
             type = WatchingActivityType,
             name = title, // Show the media title under the pseudo when the client honors it.
             details = title, // Always keep the title here as a fallback for clients that ignore `name`.
-            state = if (isPlaying) episode else episode?.let { "$it • Paused" } ?: "Paused",
-            timestamps = if (isPlaying) {
-                // start + end -> Discord renders a live progress bar with time remaining.
+            state = listOfNotNull(episode, line).joinToString(" • ").ifEmpty { null },
+            // start + end -> Discord renders a live progress bar with time remaining.
+            // It expects Unix timestamps in seconds here, not milliseconds.
+            timestamps = moment.times?.takeIf { isPlaying }?.let { times ->
                 DiscordActivityTimestamps(
-                    start = startSecs,
-                    end = if (durationMs > 0L) startSecs + durationMs / 1_000L else null,
+                    start = times.startEpochMs / 1_000L,
+                    end = times.endEpochMs?.let { it / 1_000L },
                 )
-            } else {
-                null
             },
+            buttons = moment.inviteUrl?.let { listOf(DiscordActivityButton("Watch with me", it)) },
             assets = posterUrl?.let {
                 DiscordActivityAssets(
                     largeImage = it,

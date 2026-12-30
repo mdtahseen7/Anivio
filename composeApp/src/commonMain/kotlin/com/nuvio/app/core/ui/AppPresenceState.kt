@@ -1,6 +1,7 @@
 package com.nuvio.app.core.ui
 
 import com.nuvio.app.AppScreenTab
+import com.nuvio.app.features.discord.DiscordMoment
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,7 +25,6 @@ internal sealed interface PresenceSnapshot {
         val episodeLabel: String?,
         val posterUrl: String?,
         val isPlaying: Boolean,
-        val positionMs: Long,
-        val durationMs: Long,
+        val moment: DiscordMoment,
     ) : PresenceSnapshot
 }

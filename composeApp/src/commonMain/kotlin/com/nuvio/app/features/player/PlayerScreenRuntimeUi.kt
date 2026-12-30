@@ -33,6 +33,7 @@ import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.i18n.localizedByteUnit
 import com.nuvio.app.core.ui.AppPresenceState
 import com.nuvio.app.core.ui.PresenceSnapshot
+import com.nuvio.app.features.discord.DiscordMoment
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.themePalette
 import com.nuvio.app.features.anime.animeEpisodeSeasonForDisplay
@@ -114,7 +115,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
     val episodeTitle = activeEpisodeTitle
     val isEpisode = seasonNumber != null && episodeNumber != null
 
-    LaunchedEffect(runtime.title, runtime.poster, seasonNumber, episodeNumber, episodeTitle, playbackSnapshot.isPlaying) {
+    fun showOnDiscord(moment: DiscordMoment) {
         val episodeLabel = if (isEpisode) {
             val base = "S${seasonNumber}E${episodeNumber}"
             if (!episodeTitle.isNullOrBlank()) "$base - $episodeTitle" else base
@@ -127,10 +128,13 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi() {
                 episodeLabel = episodeLabel,
                 posterUrl = runtime.poster,
                 isPlaying = playbackSnapshot.isPlaying,
-                positionMs = playbackSnapshot.positionMs,
-                durationMs = playbackSnapshot.durationMs,
+                moment = moment,
             ),
         )
+    }
+    FollowForDiscord(listOf(title, poster, seasonNumber, episodeNumber, episodeTitle)) { showOnDiscord(it) }
+    LaunchedEffect(playbackSnapshot.isEnded) {
+        if (playbackSnapshot.isEnded) showOnDiscord(DiscordMoment())
     }
 
     val currentGestureFeedback = liveGestureFeedback ?: gestureFeedback
