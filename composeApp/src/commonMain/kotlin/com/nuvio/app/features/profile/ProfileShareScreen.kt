@@ -56,7 +56,7 @@ import com.nuvio.app.features.profiles.ProfileEditPage
 import com.nuvio.app.features.profiles.ProfileEditSwitch
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.profiles.parseHexColor
-import com.nuvio.app.features.profiles.profileAvatarImageUrl
+import com.nuvio.app.features.profiles.rememberProfileAvatarImageUrl
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
@@ -129,11 +129,12 @@ private fun rememberShareCardOwner(): ShareCardOwner {
     }.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { AvatarRepository.refreshAvatars() }
     val fallbackName = stringResource(Res.string.profile_you)
-    return remember(profile, avatars, aniList, mal, fallbackName) {
-        val avatar = profile?.avatarId?.let { id -> avatars.firstOrNull { it.id == id } }
+    val avatar = profile?.avatarId?.let { id -> avatars.firstOrNull { it.id == id } }
+    val avatarUrl = profile?.let { rememberProfileAvatarImageUrl(it, avatar) }
+    return remember(profile, avatar, avatarUrl, aniList, mal, fallbackName) {
         ShareCardOwner(
             name = profile?.name?.takeIf { it.isNotBlank() } ?: fallbackName,
-            avatarUrl = profile?.let { profileAvatarImageUrl(it, avatar) },
+            avatarUrl = avatarUrl,
             color = parseHexColor(avatar?.bgColor ?: profile?.avatarColorHex ?: "#1E88E5"),
             aniListName = aniList.username?.takeIf { it.isNotBlank() },
             aniListAvatarUrl = aniList.avatarUrl?.takeIf { it.isNotBlank() },

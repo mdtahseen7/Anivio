@@ -22,6 +22,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.nuvio.app.features.discord.DiscordAuth
+
+/** [profileAvatarImageUrl], kept current when Discord's picture arrives or changes while a page is open. */
+@Composable
+internal fun rememberProfileAvatarImageUrl(profile: NuvioProfile, avatar: AvatarCatalogItem?): String? {
+    val discord by DiscordAuth.uiState.collectAsStateWithLifecycle()
+    return remember(profile.avatarUrl, avatar, discord.user?.avatarUrl) { profileAvatarImageUrl(profile, avatar) }
+}
 
 /** A profile's picture on its own, with no ring or badge. */
 @Composable
@@ -30,7 +38,7 @@ internal fun ProfileAvatarImage(profile: NuvioProfile, size: Dp, modifier: Modif
     val avatar = remember(profile.avatarId, avatars) {
         profile.avatarId?.let { id -> avatars.find { it.id == id } }
     }
-    val imageUrl = remember(profile.avatarUrl, avatar) { profileAvatarImageUrl(profile, avatar) }
+    val imageUrl = rememberProfileAvatarImageUrl(profile, avatar)
     val color = remember(profile.avatarColorHex) { parseHexColor(profile.avatarColorHex) }
 
     Box(

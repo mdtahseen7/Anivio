@@ -46,7 +46,7 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.profiles.parseHexColor
-import com.nuvio.app.features.profiles.profileAvatarImageUrl
+import com.nuvio.app.features.profiles.rememberProfileAvatarImageUrl
 import kotlinx.coroutines.delay
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.party_episode_format
@@ -309,7 +309,7 @@ internal fun rememberProfileAvatar(): ProfileAvatar {
     val avatar = profile?.avatarId?.let { id -> avatars.firstOrNull { it.id == id } }
     return ProfileAvatar(
         name = profile?.name.orEmpty(),
-        imageUrl = profile?.let { profileAvatarImageUrl(it, avatar) },
+        imageUrl = profile?.let { rememberProfileAvatarImageUrl(it, avatar) },
         color = profile?.avatarColorHex,
     )
 }
