@@ -120,6 +120,10 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         if (!com.nuvio.app.isWindows || playbackSnapshot.isLoading) return@LaunchedEffect
         playerController?.configureAudioTuning(playerSettingsUiState.audioDelayMs, playerSettingsUiState.audioAmplificationDb)
     }
+    LaunchedEffect(playerController, activePlaybackKey, playbackSnapshot.isLoading, playerSettingsUiState.nightMode) {
+        if (!com.nuvio.app.isWindows || playbackSnapshot.isLoading) return@LaunchedEffect
+        playerController?.configureNightMode(playerSettingsUiState.nightMode)
+    }
     LaunchedEffect(playerController, activePlaybackKey, playbackSnapshot.isLoading) {
         if (!com.nuvio.app.isWindows) return@LaunchedEffect
         chapters = if (playbackSnapshot.isLoading) emptyList() else playerController?.getChapters().orEmpty()

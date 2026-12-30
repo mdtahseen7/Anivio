@@ -41,6 +41,7 @@ interface PlayerEngineController {
     ) {}
     fun setSubtitleDelayMs(delayMs: Int) {}
     suspend fun configureAudioTuning(delayMs: Int, gainDb: Float) {}
+    suspend fun configureNightMode(mode: NightMode) {}
     suspend fun getChapters(): List<PlayerChapter> = emptyList()
     suspend fun configureVideoEnhancement(
         mode: VideoEnhancement,
