@@ -2,7 +2,7 @@ name: Build Windows installer
 
 on:
   push:
-    branches: [windows]
+    branches: [ci/windows-installer-check]
     tags: ['v*windows']
   workflow_dispatch:
 
