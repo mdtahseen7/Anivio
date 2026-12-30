@@ -42,8 +42,8 @@ import com.nuvio.app.features.discord.DiscordUser
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import nuvio.composeapp.generated.resources.Res
-import nuvio.composeapp.generated.resources.app_icon_anivio
 import nuvio.composeapp.generated.resources.compose_player_episode_title_format
+import nuvio.composeapp.generated.resources.discord_badge
 import nuvio.composeapp.generated.resources.discord_desktop_card_off
 import nuvio.composeapp.generated.resources.discord_desktop_card_preview
 import nuvio.composeapp.generated.resources.discord_desktop_card_preview_empty
@@ -201,10 +201,10 @@ private fun Preview(entry: WatchProgressEntry?, modifier: Modifier) {
                 )
                 // The badge that Discord puts on the poster's corner.
                 Image(
-                    painter = painterResource(Res.drawable.app_icon_anivio),
+                    painter = painterResource(Res.drawable.discord_badge),
                     contentDescription = null,
-                    modifier = Modifier.align(Alignment.BottomEnd).size(28.dp).clip(CircleShape).background(Color(0xFF12131D))
-                        .padding(3.dp).clip(CircleShape),
+                    modifier = Modifier.align(Alignment.BottomEnd).size(30.dp).clip(CircleShape).background(Color(0xFF12131D))
+                        .padding(2.dp).clip(CircleShape),
                 )
             }
             Column(Modifier.widthIn(max = 420.dp).weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(3.dp)) {
