@@ -702,7 +702,7 @@
     <string name="settings_licenses_attributions_introdb_title">IntroDB</string>
     <string name="settings_licenses_attributions_introdb_body">Anivio uses the IntroDB API for community-provided intro, recap, credits, and preview timestamps used by skip controls. Anivio is not affiliated with or endorsed by IntroDB.</string>
     <string name="settings_licenses_attributions_discord_title">Discord Rich Presence</string>
-    <string name="settings_licenses_attributions_discord_body">Rich Presence is powered by the Discord Gateway. Anivio is not affiliated with, associated with, or endorsed by Discord. Automating a user account to drive presence is against Discord&apos;s Terms of Service; presence-only use is generally tolerated but carries a small account-action risk.</string>
+    <string name="settings_licenses_attributions_discord_body">Rich Presence is shown through Discord. Anivio is not affiliated with, associated with, or endorsed by Discord. Entering an account token by hand, instead of signing in with Discord, is against Discord&apos;s Terms of Service and carries a small account-action risk.</string>
     <string name="settings_licenses_attributions_mpvkit_title">MPVKit</string>
     <string name="settings_licenses_attributions_mpvkit_body">Used for playback on iOS builds.</string>
     <string name="settings_licenses_attributions_mpvkit_license">MPVKit source alone is licensed under LGPL v3.0. MPVKit bundles, including libmpv and FFmpeg libraries, are also licensed under LGPL v3.0.</string>
@@ -988,7 +988,7 @@
     <string name="settings_integrations_mdblist_description">External ratings providers</string>
     <string name="settings_integrations_debrid_description">Connect accounts for links and library access</string>
     <string name="settings_debrid_section_title">CONNECTED SERVICES</string>
-    <string name="discord_connect_description">Show what you're watching on your Discord profile. Sign in with your account token to enable Rich Presence.</string>
+    <string name="discord_connect_description">Show what you're watching on your Discord profile. Sign in with Discord to turn on Rich Presence.</string>
     <string name="discord_connect_action">Connect</string>
     <string name="discord_connected_as">Discord user</string>
     <string name="discord_connected_description">Rich Presence is linked to this account.</string>
@@ -1001,6 +1001,11 @@
     <string name="discord_gateway_online">Online</string>
     <string name="discord_gateway_offline">Offline</string>
     <string name="discord_gateway_error">Reconnecting…</string>
+    <string name="discord_gateway_sign_in_again">Sign in again</string>
+    <string name="discord_sign_in_again_description">Discord needs a new sign-in before it can show what you're watching.</string>
+    <string name="discord_sign_in">Sign in with Discord</string>
+    <string name="discord_sign_in_failed">Discord didn't finish the sign-in. Try again.</string>
+    <string name="discord_sign_in_not_enabled">Discord doesn't let Anivio show activity yet. Its Social SDK has to be switched on for the Anivio app.</string>
     <string name="discord_token_dialog_title">Connect Discord</string>
     <string name="discord_token_dialog_description">Log in to discord.com in your browser, then paste your account token below. Open Discord's web app, press Ctrl+Shift+I, go to the Network tab, click a request to discord.com, and copy the value next to "authorization:".</string>
     <string name="discord_token_dialog_verifying">Verifying…</string>
@@ -2708,7 +2713,7 @@
     <string name="privacy_section_comments_title">Comments</string>
     <string name="privacy_section_comments_body">Comments and comment notifications run on Dantotsu's service, not on Anivio's. When you open them with AniList connected, Anivio sends your AniList login to Dantotsu's server to sign you in there. That login can read and change your AniList account. The comments and votes you post are kept by Dantotsu.</string>
     <string name="privacy_section_discord_title">Discord</string>
-    <string name="privacy_section_discord_body">Connecting Discord is optional and shows what you are watching on your Discord profile. It uses your Discord account token, which is kept on this device and sent only to Discord. Discord does not allow apps to use an account this way and may suspend or ban the account for it.</string>
+    <string name="privacy_section_discord_body">Connecting Discord is optional and shows what you are watching on your Discord profile. Signing in with Discord gives Anivio a login that is kept on this device and sent only to Discord. That login also covers your friends list and activity invites, which Anivio does not use. If you enter your account token by hand instead, it is kept and sent the same way, but Discord does not allow apps to use an account like that and may suspend or ban the account for it.</string>
     <string name="privacy_section_party_title">Watch parties</string>
     <string name="privacy_section_party_body">A watch party stores what is playing, each member's name, picture and a device ID, and the chat messages in Anivio's database. The other members can see your name, picture and messages.</string>
     <string name="privacy_section_metadata_title">Titles, artwork and other lookups</string>

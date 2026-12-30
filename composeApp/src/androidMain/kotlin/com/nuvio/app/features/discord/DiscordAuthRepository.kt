@@ -4,24 +4,37 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.httpRequestRaw
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Android Discord Rich Presence repository: captures the account token, verifies it against the
- * REST API, keeps the gateway connected and translates player updates into presence payloads.
+ * Android Discord Rich Presence repository: signs in, checks the login against the REST API and
+ * turns player updates into activities on the person's profile.
+ *
+ * "Sign in with Discord" asks for the Social SDK's presence scope and shows the activity through
+ * [DiscordActivitySession]. A token entered by hand keeps using [DiscordGatewayClient].
  *
  * Ported from Luna-Native's Kizzy-style implementation (user-gateway presence, external-asset
  * registration for cover art).
@@ -31,7 +44,9 @@ internal object DiscordAuthRepository : DiscordAuthController {
     private const val OAUTH_AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
     private const val OAUTH_TOKEN_URL = "https://discord.com/api/oauth2/token"
     private const val OAUTH_REDIRECT_URI = "anivio://auth/discord"
-    private const val OAUTH_SCOPE = "identify"
+
+    /** The last one lets the app show an activity. Discord offers it once the app's Social SDK is on. */
+    private const val OAUTH_SCOPE = "identify openid sdk.social_layer_presence"
     private const val OAUTH_STATE_BYTES = 16
     private const val OAUTH_VERIFIER_BYTES = 32
 
@@ -46,8 +61,12 @@ internal object DiscordAuthRepository : DiscordAuthController {
     private var gateway: DiscordGatewayClient? = null
     private var hasLoaded = false
 
-    private var token: String? = null
-        private set
+    @Volatile
+    private var login: DiscordLogin? = null
+    private val loginLock = Mutex()
+    private var activitySession: DiscordActivitySession? = null
+    private var signInCheck: Job? = null
+    private var watchUpdate: Job? = null
 
     private var pendingOAuthState: String? = null
     private var pendingCodeVerifier: String? = null
@@ -57,29 +76,30 @@ internal object DiscordAuthRepository : DiscordAuthController {
         if (hasLoaded) return
         hasLoaded = true
         val storedUser = DiscordAuthStorage.loadSession()
-        val storedToken = DiscordAuthStorage.loadToken()
-        if (storedUser == null || storedToken.isNullOrBlank()) {
+        val storedLogin = DiscordAuthStorage.loadLogin()
+        if (storedUser == null || storedLogin == null) {
             _uiState.value = DiscordAuthUiState(rpcEnabled = DiscordAuthStorage.loadRpcEnabled())
             return
         }
-        token = storedToken
+        login = storedLogin
         _uiState.value = DiscordAuthUiState(
             mode = DiscordConnectionMode.CONNECTED,
             rpcEnabled = DiscordAuthStorage.loadRpcEnabled(),
             user = storedUser,
         )
         if (_uiState.value.rpcEnabled) {
-            connectGateway()
+            connectPresence()
         }
     }
 
     override suspend fun refreshUser() {
-        val accountToken = token ?: return
-        val latest = fetchCurrentUser(accountToken) ?: return
-        if (latest != _uiState.value.user) {
-            DiscordAuthStorage.saveSession(accountToken, latest)
-            _uiState.value = _uiState.value.copy(user = latest)
+        val held = login ?: return
+        val current = if (held.isSignIn && held.canShowActivity) {
+            (currentLogin() as? LoginCheck.Ready)?.login ?: return
+        } else {
+            held
         }
+        rememberUser(fetchCurrentUser(current.token) ?: return)
     }
 
     override suspend fun connectWithToken(rawToken: String): Boolean {
@@ -91,18 +111,32 @@ internal object DiscordAuthRepository : DiscordAuthController {
             _uiState.value = _uiState.value.copy(isVerifying = false, error = DiscordAuthError.TOKEN_INVALID)
             return false
         }
-        DiscordAuthStorage.saveSession(trimmed, user)
-        token = trimmed
+        useLogin(DiscordLogin(trimmed), user)
+        return true
+    }
+
+    private fun useLogin(newLogin: DiscordLogin, user: DiscordUser) {
+        gateway?.disconnect()
+        gateway = null
+        activitySession?.stop()
+        activitySession = null
+        externalAssetCache.clear()
+        DiscordAuthStorage.saveSession(newLogin, user)
+        login = newLogin
         _uiState.value = DiscordAuthUiState(
             mode = DiscordConnectionMode.CONNECTED,
-            isVerifying = false,
             rpcEnabled = _uiState.value.rpcEnabled,
             user = user,
         )
-        if (_uiState.value.rpcEnabled) {
-            connectGateway()
-        }
-        return true
+        if (_uiState.value.rpcEnabled) connectPresence()
+    }
+
+    private fun rememberUser(user: DiscordUser) {
+        val held = login ?: return
+        val state = _uiState.value
+        if (state.mode != DiscordConnectionMode.CONNECTED || user == state.user) return
+        DiscordAuthStorage.saveSession(held, user)
+        _uiState.update { it.copy(user = user) }
     }
 
     override fun oAuthAuthorizeUrl(): String? {
@@ -137,7 +171,13 @@ internal object DiscordAuthRepository : DiscordAuthController {
         val state = extractQueryParam(trimmed, "state")
         val error = extractQueryParam(trimmed, "error")
         if (!error.isNullOrBlank()) {
-            _uiState.value = _uiState.value.copy(error = DiscordAuthError.OAUTH_FAILED)
+            _uiState.value = _uiState.value.copy(
+                error = if (error == "invalid_scope") {
+                    DiscordAuthError.OAUTH_NOT_ENABLED
+                } else {
+                    DiscordAuthError.OAUTH_FAILED
+                },
+            )
             clearPendingOAuth()
             return true
         }
@@ -164,29 +204,18 @@ internal object DiscordAuthRepository : DiscordAuthController {
         // Exchange code for token
         _uiState.value = _uiState.value.copy(isVerifying = true, error = null)
         scope.launch {
-            val tokenResult = exchangeCodeForToken(code, verifier)
-            if (tokenResult == null) {
-                _uiState.value = _uiState.value.copy(isVerifying = false, error = DiscordAuthError.OAUTH_FAILED)
-                clearPendingOAuth()
-                return@launch
-            }
+            val newLogin = readLogin(exchangeCode(code, verifier))
             clearPendingOAuth()
-            // Discord OAuth token is Bearer; store with prefix so fetchCurrentUser sends correct header
-            val bearerToken = "Bearer ${tokenResult.trim()}"
-            val user = fetchCurrentUser(bearerToken)
-            if (user == null) {
-                _uiState.value = _uiState.value.copy(isVerifying = false, error = DiscordAuthError.TOKEN_INVALID)
+            if (newLogin == null) {
+                _uiState.value = _uiState.value.copy(isVerifying = false, error = DiscordAuthError.OAUTH_FAILED)
                 return@launch
             }
-            DiscordAuthStorage.saveSession(bearerToken, user)
-            token = bearerToken
-            _uiState.value = DiscordAuthUiState(
-                mode = DiscordConnectionMode.CONNECTED,
-                isVerifying = false,
-                rpcEnabled = _uiState.value.rpcEnabled,
-                user = user,
-            )
-            if (_uiState.value.rpcEnabled) connectGateway()
+            val user = fetchCurrentUser(newLogin.token)
+            if (user == null) {
+                _uiState.value = _uiState.value.copy(isVerifying = false, error = DiscordAuthError.OAUTH_FAILED)
+                return@launch
+            }
+            useLogin(newLogin, user)
         }
         return true
     }
@@ -252,115 +281,260 @@ internal object DiscordAuthRepository : DiscordAuthController {
         return null
     }
 
-    private suspend fun exchangeCodeForToken(code: String, verifier: String): String? {
-        val clientId = DiscordConfig.APP_ID.trim()
-        val body = buildString {
-            append("client_id=").append(urlEncode(clientId))
-            append("&grant_type=authorization_code")
-            append("&code=").append(urlEncode(code))
-            append("&redirect_uri=").append(urlEncode(OAUTH_REDIRECT_URI))
-            append("&code_verifier=").append(urlEncode(verifier))
+    private suspend fun exchangeCode(code: String, verifier: String): DiscordReply = requestToken(
+        "grant_type" to "authorization_code",
+        "code" to code,
+        "redirect_uri" to OAUTH_REDIRECT_URI,
+        "code_verifier" to verifier,
+    )
+
+    private suspend fun requestToken(vararg fields: Pair<String, String>): DiscordReply = httpReply(
+        method = "POST",
+        url = OAUTH_TOKEN_URL,
+        headers = mapOf("Content-Type" to "application/x-www-form-urlencoded"),
+        body = (listOf("client_id" to DiscordConfig.APP_ID.trim()) + fields)
+            .joinToString("&") { (name, value) -> "$name=${urlEncode(value)}" },
+    )
+
+    private fun readLogin(reply: DiscordReply): DiscordLogin? {
+        if (!reply.isSuccess) {
+            log.i { "sign-in token request answered ${reply.status}" }
+            return null
         }
-        val response = runCatching {
-            httpRequestRaw(
-                method = "POST",
-                url = OAUTH_TOKEN_URL,
-                headers = mapOf("Content-Type" to "application/x-www-form-urlencoded"),
+        return runCatching {
+            val answer = json.parseToJsonElement(reply.body).jsonObject
+            val lifetimeMs = (answer["expires_in"]?.jsonPrimitive?.longOrNull ?: 0L) * 1_000L
+            DiscordLogin(
+                token = DiscordLogin.BEARER_PREFIX +
+                    answer.getValue("access_token").jsonPrimitive.content.also { require(it.isNotBlank()) },
+                refreshToken = answer["refresh_token"]?.jsonPrimitive?.content.orEmpty(),
+                expiresAtMs = System.currentTimeMillis() + lifetimeMs,
+            )
+        }.getOrNull()
+    }
+
+    private sealed interface LoginCheck {
+        data class Ready(val login: DiscordLogin) : LoginCheck
+        data class Failed(val reply: DiscordReply) : LoginCheck
+    }
+
+    /**
+     * The login to use now, renewed when it is about to run out or when Discord just turned down
+     * [rejectedToken].
+     */
+    private suspend fun currentLogin(rejectedToken: String? = null): LoginCheck = loginLock.withLock {
+        val held = login ?: return@withLock LoginCheck.Failed(DiscordReply(status = 0))
+        val rejected = held.token == rejectedToken
+        val runsOut = held.expiresAtMs - System.currentTimeMillis() < LOGIN_RENEW_AHEAD_MS
+        if (!held.isSignIn || (!rejected && !runsOut)) return@withLock LoginCheck.Ready(held)
+
+        val reply = requestToken(
+            "grant_type" to "refresh_token",
+            "refresh_token" to held.refreshToken.orEmpty(),
+        )
+        val renewed = readLogin(reply)
+        when {
+            renewed != null -> {
+                // Discord changes the refresh token too, so the new one is saved before it is used.
+                val user = _uiState.value.user
+                if (login === held) {
+                    login = renewed
+                    if (user != null && _uiState.value.mode == DiscordConnectionMode.CONNECTED) {
+                        DiscordAuthStorage.saveSession(renewed, user)
+                    }
+                }
+                LoginCheck.Ready(renewed)
+            }
+            reply.status in 400..499 && reply.status != HTTP_TOO_MANY_REQUESTS ->
+                LoginCheck.Failed(DiscordReply(status = HTTP_UNAUTHORIZED))
+            !rejected && held.expiresAtMs > System.currentTimeMillis() -> LoginCheck.Ready(held)
+            else -> LoginCheck.Failed(DiscordReply(status = 0))
+        }
+    }
+
+    /** One request to Discord's API as the person who signed in. */
+    private suspend fun requestAsPerson(method: String, path: String, body: String): DiscordReply {
+        var rejectedToken: String? = null
+        while (true) {
+            val current = when (val check = currentLogin(rejectedToken)) {
+                is LoginCheck.Ready -> check.login
+                is LoginCheck.Failed -> return check.reply
+            }
+            val reply = httpReply(
+                method = method,
+                url = "$API_BASE$path",
+                headers = buildMap {
+                    put("Authorization", current.token)
+                    if (body.isNotEmpty()) put("Content-Type", "application/json")
+                },
                 body = body,
             )
-        }.getOrNull() ?: return null
-        if (response.status != 200) return null
-        return runCatching {
-            val obj = json.parseToJsonElement(response.body).jsonObject
-            obj["access_token"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+            if (reply.status != HTTP_UNAUTHORIZED || rejectedToken != null) return reply
+            rejectedToken = current.token
+        }
+    }
+
+    private suspend fun httpReply(
+        method: String,
+        url: String,
+        headers: Map<String, String>,
+        body: String,
+    ): DiscordReply {
+        val response = runCatching {
+            httpRequestRaw(method = method, url = url, headers = headers, body = body)
         }.getOrNull()
+        currentCoroutineContext().ensureActive()
+        return if (response == null) DiscordReply(status = 0) else DiscordReply(response.status, response.body)
+    }
+
+    private fun showReply(reply: DiscordReply) {
+        val status = when {
+            reply.isSuccess -> DiscordGatewayStatus.ONLINE
+            reply.isRefused -> DiscordGatewayStatus.SIGN_IN_AGAIN
+            reply.status == 0 || reply.status >= 500 -> DiscordGatewayStatus.ERROR
+            else -> null
+        }
+        if (!reply.isSuccess) log.i { "Discord answered ${reply.status}" }
+        if (status != null) showStatus(status)
+    }
+
+    private fun showStatus(status: DiscordGatewayStatus) {
+        _uiState.update {
+            if (it.mode == DiscordConnectionMode.CONNECTED) it.copy(gatewayStatus = status) else it
+        }
     }
 
     override fun disconnect() {
         DiscordAuthStorage.clearSession()
-        token = null
+        signInCheck?.cancel()
+        watchUpdate?.cancel()
         gateway?.disconnect()
         gateway = null
         externalAssetCache.clear()
+        val endedLogin = login
+        val endedSession = activitySession
+        activitySession = null
         _uiState.value = DiscordAuthUiState(rpcEnabled = _uiState.value.rpcEnabled)
+        scope.launch {
+            // Taking the activity down still needs the login.
+            withTimeoutOrNull(SIGN_OUT_WAIT_MS) { endedSession?.close() }
+            if (login === endedLogin) login = null
+        }
     }
 
     override fun setRpcEnabled(enabled: Boolean) {
         DiscordAuthStorage.saveRpcEnabled(enabled)
         _uiState.value = _uiState.value.copy(rpcEnabled = enabled)
-        if (enabled && token != null) {
-            connectGateway()
+        if (enabled && _uiState.value.mode == DiscordConnectionMode.CONNECTED) {
+            connectPresence()
         } else if (!enabled) {
-            gateway?.clearPresence()
+            clearWatching()
         }
     }
 
     override fun updateWatching(activity: DiscordWatchingActivity) {
-        if (token == null || !_uiState.value.rpcEnabled) return
-        scope.launch(Dispatchers.IO) {
-            val largeImage = activity.imageUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                registerExternalAsset(url)
-            }
-            val badge = if (largeImage != null) registerExternalAsset(DISCORD_BADGE_URL) else null
-            val presence = buildJsonObject {
-                put("since", 0)
-                put(
-                    "activities",
-                    JsonArray(
-                        listOf(
-                            buildDiscordWatchingActivity(
-                                activity = activity,
-                                applicationId = DiscordConfig.APP_ID,
-                                largeImageKey = largeImage,
-                                startEpochMs = activity.positionMs.takeIf { it > 0L }
-                                    ?.let { System.currentTimeMillis() - it },
-                                smallImageKey = badge,
-                            ),
-                        ),
-                    ),
+        val state = _uiState.value
+        if (state.mode != DiscordConnectionMode.CONNECTED || !state.rpcEnabled) return
+        val isSignIn = login?.isSignIn ?: return
+        watchUpdate?.cancel()
+        watchUpdate = scope.launch(Dispatchers.IO) {
+            val largeImage = activity.imageUrl?.takeIf { it.isNotBlank() }?.let { url -> imageKey(url, isSignIn) }
+            val badge = if (largeImage != null) imageKey(DISCORD_BADGE_URL, isSignIn) else null
+            val watching = buildDiscordWatchingActivity(
+                activity = activity,
+                applicationId = DiscordConfig.APP_ID,
+                largeImageKey = largeImage,
+                startEpochMs = activity.positionMs.takeIf { it > 0L }
+                    ?.let { System.currentTimeMillis() - it },
+                smallImageKey = badge,
+                platform = "android".takeIf { isSignIn },
+            )
+            ensureActive()
+            if (isSignIn) {
+                activitySession?.show(watching)
+            } else {
+                gateway?.setPresence(
+                    buildJsonObject {
+                        put("since", 0)
+                        put("activities", JsonArray(listOf(watching)))
+                        put("status", "online")
+                        put("afk", false)
+                    },
                 )
-                put("status", "online")
-                put("afk", false)
             }
-            gateway?.setPresence(presence)
         }
     }
 
     override fun clearWatching() {
-        if (token == null) return
+        watchUpdate?.cancel()
+        activitySession?.clear()
         gateway?.clearPresence()
     }
 
-    private fun connectGateway() {
-        val accountToken = token ?: return
+    private fun connectPresence() {
+        val current = login ?: return
+        when {
+            !current.isSignIn -> connectGateway(current.token)
+            // Signed in before the app asked for enough, so Discord would only turn it down.
+            !current.canShowActivity -> showStatus(DiscordGatewayStatus.SIGN_IN_AGAIN)
+            else -> {
+                val session = activitySession ?: DiscordActivitySession(
+                    scope = scope,
+                    post = { path, body -> requestAsPerson("POST", path, body.toString()) },
+                    onReply = ::showReply,
+                    saveSessionToken = DiscordAuthStorage::saveActivitySession,
+                    leftoverSessionToken = DiscordAuthStorage.loadActivitySession(),
+                ).also { activitySession = it }
+                session.start()
+                checkSignIn()
+            }
+        }
+    }
+
+    /** Asks Discord once whether the login is good, and again only while Discord can't be reached. */
+    private fun checkSignIn() {
+        signInCheck?.cancel()
+        signInCheck = scope.launch {
+            showStatus(DiscordGatewayStatus.CONNECTING)
+            var waitMs = 5_000L
+            while (true) {
+                val reply = requestAsPerson("GET", "/users/@me", "")
+                showReply(reply)
+                if (reply.isSuccess) readUser(reply)?.let(::rememberUser)
+                if (reply.isSuccess || reply.isRefused) return@launch
+                if (reply.status in 400..499) showStatus(DiscordGatewayStatus.ERROR)
+                delay(waitMs)
+                waitMs = (waitMs * 2).coerceAtMost(5 * 60 * 1_000L)
+            }
+        }
+    }
+
+    private fun connectGateway(accountToken: String) {
         val client = synchronized(this) {
             gateway ?: DiscordGatewayClient(scope) { status ->
-                _uiState.value = _uiState.value.copy(gatewayStatus = status)
+                showStatus(status)
             }.also { gateway = it }
         }
         client.connect(accountToken)
     }
 
-    private suspend fun fetchCurrentUser(accountToken: String): DiscordUser? {
-        return fetchDiscordUser(accountToken, "@me")
-    }
+    private suspend fun fetchCurrentUser(authorization: String): DiscordUser? = readUser(
+        httpReply(
+            method = "GET",
+            url = "$API_BASE/users/@me",
+            headers = mapOf("Authorization" to authorization),
+            body = "",
+        ),
+    )
 
-    private suspend fun fetchDiscordUser(accountToken: String, userId: String): DiscordUser? {
-        val response = runCatching {
-            httpRequestRaw(
-                method = "GET",
-                url = "$API_BASE/users/$userId",
-                headers = mapOf("Authorization" to accountToken),
-                body = "",
-            )
-        }.getOrNull() ?: return null
-        if (response.status != 200) return null
+    private fun readUser(reply: DiscordReply): DiscordUser? {
+        if (reply.status != 200) return null
         return runCatching {
-            payloadAsUser(json.parseToJsonElement(response.body).jsonObject)
+            payloadAsUser(json.parseToJsonElement(reply.body).jsonObject)
         }.getOrNull()
     }
 
-    private fun payloadAsUser(payload: kotlinx.serialization.json.JsonObject): DiscordUser {
+    private fun payloadAsUser(payload: JsonObject): DiscordUser {
         val id = payload["id"]?.jsonPrimitive?.content.orEmpty()
         val username = payload["username"]?.jsonPrimitive?.content.orEmpty()
         val globalName = payload["global_name"]?.jsonPrimitive?.content
@@ -376,28 +550,28 @@ internal object DiscordAuthRepository : DiscordAuthController {
         )
     }
 
+    /**
+     * What to send as the activity's large or small image. For someone who signed in, Discord also
+     * takes the address itself and copies the picture, so that is the way out when registering fails.
+     */
+    private suspend fun imageKey(url: String, isSignIn: Boolean): String? =
+        registerExternalAsset(url) ?: url.takeIf { isSignIn && it.length <= MAX_IMAGE_ADDRESS_LENGTH }
+
     /** Register a remote image so it can be shown as the activity's large or small image. */
     private suspend fun registerExternalAsset(url: String): String? {
         val appId = DiscordConfig.APP_ID
-        val accountToken = token
-        if (appId.isBlank() || accountToken == null) return null
+        if (appId.isBlank()) return null
         externalAssetCache[url]?.let { return it }
-        val response = runCatching {
-            httpRequestRaw(
-                method = "POST",
-                url = "$API_BASE/applications/$appId/external-assets",
-                headers = mapOf(
-                    "Authorization" to accountToken,
-                    "Content-Type" to "application/json",
-                ),
-                body = buildJsonObject {
-                    put("urls", JsonArray(listOf(JsonPrimitive(url))))
-                }.toString(),
-            )
-        }.getOrNull() ?: return null
-        if (response.status != 200) return null
+        val reply = requestAsPerson(
+            method = "POST",
+            path = "/applications/$appId/external-assets",
+            body = buildJsonObject {
+                put("urls", JsonArray(listOf(JsonPrimitive(url))))
+            }.toString(),
+        )
+        if (reply.status != 200) return null
         val assetPath = runCatching {
-            json.parseToJsonElement(response.body)
+            json.parseToJsonElement(reply.body)
                 .jsonArray.firstOrNull()?.jsonObject?.get("external_asset_path")
                 ?.jsonPrimitive?.content
         }.getOrNull() ?: return null
@@ -406,4 +580,10 @@ internal object DiscordAuthRepository : DiscordAuthController {
         log.i { "registered external asset" }
         return key
     }
+
+    private const val LOGIN_RENEW_AHEAD_MS = 60 * 60 * 1_000L
+    private const val SIGN_OUT_WAIT_MS = 10_000L
+    private const val MAX_IMAGE_ADDRESS_LENGTH = 300
+    private const val HTTP_UNAUTHORIZED = 401
+    private const val HTTP_TOO_MANY_REQUESTS = 429
 }

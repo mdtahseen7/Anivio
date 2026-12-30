@@ -61,6 +61,7 @@ import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.discord.DiscordAuth
+import com.nuvio.app.features.discord.DiscordAuthError
 import com.nuvio.app.features.discord.DiscordAuthUiState
 import com.nuvio.app.features.discord.DiscordConnectionMode
 import com.nuvio.app.features.discord.DiscordGatewayStatus
@@ -78,9 +79,14 @@ import nuvio.composeapp.generated.resources.discord_disconnect_title
 import nuvio.composeapp.generated.resources.discord_gateway_error
 import nuvio.composeapp.generated.resources.discord_gateway_offline
 import nuvio.composeapp.generated.resources.discord_gateway_online
+import nuvio.composeapp.generated.resources.discord_gateway_sign_in_again
 import nuvio.composeapp.generated.resources.discord_gateway_status_label
 import nuvio.composeapp.generated.resources.discord_rich_presence_title
 import nuvio.composeapp.generated.resources.discord_rich_presence_description
+import nuvio.composeapp.generated.resources.discord_sign_in
+import nuvio.composeapp.generated.resources.discord_sign_in_again_description
+import nuvio.composeapp.generated.resources.discord_sign_in_failed
+import nuvio.composeapp.generated.resources.discord_sign_in_not_enabled
 import nuvio.composeapp.generated.resources.discord_token_dialog_description
 import nuvio.composeapp.generated.resources.discord_token_dialog_failed
 import nuvio.composeapp.generated.resources.discord_token_dialog_title
@@ -177,6 +183,10 @@ internal fun DiscordConnectionCard(
                         uiState = uiState,
                     )
                     DiscordRichPresenceToggleRow(uiState = uiState)
+                    if (uiState.gatewayStatus == DiscordGatewayStatus.SIGN_IN_AGAIN) {
+                        DiscordSignInButton(uiState = uiState)
+                        DiscordErrorText(uiState = uiState)
+                    }
                     TextButton(
                         onClick = { showDisconnectDialog = true },
                         colors = ButtonDefaults.textButtonColors(
@@ -193,34 +203,7 @@ internal fun DiscordConnectionCard(
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.82f),
                     )
-                    val uriHandler = LocalUriHandler.current
-                    val scope = rememberCoroutineScope()
-                    Button(
-                        onClick = {
-                            val url = DiscordAuth.oAuthAuthorizeUrl()
-                            if (url != null) {
-                                runCatching { uriHandler.openUri(url) }
-                            }
-                        },
-                        enabled = !uiState.isVerifying,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color.White,
-                            contentColor = Color(0xFF171717),
-                            disabledContainerColor = Color.White.copy(alpha = 0.34f),
-                        ),
-                    ) {
-                        if (uiState.isVerifying) {
-                            NuvioLoadingIndicator(
-                                color = Color(0xFF171717),
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                        }
-                        Text(text = "Sign in with Discord")
-                    }
+                    DiscordSignInButton(uiState = uiState)
                     OutlinedButton(
                         onClick = { showTokenDialog = true },
                         enabled = !uiState.isVerifying,
@@ -233,16 +216,7 @@ internal fun DiscordConnectionCard(
                     ) {
                         Text(text = "Enter token manually")
                     }
-                    uiState.error?.let {
-                        Text(
-                            text = when (it) {
-                                com.nuvio.app.features.discord.DiscordAuthError.MISSING_CLIENT_ID -> "Discord client not configured"
-                                else -> stringResource(Res.string.discord_token_dialog_failed)
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFFF6B6B),
-                        )
-                    }
+                    DiscordErrorText(uiState = uiState)
                 }
             }
         }
@@ -267,6 +241,52 @@ internal fun DiscordConnectionCard(
             onDismiss = { showDisconnectDialog = false },
         )
     }
+}
+
+@Composable
+private fun DiscordSignInButton(uiState: DiscordAuthUiState) {
+    val uriHandler = LocalUriHandler.current
+    Button(
+        onClick = {
+            val url = DiscordAuth.oAuthAuthorizeUrl()
+            if (url != null) {
+                runCatching { uriHandler.openUri(url) }
+            }
+        },
+        enabled = !uiState.isVerifying,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = Color.White,
+            contentColor = Color(0xFF171717),
+            disabledContainerColor = Color.White.copy(alpha = 0.34f),
+        ),
+    ) {
+        if (uiState.isVerifying) {
+            NuvioLoadingIndicator(
+                color = Color(0xFF171717),
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(text = stringResource(Res.string.discord_sign_in))
+    }
+}
+
+@Composable
+private fun DiscordErrorText(uiState: DiscordAuthUiState) {
+    val error = uiState.error ?: return
+    Text(
+        text = when (error) {
+            DiscordAuthError.MISSING_CLIENT_ID -> "Discord client not configured"
+            DiscordAuthError.OAUTH_FAILED -> stringResource(Res.string.discord_sign_in_failed)
+            DiscordAuthError.OAUTH_NOT_ENABLED -> stringResource(Res.string.discord_sign_in_not_enabled)
+            else -> stringResource(Res.string.discord_token_dialog_failed)
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = Color(0xFFFF6B6B),
+    )
 }
 
 @Composable
@@ -301,7 +321,13 @@ private fun DiscordConnectedIdentity(uiState: DiscordAuthUiState) {
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = stringResource(Res.string.discord_connected_description),
+                text = stringResource(
+                    if (uiState.gatewayStatus == DiscordGatewayStatus.SIGN_IN_AGAIN) {
+                        Res.string.discord_sign_in_again_description
+                    } else {
+                        Res.string.discord_connected_description
+                    },
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = Color.White.copy(alpha = 0.76f),
             )
@@ -361,12 +387,13 @@ private fun DiscordStatusChip(gatewayStatus: DiscordGatewayStatus) {
             DiscordGatewayStatus.CONNECTING -> Res.string.discord_gateway_status_label
             DiscordGatewayStatus.ERROR -> Res.string.discord_gateway_error
             DiscordGatewayStatus.OFFLINE -> Res.string.discord_gateway_offline
+            DiscordGatewayStatus.SIGN_IN_AGAIN -> Res.string.discord_gateway_sign_in_again
         },
     )
     val dotColor = when (gatewayStatus) {
         DiscordGatewayStatus.ONLINE -> Color(0xFF3BA55D)
         DiscordGatewayStatus.CONNECTING -> Color(0xFFFAA61A)
-        DiscordGatewayStatus.ERROR -> Color(0xFFED4245)
+        DiscordGatewayStatus.ERROR, DiscordGatewayStatus.SIGN_IN_AGAIN -> Color(0xFFED4245)
         DiscordGatewayStatus.OFFLINE -> Color(0xFF747F8D)
     }
     Surface(
