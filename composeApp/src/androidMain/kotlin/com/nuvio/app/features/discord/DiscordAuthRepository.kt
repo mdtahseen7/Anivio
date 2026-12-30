@@ -30,7 +30,7 @@ internal object DiscordAuthRepository : DiscordAuthController {
     private const val API_BASE = "https://discord.com/api/v9"
     private const val OAUTH_AUTHORIZE_URL = "https://discord.com/oauth2/authorize"
     private const val OAUTH_TOKEN_URL = "https://discord.com/api/oauth2/token"
-    private const val OAUTH_REDIRECT_URI = "nuvio://auth/discord"
+    private const val OAUTH_REDIRECT_URI = "anivio://auth/discord"
     private const val OAUTH_SCOPE = "identify"
     private const val OAUTH_STATE_BYTES = 16
     private const val OAUTH_VERIFIER_BYTES = 32

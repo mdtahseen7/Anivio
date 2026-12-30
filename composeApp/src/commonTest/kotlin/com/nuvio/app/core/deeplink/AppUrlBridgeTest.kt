@@ -232,6 +232,7 @@ class AppUrlBridgeTest {
     fun `does not treat reserved auth link as addon install`() {
         assertNull(parseAppDeepLink("nuvio://auth/trakt?code=abc"))
         assertNull(parseAppDeepLink("anivio://auth/trakt?code=abc"))
+        assertNull(parseAppDeepLink("anivio://auth/discord?code=abc&state=xyz"))
         assertNull(parseAppDeepLink("anivio://auth/anilist#access_token=abc"))
     }
 
