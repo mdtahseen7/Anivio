@@ -39,6 +39,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.format.formatReleaseDateForDisplay
+import com.nuvio.app.core.network.NetworkStatusRepository
+import com.nuvio.app.core.sync.SyncManager
 import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioSurfaceCard
@@ -52,12 +55,15 @@ import com.nuvio.app.features.mal.MalAuthSettings
 import com.nuvio.app.features.mal.MalConnectionMode
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.profiles.ProfileEditScreen
-import com.nuvio.app.features.profiles.AvatarRepository
 import com.nuvio.app.features.anilist.AniListStatisticsRepository
-import com.nuvio.app.features.profile.ProfileShareSettingsRepository
-import com.nuvio.app.features.profile.ProfileShareSheet
+import com.nuvio.app.features.profile.ProfileShareScreen
 import com.nuvio.app.features.profile.ProfileStatsRepository
+import com.nuvio.app.features.profiles.NuvioProfile
+import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import kotlinx.coroutines.launch
+import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
 import nuvio.composeapp.generated.resources.compose_settings_page_account
@@ -78,6 +84,17 @@ import nuvio.composeapp.generated.resources.settings_account_status_anonymous
 import nuvio.composeapp.generated.resources.settings_account_status_signed_in
 import nuvio.composeapp.generated.resources.profile_edit_edit_title
 import nuvio.composeapp.generated.resources.settings_account_share_profile
+import nuvio.composeapp.generated.resources.settings_account_sync
+import nuvio.composeapp.generated.resources.settings_account_sync_in_progress
+import nuvio.composeapp.generated.resources.settings_account_sync_incomplete
+import nuvio.composeapp.generated.resources.settings_account_sync_last
+import nuvio.composeapp.generated.resources.settings_account_sync_last_value
+import nuvio.composeapp.generated.resources.settings_account_sync_no_completion
+import nuvio.composeapp.generated.resources.settings_account_sync_pending
+import nuvio.composeapp.generated.resources.settings_account_sync_pending_loading
+import nuvio.composeapp.generated.resources.settings_account_sync_profile_loading
+import nuvio.composeapp.generated.resources.settings_account_sync_sign_in
+import nuvio.composeapp.generated.resources.settings_account_sync_waiting_for_connection
 import org.jetbrains.compose.resources.stringResource
 
 internal fun LazyListScope.accountSettingsContent(
@@ -114,7 +131,8 @@ private fun AccountSettingsBody(
     var isDeletingAccount by remember { mutableStateOf(false) }
     var deleteErrorMessage by remember { mutableStateOf<String?>(null) }
     val deleteAccountFallbackMessage = stringResource(Res.string.auth_account_deletion_failed)
-    val canDeleteAccount = AppFeaturePolicy.accountDeletionEnabled && authState is AuthState.Authenticated
+    val canDeleteAccount = AppFeaturePolicy.accountDeletionEnabled &&
+        (authState as? AuthState.Authenticated)?.isAnonymous == false
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         NuvioSurfaceCard {
@@ -144,7 +162,7 @@ private fun AccountSettingsBody(
                             value = email,
                         )
                     }
-                    profileState.activeProfile?.takeIf { it.name.isNotBlank() }?.let { profile ->
+                    profileState.activeProfile?.takeIf { state.isAnonymous && it.name.isNotBlank() }?.let { profile ->
                         Spacer(modifier = Modifier.height(8.dp))
                         AccountInfoRow(
                             label = stringResource(Res.string.settings_account_profile),
@@ -176,6 +194,11 @@ private fun AccountSettingsBody(
                 }
             }
         }
+
+        AccountSyncCard(
+            userId = (authState as? AuthState.Authenticated)?.takeUnless { it.isAnonymous }?.userId,
+            profile = profileState.activeProfile,
+        )
 
         if (profileState.activeProfile != null) {
             NuvioSurfaceCard {
@@ -231,12 +254,8 @@ private fun AccountSettingsBody(
         }
     }
     if (shareProfile && currentProfile != null) {
-        val avatars by AvatarRepository.avatars.collectAsStateWithLifecycle()
-        val shareSettings by ProfileShareSettingsRepository.settings.collectAsStateWithLifecycle()
         val stats by ProfileStatsRepository.uiState.collectAsStateWithLifecycle()
         LaunchedEffect(currentProfile.profileIndex) {
-            AvatarRepository.refreshAvatars()
-            ProfileShareSettingsRepository.ensureLoaded()
             ProfileStatsRepository.start()
             AniListStatisticsRepository.refresh()
         }
@@ -245,20 +264,10 @@ private fun AccountSettingsBody(
             properties = DialogProperties(usePlatformDefaultWidth = false),
         ) {
             Surface(
-                modifier = Modifier.widthIn(max = 568.dp).fillMaxWidth(0.95f),
+                modifier = Modifier.widthIn(max = 568.dp).fillMaxWidth(0.95f).fillMaxHeight(0.9f),
                 shape = MaterialTheme.nuvio.shapes.card,
             ) {
-                Column(Modifier.fillMaxHeight(0.9f).verticalScroll(rememberScrollState())) {
-                    ProfileShareSheet(
-                        stats = stats.stats,
-                        profile = currentProfile,
-                        avatars = avatars,
-                        aniListAuth = aniListAuth,
-                        malAuth = malAuth,
-                        settings = shareSettings,
-                        onDismiss = { shareProfile = false },
-                    )
-                }
+                ProfileShareScreen(stats = stats.stats, onBack = { shareProfile = false })
             }
         }
     }
@@ -306,6 +315,72 @@ private fun AccountSettingsBody(
             }
         },
     )
+}
+
+@Composable
+private fun AccountSyncCard(
+    userId: String?,
+    profile: NuvioProfile?,
+) {
+    val syncingProfileId by SyncManager.syncingProfileId.collectAsStateWithLifecycle()
+    val syncReports by SyncManager.profileSyncReports.collectAsStateWithLifecycle()
+    val uploadQueue by WatchProgressRepository.uploadQueue.collectAsStateWithLifecycle()
+    val network by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
+
+    NuvioSurfaceCard {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = stringResource(Res.string.settings_account_sync),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            when {
+                userId == null -> Text(stringResource(Res.string.settings_account_sync_sign_in))
+                profile == null -> Text(stringResource(Res.string.settings_account_sync_profile_loading))
+                else -> {
+                    val profileId = profile.profileIndex
+                    val syncKey = SyncManager.profileSyncKey(userId, profile)
+                    val report = syncReports[syncKey]
+                    val lastSync = report?.lastSuccessfulSyncEpochMs ?: remember(syncKey) {
+                        SyncManager.lastProfileSyncEpochMs(userId, profile)
+                    }
+                    val pendingCount = uploadQueue?.takeIf { it.profileId == profileId }?.pendingCount
+                    AccountInfoRow(label = stringResource(Res.string.settings_account_profile), value = profile.name)
+                    AccountInfoRow(
+                        label = stringResource(Res.string.settings_account_sync_last),
+                        value = lastSync?.let { formatAccountSyncTime(it) }
+                            ?: stringResource(Res.string.settings_account_sync_no_completion),
+                    )
+                    AccountInfoRow(
+                        label = stringResource(Res.string.settings_account_sync_pending),
+                        value = pendingCount?.toString()
+                            ?: stringResource(Res.string.settings_account_sync_pending_loading),
+                    )
+                    val status = when {
+                        syncingProfileId == profileId -> Res.string.settings_account_sync_in_progress
+                        network.isOfflineLike -> Res.string.settings_account_sync_waiting_for_connection
+                        report?.lastAttemptIncomplete == true -> Res.string.settings_account_sync_incomplete
+                        else -> null
+                    }
+                    status?.let {
+                        Text(
+                            text = stringResource(it),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun formatAccountSyncTime(epochMs: Long): String {
+    val local = Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(TimeZone.currentSystemDefault())
+    val date = remember(local.date) { formatReleaseDateForDisplay(local.date.toString()) }
+    val time = "${local.time.hour.toString().padStart(2, '0')}:${local.time.minute.toString().padStart(2, '0')}"
+    return stringResource(Res.string.settings_account_sync_last_value, date, time)
 }
 
 @Composable

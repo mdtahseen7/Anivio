@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.DataUsage
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Groups
@@ -81,7 +82,6 @@ internal fun LazyListScope.settingsRootContent(
     onAppearanceClick: () -> Unit,
     onLayoutClick: () -> Unit,
     onDownloadsClick: (() -> Unit)? = null,
-    onWatchPartyClick: (() -> Unit)? = null,
     onAdvancedClick: () -> Unit,
     onNotificationsClick: () -> Unit,
     onContentDiscoveryClick: () -> Unit,
@@ -93,7 +93,8 @@ internal fun LazyListScope.settingsRootContent(
     onCheckForUpdatesClick: (() -> Unit)? = null,
     onTestUpdateBannerClick: (() -> Unit)? = null,
     onAccountClick: () -> Unit,
-    onSwitchProfileClick: (() -> Unit)? = null,
+    dataSaverEnabled: Boolean = false,
+    onDataSaverChanged: (Boolean) -> Unit = {},
     showNotificationsEntry: Boolean = true,
     showAccountSection: Boolean = true,
     showGeneralSection: Boolean = true,
@@ -102,6 +103,7 @@ internal fun LazyListScope.settingsRootContent(
     showAttribution: Boolean = true,
     showAboutPage: Boolean = true,
 ) {
+    // Switching profile and starting a Watch party are at the top of the page.
     if (showAccountSection) {
         item {
             SettingsSection(
@@ -116,29 +118,6 @@ internal fun LazyListScope.settingsRootContent(
                         isTablet = isTablet,
                         onClick = onAccountClick,
                     )
-                    if (onSwitchProfileClick != null) {
-                        SettingsGroupDivider(isTablet)
-                        SettingsNavigationRow(
-                            title = stringResource(Res.string.compose_settings_root_switch_profile_title),
-                            description = stringResource(Res.string.compose_settings_root_switch_profile_description),
-                            icon = Icons.Rounded.People,
-                            isTablet = isTablet,
-                            onClick = onSwitchProfileClick,
-                        )
-                    }
-                    if (onWatchPartyClick != null) {
-                        val watchPartyAvailable by PartyRepository.available.collectAsStateWithLifecycle()
-                        if (watchPartyAvailable) {
-                            SettingsGroupDivider(isTablet)
-                            SettingsNavigationRow(
-                                title = stringResource(Res.string.party_title),
-                                description = stringResource(Res.string.party_settings_description),
-                                icon = Icons.Rounded.Groups,
-                                isTablet = isTablet,
-                                onClick = onWatchPartyClick,
-                            )
-                        }
-                    }
                 }
             }
         }
@@ -229,6 +208,15 @@ internal fun LazyListScope.settingsRootContent(
                         IncognitoModeRepository.setEnabled(enabled)
                         NuvioToastController.show(if (enabled) enabledMessage else disabledMessage)
                     },
+                )
+                SettingsGroupDivider(isTablet)
+                SettingsSwitchRow(
+                    title = "Data saver",
+                    description = "Use smaller artwork and less video data, and skip episode preloading where supported.",
+                    icon = Icons.Rounded.DataUsage,
+                    checked = dataSaverEnabled,
+                    isTablet = isTablet,
+                    onCheckedChange = onDataSaverChanged,
                 )
             }
         }

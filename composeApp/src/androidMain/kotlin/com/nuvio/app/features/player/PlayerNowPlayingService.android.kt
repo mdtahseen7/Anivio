@@ -129,11 +129,7 @@ private object PlayerNowPlayingServiceController {
                 .setAction(ACTION_START_FOREGROUND)
                 .putExtra(EXTRA_START_NOTIFICATION, command.notification)
             val started = runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    command.context.startForegroundService(intent)
-                } else {
-                    command.context.startService(intent)
-                }
+                startPlaybackService(command.context, intent)
             }.onFailure { error ->
                 Log.w(NOW_PLAYING_TAG, "Unable to start playback service", error)
             }.isSuccess
@@ -151,6 +147,12 @@ private object PlayerNowPlayingServiceController {
         }
     }
 
+    private fun startPlaybackService(context: Context, intent: Intent) = startServicePreferringNormalStart(
+        foregroundStartAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O,
+        start = { context.startService(intent) },
+        startForeground = { context.startForegroundService(intent) },
+    )
+
     private fun hideNow(command: PlayerNowPlayingServiceCommand.Hide) {
         if (PlayerNowPlayingServiceState.notification != null) return
         startRequested.set(false)
@@ -165,6 +167,24 @@ private object PlayerNowPlayingServiceController {
         }.onFailure { error ->
             Log.w(NOW_PLAYING_TAG, "Unable to hide playback notification", error)
         }
+    }
+}
+
+/**
+ * Starts a service normally while the app is in the foreground. After a foreground start, Android closes
+ * the app when the service is stopped (or slow) before it shows its notification, so that start is only
+ * used when a normal one isn't allowed because the app is in the background.
+ */
+internal fun startServicePreferringNormalStart(
+    foregroundStartAvailable: Boolean,
+    start: () -> Unit,
+    startForeground: () -> Unit,
+) {
+    try {
+        start()
+    } catch (error: IllegalStateException) {
+        if (!foregroundStartAvailable) throw error
+        startForeground()
     }
 }
 

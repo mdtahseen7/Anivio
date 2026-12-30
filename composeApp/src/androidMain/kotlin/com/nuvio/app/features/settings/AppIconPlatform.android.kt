@@ -4,9 +4,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import com.nuvio.app.features.widget.HomeWidgetPlatform
 
 internal actual object AppIconPlatform {
-    actual val isSupported: Boolean = true
     actual val requiresCloseConfirmation: Boolean = true
 
     private const val launcherPackage = "com.nuvio.app.launcher"
@@ -29,15 +29,16 @@ internal actual object AppIconPlatform {
 
     fun currentLauncherIconResource(context: Context): Int {
         val option = AppIconOption.fromPlatformName(currentIconName(context))
-        val resourceName = if (option == AppIconOption.ORIGINAL) {
-            "ic_launcher"
-        } else {
-            "ic_launcher_${option.key}"
+        val resourceName = when (option) {
+            AppIconOption.ANIVIO -> "ic_launcher_anivio"
+            AppIconOption.AV -> "ic_launcher_av"
+            AppIconOption.ORIGINAL -> "ic_launcher"
+            else -> "ic_launcher_${option.key}"
         }
         return context.resources
             .getIdentifier(resourceName, "mipmap", context.packageName)
             .takeIf { it != 0 }
-            ?: com.nuvio.app.R.mipmap.ic_launcher
+            ?: com.nuvio.app.R.mipmap.ic_launcher_anivio
     }
 
     fun currentLauncherComponent(context: Context): ComponentName {
@@ -110,7 +111,7 @@ internal actual object AppIconPlatform {
                     )
                 }
             }
-        }.isSuccess
+        }.isSuccess.also { HomeWidgetPlatform.onAppIconChanged() }
     }
 
     private fun component(context: Context, className: String): ComponentName =

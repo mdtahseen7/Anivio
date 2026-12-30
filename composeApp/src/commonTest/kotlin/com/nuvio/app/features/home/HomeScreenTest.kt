@@ -29,70 +29,46 @@ import kotlin.test.assertTrue
 class HomeScreenTest {
 
     @Test
-    fun `home remains loading while initial addon manifests are pending`() {
-        assertTrue(
-            shouldShowInitialHomeLoading(
-                hasRenderableHomeRows = false,
-                addonManifestsLoading = true,
-                homeCatalogLoading = false,
-            ),
-        )
-    }
-
-    @Test
-    fun `home does not show loading over rows or a terminal empty state`() {
-        assertFalse(
-            shouldShowInitialHomeLoading(
-                hasRenderableHomeRows = true,
-                addonManifestsLoading = true,
-                homeCatalogLoading = true,
-            ),
-        )
-        assertFalse(
-            shouldShowInitialHomeLoading(
-                hasRenderableHomeRows = false,
-                addonManifestsLoading = false,
-                homeCatalogLoading = false,
-            ),
-        )
-    }
-
-    @Test
-    fun `home collapses hero space for terminal empty content`() {
-        assertFalse(
-            shouldShowHomeHeroSlot(
-                heroEnabled = true,
-                hasHeroItems = false,
-                isResolvingHeroSources = false,
-                hasRenderableHomeRows = false,
-            ),
-        )
-        assertTrue(
-            shouldShowHomeHeroSlot(
-                heroEnabled = true,
-                hasHeroItems = false,
-                isResolvingHeroSources = true,
-                hasRenderableHomeRows = false,
-            ),
-        )
-    }
-
-    @Test
-    fun `home trakt continue watching candidate limits match TV`() {
+    fun `home continue watching keeps its display limit`() {
         assertEquals(300, HomeContinueWatchingMaxRecentProgressItems)
-        assertEquals(32, HomeNextUpInitialResolutionLimit)
     }
 
     @Test
-    fun `home next up resolution keeps candidates beyond initial limit for background resolution`() {
+    fun `home resolves only the first page of uncached next up candidates on launch`() {
         val candidates = (1..35).map { index -> completedSeriesCandidate(index) }
 
-        val plan = planHomeNextUpResolutionCandidates(candidates)
+        val plan = planHomeNextUpResolutionCandidates(candidates, 1, emptySet(), emptySet())
 
-        assertEquals(HomeNextUpInitialResolutionLimit, plan.initialCandidates.size)
-        assertEquals(3, plan.deferredCandidates.size)
-        assertEquals("show-1", plan.initialCandidates.first().content.id)
-        assertEquals("show-33", plan.deferredCandidates.first().content.id)
+        assertEquals((1..6).map { "show-$it" }, plan.candidates.map { it.content.id })
+        assertTrue(plan.hasMore)
+    }
+
+    @Test
+    fun `cached first page does not trigger requests for offscreen next up cards`() {
+        val candidates = (1..15).map { index -> completedSeriesCandidate(index) }
+        val cached = (1..8).map { "show-$it" }.toSet()
+
+        val initial = planHomeNextUpResolutionCandidates(candidates, 1, cached, emptySet())
+        assertTrue(initial.candidates.isEmpty())
+        assertTrue(initial.hasMore)
+
+        val next = planHomeNextUpResolutionCandidates(candidates, 2, cached, emptySet())
+        assertEquals((9..14).map { "show-$it" }, next.candidates.map { it.content.id })
+        assertTrue(next.hasMore)
+    }
+
+    @Test
+    fun `requesting more next up cards does not resolve previous results again`() {
+        val candidates = (1..10).map { index -> completedSeriesCandidate(index) }
+        val resolved = (1..6).map { "show-$it" }.toSet() - "show-3"
+
+        val retry = planHomeNextUpResolutionCandidates(candidates, 1, emptySet(), resolved)
+        assertEquals(listOf("show-3"), retry.candidates.map { it.content.id })
+        assertTrue(retry.hasMore)
+
+        val next = planHomeNextUpResolutionCandidates(candidates, 2, emptySet(), resolved)
+        assertEquals(listOf("show-3", "show-7", "show-8", "show-9", "show-10"), next.candidates.map { it.content.id })
+        assertFalse(next.hasMore)
     }
 
     @Test
@@ -122,7 +98,7 @@ class HomeScreenTest {
         )
 
         assertEquals(listOf("tt0944947:1:4", "movie-1"), result.map(ContinueWatchingItem::videoId))
-        assertEquals("S1 E4 • Cripples, Bastards, and Broken Things", result.first().subtitle)
+        assertEquals("S1E4 • Cripples, Bastards, and Broken Things", result.first().subtitle)
     }
 
     @Test
@@ -145,7 +121,7 @@ class HomeScreenTest {
         )
 
         assertEquals(1, result.size)
-        assertEquals("S1 E5 • The Wolf and the Lion", result.single().subtitle)
+        assertEquals("S1E5 • The Wolf and the Lion", result.single().subtitle)
     }
 
     @Test
@@ -195,7 +171,7 @@ class HomeScreenTest {
         )
 
         assertEquals(listOf("show:1:4"), result.map(ContinueWatchingItem::videoId))
-        assertEquals("S1 E4 • Current", result.single().subtitle)
+        assertEquals("S1E4 • Current", result.single().subtitle)
     }
 
     @Test
@@ -738,7 +714,6 @@ class HomeScreenTest {
 
         assertEquals(setOf("show", "deferred"), result.keys)
         assertEquals("show:1:3", result.getValue("show").second.videoId)
-        assertEquals("Next Up • S1E3 • Live", result.getValue("show").second.subtitle)
         assertEquals("https://example.test/cached-show.jpg", result.getValue("show").second.imageUrl)
         assertEquals("deferred:1:2", result.getValue("deferred").second.videoId)
     }

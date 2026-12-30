@@ -2,6 +2,7 @@ package com.nuvio.app.features.watched
 
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.details.isAvailableByDate
 import com.nuvio.app.features.details.normalizeSeasonNumber
 import com.nuvio.app.features.details.sortedPlayableEpisodes
 import com.nuvio.app.features.watching.domain.WatchingContentRef
@@ -101,5 +102,5 @@ private fun MetaVideo.toDomainReleasedEpisode(): WatchingReleasedEpisode =
         title = title,
         thumbnail = thumbnail,
         releasedDate = released,
-        available = available,
+        available = isAvailableByDate,
     )

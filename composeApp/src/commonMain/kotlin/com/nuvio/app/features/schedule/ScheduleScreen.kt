@@ -2,19 +2,8 @@ package com.nuvio.app.features.schedule
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
@@ -24,32 +13,41 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nuvio.app.core.ui.NuvioScreen
-import com.nuvio.app.core.ui.NuvioScreenHeader
 import coil3.compose.AsyncImage
+import com.nuvio.app.core.ui.OpenPageHeader
+import com.nuvio.app.core.ui.OpenPagePadding
+import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.openPageDetailColor
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import nuvio.composeapp.generated.resources.Res
-import nuvio.composeapp.generated.resources.schedule_empty
-import nuvio.composeapp.generated.resources.schedule_error
-import nuvio.composeapp.generated.resources.schedule_refresh
-import nuvio.composeapp.generated.resources.schedule_title
+import kotlinx.datetime.TimeZone
+import nuvio.composeapp.generated.resources.*
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
- * Weekly airing schedule. Data comes from AniList's `airingSchedules` — the same source AniChart
- * and LiveChart render. Entries are grouped by local weekday with "today" pinned first.
+ * Weekly airing schedule. Data comes from AniList's `airingSchedules`, the same source AniChart and
+ * LiveChart render. One day at a time hangs on a timeline, over the artwork of the next episode to air.
  */
 @Composable
 fun ScheduleScreen(
@@ -57,140 +55,224 @@ fun ScheduleScreen(
     onEntryClick: (ScheduleEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    PlatformBackHandler(enabled = true, onBack = onBack)
     val uiState by remember {
         ScheduleRepository.ensureLoaded()
         ScheduleRepository.uiState
     }.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-
-    val scheduleGroups = remember(uiState.entries) {
-        buildScheduleGroups(uiState.entries, LibraryScheduleClock.nowEpochMs())
-    }
-
-    NuvioScreen(
-        modifier = modifier.fillMaxSize(),
-    ) {
-        stickyHeader {
-            NuvioScreenHeader(
-                title = stringResource(Res.string.schedule_title),
-                onBack = onBack,
-                actions = {
-                    if (uiState.isLoading) {
-                        CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                    } else {
-                        IconButton(onClick = { scope.launch { ScheduleRepository.refresh() } }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = stringResource(Res.string.schedule_refresh),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                },
-            )
-        }
-
-        when {
-            uiState.error && uiState.entries.isEmpty() -> item(key = "schedule-error") {
-                ScheduleMessage(text = stringResource(Res.string.schedule_error))
-            }
-            !uiState.isLoading && uiState.entries.isEmpty() -> item(key = "schedule-empty") {
-                ScheduleMessage(text = stringResource(Res.string.schedule_empty))
-            }
-            else -> scheduleGroups(
-                groups = scheduleGroups,
-                onEntryClick = onEntryClick,
-            )
+    var now by remember { mutableStateOf(LibraryScheduleClock.nowEpochMs()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = LibraryScheduleClock.nowEpochMs()
+            delay(15_000)
         }
     }
+    SchedulePage(
+        uiState = uiState,
+        now = now,
+        onBack = onBack,
+        onRefresh = { scope.launch { ScheduleRepository.refresh() } },
+        onEntryClick = onEntryClick,
+        modifier = modifier,
+    )
 }
 
-private fun LazyListScope.scheduleGroups(
-    groups: List<ScheduleDayGroup>,
+@Composable
+internal fun SchedulePage(
+    uiState: ScheduleRepository.UiState,
+    now: Long,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
     onEntryClick: (ScheduleEntry) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    groups.forEach { group ->
-        item(key = "schedule-day:${group.startEpochSec}") {
-            Text(
-                text = group.label,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                style = MaterialTheme.typography.titleMedium,
-                color = if (group.isToday) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
+    val zone = remember { TimeZone.currentSystemDefault() }
+    val today = ScheduleTime.startOfDayEpochSec(now / 1000)
+    val days = remember(uiState.entries, today) { buildScheduleCalendarDays(uiState.entries, now) }
+    var selectedDayStart by rememberSaveable { mutableStateOf<Long?>(null) }
+    val selectedIndex = days.indexOfFirst { it.startEpochSec == selectedDayStart }.coerceAtLeast(0)
+    val day = days[selectedIndex]
+    val nextEntry = uiState.entries.firstOrNull { it.airingAtEpochSec * 1000 > now }
+    /** Today's place for the present moment, between what has aired and what is still to come. */
+    val nowIndex = if (day.isToday) day.entries.count { it.airingAtEpochSec * 1000 <= now } else -1
+
+    val listState = rememberLazyListState()
+    var positionedFor by rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(day.startEpochSec, uiState.entries.isEmpty()) {
+        if (uiState.entries.isEmpty() || positionedFor == day.startEpochSec) return@LaunchedEffect
+        positionedFor = day.startEpochSec
+        listState.scrollToItem((nowIndex - 2).coerceAtLeast(0))
+    }
+
+    TimelinePage(
+        listState = listState,
+        // The cover and not the banner, which is only a thin strip once it is shrunk to be blurred.
+        artwork = (nextEntry ?: uiState.entries.lastOrNull())?.imageUrl,
+        modifier = modifier,
+        header = {
+            OpenPageHeader(title = stringResource(Res.string.schedule_title), onBack = onBack, alwaysShowBack = true) {
+                IconButton(onClick = onRefresh, enabled = !uiState.isLoading) {
+                    if (uiState.isLoading) {
+                        CircularProgressIndicator(
+                            Modifier.size(20.dp), color = MaterialTheme.nuvio.colors.textPrimary, strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            Icons.Rounded.Refresh, stringResource(Res.string.schedule_refresh),
+                            tint = MaterialTheme.nuvio.colors.textPrimary,
+                        )
+                    }
+                }
+            }
+        },
+        controls = {
+            val todayLabel = stringResource(Res.string.cw_airs_today_short)
+            val stripDays = days.map { group ->
+                val weekday = if (group.isToday) todayLabel else ScheduleTime.weekdayShortLabel(group.startEpochSec)
+                val number = ScheduleTime.dayNumber(group.startEpochSec)
+                StripDay(
+                    weekday = weekday,
+                    number = number,
+                    releases = group.entries.size,
+                    description = stringResource(
+                        Res.string.schedule_day_description, weekday, number,
+                        stringResource(Res.string.schedule_releases_count, group.entries.size),
+                    ),
+                )
+            }
+            DayStrip(
+                days = stripDays,
+                selectedIndex = selectedIndex,
+                onSelected = { selectedDayStart = days[it].startEpochSec },
+                modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
             )
+        },
+    ) { wide ->
+        if (uiState.entries.isEmpty()) {
+            item(key = "message") {
+                ScheduleMessage(
+                    stringResource(
+                        when {
+                            uiState.isLoading -> Res.string.schedule_loading
+                            uiState.error -> Res.string.schedule_error
+                            else -> Res.string.schedule_empty
+                        },
+                    ),
+                )
+            }
+            return@TimelinePage
         }
-        items(count = group.entries.size, key = { index ->
-            val entry = group.entries[index]
-            "schedule-entry:${entry.mediaId}:${entry.episodeNumber}:${entry.airingAtEpochSec}"
-        }) { index ->
-            val entry = group.entries[index]
-            ScheduleEntryRow(entry = entry, onClick = { onEntryClick(entry) })
+        day.entries.forEachIndexed { index, entry ->
+            if (index == nowIndex) item(key = "now") { TimelineNow(localClockLabel(now, zone)) }
+            item(key = "${entry.mediaId}:${entry.episodeNumber}:${entry.airingAtEpochSec}") {
+                val airAtMs = entry.airingAtEpochSec * 1000
+                if (entry == nextEntry) {
+                    NextEntryRow(entry, localClockLabel(airAtMs, zone), airAtMs - now, wide) { onEntryClick(entry) }
+                } else {
+                    EntryRow(entry, localClockLabel(airAtMs, zone), past = airAtMs <= now) { onEntryClick(entry) }
+                }
+            }
+        }
+        if (nowIndex == day.entries.size) {
+            item(key = "now") { TimelineNow(localClockLabel(now, zone)) }
+        }
+        if (day.entries.isEmpty()) {
+            item(key = "empty") { ScheduleMessage(stringResource(Res.string.schedule_no_releases_day)) }
         }
     }
 }
 
 @Composable
-private fun ScheduleEntryRow(
-    entry: ScheduleEntry,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        AsyncImage(
-            model = entry.imageUrl,
-            contentDescription = entry.title,
-            modifier = Modifier
-                .size(width = 52.dp, height = 72.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentScale = ContentScale.Crop,
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = entry.title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            entry.episodeNumber?.let { episode ->
-                Spacer(modifier = Modifier.height(2.dp))
+private fun EntryRow(entry: ScheduleEntry, time: String, past: Boolean, onClick: () -> Unit) {
+    val colors = MaterialTheme.nuvio.colors
+    TimelineRow(time, Modifier.clickable(onClick = onClick), past = past) {
+        Row(
+            Modifier.fillMaxWidth().padding(end = OpenPagePadding, top = 8.dp, bottom = 8.dp).alpha(if (past) 0.75f else 1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            TimelineCover(entry.imageUrl)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    text = "Episode $episode",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    entry.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
+                scheduleStatus(entry.episodeNumber, if (past) stringResource(Res.string.schedule_aired) else null)?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = openPageDetailColor)
+                }
             }
         }
-        Text(
-            text = formatScheduleTime(entry.airingAtEpochSec),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    }
+}
+
+/** The next episode to air, on its own artwork, which runs off the edge of the page. */
+@Composable
+private fun NextEntryRow(entry: ScheduleEntry, time: String, untilMs: Long, wide: Boolean, onClick: () -> Unit) {
+    val end = if (wide) OpenPagePadding else 0.dp
+    val endCorner = if (wide) 24.dp else 0.dp
+    TimelineRow(time, dotRadius = 4.5.dp) {
+        Box(
+            Modifier.padding(end = end, top = 6.dp, bottom = 14.dp).fillMaxWidth().height(148.dp)
+                .clip(RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp, topEnd = endCorner, bottomEnd = endCorner))
+                .background(Color.White.copy(alpha = 0.08f))
+                .clickable(onClick = onClick),
+        ) {
+            AsyncImage(entry.bannerUrl ?: entry.imageUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(0.25f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.82f)),
+                ),
+            )
+            Column(
+                Modifier.align(Alignment.BottomStart).padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    entry.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                    color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                scheduleStatus(entry.episodeNumber, timeUntil(untilMs))?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.88f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TimelineCover(url: String?) {
+    AsyncImage(
+        model = url,
+        contentDescription = null,
+        modifier = Modifier.size(56.dp, 78.dp).clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.08f)),
+        contentScale = ContentScale.Crop,
+    )
+}
+
+@Composable
+private fun scheduleStatus(episode: Int?, detail: String?): String? {
+    val label = episode?.let { stringResource(Res.string.schedule_episode, it) }
+    return if (label != null && detail != null) stringResource(Res.string.schedule_status, label, detail) else label ?: detail
+}
+
+@Composable
+private fun timeUntil(ms: Long): String {
+    val minutes = ((ms + 59_999) / 60_000).toInt().coerceAtLeast(1)
+    return if (minutes < 60) {
+        pluralStringResource(Res.plurals.schedule_in_minutes, minutes, minutes)
+    } else {
+        stringResource(Res.string.schedule_in_hours, minutes / 60, minutes % 60)
     }
 }
 
 @Composable
 private fun ScheduleMessage(text: String) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 48.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    Text(
+        text,
+        Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
+        style = MaterialTheme.typography.bodyLarge,
+        color = openPageDetailColor,
+        textAlign = TextAlign.Center,
+    )
 }

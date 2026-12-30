@@ -19,6 +19,8 @@ data class StreamLaunch(
     val resumeProgressFraction: Float? = null,
     val manualSelection: Boolean = false,
     val startFromBeginning: Boolean = false,
+    /** Set when it is known to be playable whatever its release date says. */
+    val skipReleaseCheck: Boolean = false,
 )
 
 object StreamLaunchStore {

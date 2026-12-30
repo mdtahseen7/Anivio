@@ -20,6 +20,9 @@ data class TrackingSettingsUiState(
     val watchProgressSource: WatchProgressSource = DEFAULT_WATCH_PROGRESS_SOURCE,
     val continueWatchingDaysCap: Int = CONTINUE_WATCHING_DAYS_CAP_ALL,
     val hasLibrarySourcePreference: Boolean = false,
+    /** Artwork and basics from Anivio's own database, where the other sources have none. */
+    val anivioAssetsEnabled: Boolean = true,
+    val anivioMetadataFallbackEnabled: Boolean = true,
 )
 
 /**

@@ -92,7 +92,7 @@ internal object AppUpdaterRepository {
     internal fun releasePath(channel: UpdateChannel, stableUsesReleaseList: Boolean = false): String = when (channel) {
         UpdateChannel.STABLE -> if (stableUsesReleaseList) "releases?per_page=100" else "releases/latest"
         UpdateChannel.BETA -> "releases?per_page=100"
-        UpdateChannel.ALL_RELEASES -> "releases?per_page=20"
+        UpdateChannel.ALL_RELEASES -> if (stableUsesReleaseList) "releases?per_page=100" else "releases?per_page=20"
     }
 
     internal fun selectUpdate(
@@ -113,7 +113,8 @@ internal object AppUpdaterRepository {
             json.decodeFromString<List<GitHubReleaseDto>>(responseBody)
         }
         val eligibleReleases = ReleaseSelector.eligibleReleases(releases, channel)
-        val releasesToCheck = if (channel == UpdateChannel.ALL_RELEASES) {
+        // Most releases have no Windows installer, so there the newest one that has it counts.
+        val releasesToCheck = if (channel == UpdateChannel.ALL_RELEASES && !stableUsesReleaseList) {
             eligibleReleases.take(1)
         } else {
             eligibleReleases

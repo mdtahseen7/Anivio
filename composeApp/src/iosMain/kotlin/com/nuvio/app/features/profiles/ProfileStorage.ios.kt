@@ -11,4 +11,11 @@ actual object ProfileStorage {
     actual fun savePayload(payload: String) {
         NSUserDefaults.standardUserDefaults.setObject(payload, forKey = payloadKey)
     }
+
+    actual fun loadLastSync(profileIndex: Int): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey("profile_last_sync_$profileIndex")
+
+    actual fun saveLastSync(profileIndex: Int, payload: String) {
+        NSUserDefaults.standardUserDefaults.setObject(payload, forKey = "profile_last_sync_$profileIndex")
+    }
 }

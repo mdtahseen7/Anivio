@@ -1,8 +1,9 @@
 package com.nuvio.app.features.mal
 
+import com.nuvio.app.features.anime.AnimeEpisodeIds
+
 import com.nuvio.app.core.anilist.AniZipClient
 import com.nuvio.app.core.anilist.artworkUrl
-import com.nuvio.app.core.anilist.clearLogoUrl
 import com.nuvio.app.core.anilist.fanartUrl
 import com.nuvio.app.core.anilist.KitsuAnime
 import com.nuvio.app.core.anilist.KitsuClient
@@ -11,20 +12,36 @@ import com.nuvio.app.core.anilist.malId
 import com.nuvio.app.core.mal.MalPublicAnimeNode
 import com.nuvio.app.core.mal.MalAnimePage
 import com.nuvio.app.core.mal.MalClient
+import com.nuvio.app.core.anivio.AnivioClient
+import com.nuvio.app.core.anivio.AnivioMedia
+import com.nuvio.app.core.anivio.backgroundUrl
+import com.nuvio.app.core.anivio.logoUrl
+import com.nuvio.app.core.anivio.posterUrl
+import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.anime.AnimeEnrichment
+import com.nuvio.app.features.anime.AnimeTitleLogos
 import com.nuvio.app.features.anime.PublicAnimeFallbackProvider
 import com.nuvio.app.features.anime.PublicAnimeMetaResult
+import com.nuvio.app.features.anime.ShowReleaseFacts
+import com.nuvio.app.features.anime.ShowReleasePhase
 import com.nuvio.app.features.anime.buildEnrichedEpisodes
 import com.nuvio.app.features.anime.loadAnimeEnrichment
+import com.nuvio.app.features.anime.releaseFacts
+import com.nuvio.app.features.anime.supplementedBy
+import com.nuvio.app.features.anime.titleHold
+import com.nuvio.app.features.anivio.enrichPreviewPostersWithAnivio
 import com.nuvio.app.features.catalog.CatalogPage
 import com.nuvio.app.features.details.MetaCompany
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaLink
 import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.details.RatingSource
 import com.nuvio.app.features.details.formatRuntimeFromMinutes
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
+import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.anilist.ANILIST_SEASON
+import com.nuvio.app.features.anilist.parseAniListMediaId
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -122,17 +139,43 @@ object MalPublicAnimeProvider : PublicAnimeFallbackProvider {
         )
         // The same ani.zip document that canonicalises the id also carries the episode and artwork
         // data MAL lacks, so fetch it once and hand it to the shared enrichment.
-        val aniZip = AniZipClient.mappingsByMalId(malId, forceRefresh)
+        val directAniZip = AniZipClient.mappingsByMalId(malId, forceRefresh)
         // AniZipClient caches, so reusing the helper costs nothing and keeps one definition of how
         // a MAL id becomes a canonical app id.
         val canonicalId = canonicalId(malId, forceRefresh)
+        // A season ani.zip has not linked to TheTVDB/TMDB yet, or ani.zip not answering: Fribb's
+        // anime-lists supplies the links and the season they refer to. The canonical id is untouched.
+        val aniZip = AniZipClient.withFribbFallback(
+            aniZip = directAniZip,
+            anilistId = parseAniListMediaId(canonicalId),
+            isMovie = anime.contentType(contentType) == "movie",
+        ) { malId }
+        TrackingSettingsRepository.ensureLoaded()
+        val anivioSettings = TrackingSettingsRepository.uiState.value
+        val anivioMedia = if (anivioSettings.anivioAssetsEnabled) {
+            parseAniListMediaId(canonicalId)?.let { aniListId ->
+                AnivioClient.mediaByAniListIdOrNull(aniListId, forceRefresh)
+            }
+        } else {
+            null
+        }
         val enrichment = loadAnimeEnrichment(
             aniZip = aniZip,
             isMovie = anime.contentType(contentType) == "movie",
             expectedEpisodeCount = anime.episodeCount?.takeIf { it > 0 },
+            anivioMedia = anivioMedia,
+        ).copy(releaseFacts = anime.releaseFacts(anivioMedia, EpisodeReleaseDatePlatform.nowEpochMs()))
+        val meta = anime.toMetaDetails(canonicalId, contentType, enrichment)
+        val logo = AnimeTitleLogos.find(
+            aniListId = parseAniListMediaId(canonicalId),
+            title = meta.name,
+            year = anime.season?.year ?: anime.startDate?.take(4)?.toIntOrNull(),
+            isMovie = meta.type == "movie",
+            aniZip = aniZip,
+            anivioLogo = anivioMedia?.logoUrl,
         )
         return PublicAnimeMetaResult(
-            meta = anime.toMetaDetails(canonicalId, contentType, enrichment),
+            meta = meta.copy(logo = logo),
             // Lets the app fall through to its external metadata path exactly as the AniList
             // provider does, instead of dead-ending on MAL's thin record.
             externalFallbackId = aniZip?.imdbId(),
@@ -157,7 +200,7 @@ object MalPublicAnimeProvider : PublicAnimeFallbackProvider {
 
     private suspend fun MalPublicAnimeNode.toPreview(requestedType: String, forceRefresh: Boolean): MetaPreview? {
         val poster = mainPicture?.large ?: mainPicture?.medium ?: return null
-        return MetaPreview(
+        val preview = MetaPreview(
             id = canonicalId(id, forceRefresh),
             type = contentType(requestedType),
             name = alternativeTitles?.en?.takeIf(String::isNotBlank) ?: title,
@@ -168,8 +211,12 @@ object MalPublicAnimeProvider : PublicAnimeFallbackProvider {
             rawReleaseDate = startDate,
             popularity = numListUsers?.toDouble() ?: popularity?.let { 1_000_000.0 / it.coerceAtLeast(1) },
             imdbRating = score?.takeIf { it > 0 }?.toString(),
+            ratingSource = RatingSource.MAL,
             genres = genres.map { it.name },
+            mediaFormat = mediaType,
+            episodeDurationMinutes = episodeDurationSeconds?.takeIf { it > 0 }?.let { (it / 60).coerceAtLeast(1) },
         )
+        return enrichPreviewPostersWithAnivio(listOf(preview)).first()
     }
 
     private fun MalPublicAnimeNode.toMetaDetails(
@@ -182,7 +229,8 @@ object MalPublicAnimeProvider : PublicAnimeFallbackProvider {
         val malPoster = mainPicture?.large ?: mainPicture?.medium
         // TVDB's series poster is the show's, so it is only correct for a first season or a film;
         // for a sequel MAL's own cover is the more accurate picture of this entry.
-        val poster = enrichment.tvdbArtwork.posterUrl
+        val poster = enrichment.anivioMedia?.posterUrl
+            ?: enrichment.tvdbArtwork.posterUrl
             ?.takeIf { enrichment.mappedSeason == null || enrichment.mappedSeason <= 1 }
             ?: enrichment.aniZip?.artworkUrl("Poster")
             ?: malPoster
@@ -205,22 +253,34 @@ object MalPublicAnimeProvider : PublicAnimeFallbackProvider {
             poster = poster,
             // MAL's `pictures` are alternate posters, not backdrops, so a 1920x1080 TVDB fanart is a
             // large upgrade behind the details header.
-            background = enrichment.tvdbArtwork.backgroundUrl
+            background = enrichment.anivioMedia?.backgroundUrl
+                ?: enrichment.tvdbArtwork.backgroundUrl
                 ?: enrichment.aniZip?.fanartUrl()
                 ?: pictures.firstOrNull()?.large,
-            logo = enrichment.tvdbArtwork.clearLogoUrl ?: enrichment.aniZip?.clearLogoUrl(),
             description = synopsis,
             releaseInfo = season?.year?.toString() ?: startDate?.take(4),
             lastAirDate = endDate,
             status = status?.replace('_', ' ')?.replaceFirstChar { it.uppercase() },
             imdbRating = score?.takeIf { it > 0 }?.toString(),
+            ratingSource = RatingSource.MAL,
             runtime = episodeDurationSeconds?.takeIf { it > 0 }?.div(60)?.let(::formatRuntimeFromMinutes),
             genres = genres.map { it.name },
             productionCompanies = studios.map { MetaCompany(it.name) },
             links = listOf(MetaLink("MyAnimeList", "external", "https://myanimelist.net/anime/$id")),
+            animeEpisodeIds = AnimeEpisodeIds(aniListId = parseAniListMediaId(canonicalId), malId = id),
             videos = episodes,
+            releaseHold = enrichment.releaseFacts?.titleHold(),
         )
     }
+
+    /** MAL says whether a show has started but not when the next episode airs; Anivio fills that in. */
+    private fun MalPublicAnimeNode.releaseFacts(anivioMedia: AnivioMedia?, nowEpochMs: Long): ShowReleaseFacts =
+        ShowReleaseFacts(
+            phase = ShowReleasePhase.of(status),
+            episodeCount = episodeCount?.takeIf { it > 0 },
+            startDate = startDate?.takeIf { it.isNotBlank() },
+            checkedAtEpochMs = nowEpochMs,
+        ).supplementedBy(anivioMedia?.releaseFacts(nowEpochMs))
 
     /**
      * Serves the two rows Kitsu does better, or null to let MAL handle the request.
@@ -279,6 +339,7 @@ object MalPublicAnimeProvider : PublicAnimeFallbackProvider {
             rawReleaseDate = startDate,
             popularity = userCount?.toDouble(),
             imdbRating = rating?.let { value -> ((value * 10).toInt() / 10.0).toString() },
+            ratingSource = RatingSource.KITSU,
         )
     }
 

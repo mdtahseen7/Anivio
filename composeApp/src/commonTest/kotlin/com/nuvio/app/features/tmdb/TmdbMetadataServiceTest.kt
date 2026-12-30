@@ -4,6 +4,7 @@ import com.nuvio.app.features.details.MetaCompany
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaPerson
 import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.details.RatingSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -46,6 +47,7 @@ class TmdbMetadataServiceTest {
         assertEquals("TMDB Movie", result.name)
         assertEquals("TMDB description", result.description)
         assertEquals("8.4", result.imdbRating)
+        assertEquals(RatingSource.TMDB, result.ratingSource)
         assertEquals("105m", result.runtime)
         assertEquals("US, GB", result.country)
         assertEquals(listOf("Cast Member"), result.cast.map { it.name })
@@ -110,6 +112,7 @@ class TmdbMetadataServiceTest {
         assertEquals("TMDB description", result.description)
         assertEquals(listOf("Drama", "Mystery"), result.genres)
         assertEquals("8.4", result.imdbRating)
+        assertEquals(RatingSource.TMDB, result.ratingSource)
         assertEquals("TV-MA", result.ageRating)
         assertEquals("52m", result.runtime)
         assertEquals(listOf("Director Name"), result.director)

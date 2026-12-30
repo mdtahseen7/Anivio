@@ -1,5 +1,6 @@
 package com.nuvio.app
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,6 +11,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import com.nuvio.app.core.network.createPlatformHttpEngine
+import com.nuvio.app.core.ui.AnivioSplash
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.ImageLoader
@@ -28,6 +31,7 @@ import com.nuvio.app.core.ui.platformProvidesImageLoader
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.navigation.AppRoute
 import com.nuvio.app.navigation.TabsRoute
+import io.ktor.client.HttpClient
 
 fun disposeRoute(route: AppRoute) {
     disposeRouteResources(route)
@@ -54,7 +58,9 @@ fun App(
     appGateController: AppGateController? = null,
 ) {
     AppEnvironment {
-        var splashComplete by rememberSaveable { mutableStateOf(!isWindows || !ownsAppRuntime || bypassAppGate) }
+        var splashComplete by rememberSaveable { mutableStateOf(!ownsAppRuntime || bypassAppGate) }
+        var gateReady by remember { mutableStateOf(false) }
+        LaunchedEffect(gateReady, splashComplete) { onAppReady?.invoke(gateReady && splashComplete) }
         Box(Modifier.fillMaxSize()) {
             AppGate(
                 initialTab = initialTab,
@@ -69,14 +75,14 @@ fun App(
                 onGoBack = onGoBack,
                 onReplace = onReplace,
                 onActivate = onActivate,
-                onAppReady = onAppReady,
+                onAppReady = { gateReady = it },
                 onMainContentMountChanged = null,
                 onMainContentVisibleChanged = null,
                 onTabTitles = onTabTitles,
                 nativeProfileSwitcherController = nativeProfileSwitcherController,
                 appGateController = appGateController,
             )
-            if (!splashComplete) AvSplash { splashComplete = true }
+            if (!splashComplete) AnivioSplash(onFinished = { splashComplete = true })
         }
     }
 }
@@ -94,6 +100,7 @@ internal fun AppEnvironment(content: @Composable () -> Unit) {
                     add(SvgDecoder.Factory())
                     add(
                         coil3.network.ktor3.KtorNetworkFetcherFactory(
+                            httpClient = { HttpClient(createPlatformHttpEngine()) },
                             cacheStrategy = { coil3.network.cachecontrol.CacheControlCacheStrategy() },
                         ),
                     )

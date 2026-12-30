@@ -1,5 +1,8 @@
 const root = document.getElementById("playerRoot");
 const seek = document.getElementById("seek");
+const seekPreview = document.getElementById("seekPreview");
+const seekPreviewImage = document.getElementById("seekPreviewImage");
+const seekPreviewTime = document.getElementById("seekPreviewTime");
 const positionLabel = document.getElementById("position");
 const durationLabel = document.getElementById("duration");
 const timeLabel = document.getElementById("timeLabel");
@@ -13,6 +16,14 @@ const playbackErrorTitle = document.getElementById("playbackErrorTitle");
 const playbackErrorMessage = document.getElementById("playbackErrorMessage");
 const playbackErrorAction = document.getElementById("playbackErrorAction");
 const playbackErrorActionLabel = document.getElementById("playbackErrorActionLabel");
+const playbackErrorStatus = document.getElementById("playbackErrorStatus");
+const playbackErrorRetry = document.getElementById("playbackErrorRetry");
+const playbackErrorNextServer = document.getElementById("playbackErrorNextServer");
+const stillWatching = document.getElementById("stillWatching");
+const stillWatchingTitle = document.getElementById("stillWatchingTitle");
+const stillWatchingMessage = document.getElementById("stillWatchingMessage");
+const stillWatchingContinue = document.getElementById("stillWatchingContinue");
+const stillWatchingExit = document.getElementById("stillWatchingExit");
 const pauseMetadataOverlay = document.getElementById("pauseMetadataOverlay");
 const pauseWatchingLabel = document.getElementById("pauseWatchingLabel");
 const pauseLogo = document.getElementById("pauseLogo");
@@ -221,6 +232,15 @@ let state = {
   playbackErrorTitle: "Playback error",
   playbackErrorMessage: "",
   playbackErrorActionLabel: "Go back",
+  playbackErrorStatus: "",
+  playbackErrorRetryLabel: "Retry",
+  playbackErrorNextServerLabel: "Try next server",
+  playbackErrorBusy: false,
+  stillWatchingVisible: false,
+  stillWatchingTitle: "",
+  stillWatchingMessage: "",
+  stillWatchingContinueLabel: "Continue",
+  stillWatchingExitLabel: "Exit",
   sourcesPanelTitle: "Sources",
   episodesPanelTitle: "Episodes",
   streamsPanelTitle: "Streams",
@@ -332,6 +352,8 @@ let state = {
   sourceItems: [],
   episodeItems: [],
   episodeSeasons: [],
+  episodeSeasonIsLoading: false,
+  seekPreviewImage: "",
   episodeStreamsVisible: false,
   episodeStreamsIsLoading: false,
   selectedEpisodeLabel: "",
@@ -803,10 +825,21 @@ const formatTime = milliseconds => {
     : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 };
 
+// A picture of the spot being dragged to, for sources that come with them.
+const renderSeekPreview = percent => {
+  const visible = isScrubbing && Boolean(state.seekPreviewImage);
+  seekPreview.hidden = !visible;
+  if (!visible) return;
+  if (seekPreviewImage.src !== state.seekPreviewImage) seekPreviewImage.src = state.seekPreviewImage;
+  seekPreviewTime.textContent = formatTime(scrubPositionMs);
+  seekPreview.style.setProperty("--seek-preview-x", `${percent}%`);
+};
+
 const setProgress = (positionMs, durationMs) => {
   const percent = durationMs > 0 ? Math.max(0, Math.min(100, positionMs / durationMs * 100)) : 0;
   seek.value = Math.round(percent * 10);
   seek.style.setProperty("--progress", `${percent}%`);
+  renderSeekPreview(percent);
   positionLabel.textContent = formatTime(positionMs);
   durationLabel.textContent = formatTime(durationMs);
   if (timeLabel) {
@@ -935,6 +968,8 @@ const normalizedOpeningProgress = () => {
 };
 
 const playbackErrorText = () => String(state.playbackErrorMessage || "").trim();
+/** An error or a question that has the screen to itself. */
+const screenIsTaken = () => Boolean(playbackErrorText() || state.stillWatchingVisible);
 
 const rangePositionMs = () => {
   const durationMs = Math.max(0, Number(state.durationMs) || 0);
@@ -1829,6 +1864,12 @@ const appendEpisodeRow = (container, item) => {
 
 const ensureEpisodeSeason = () => {
   const seasons = normalizeItems(state.episodeSeasons);
+  // Another season of an anime is a title of its own, so the app says which one the list belongs to.
+  if (seasons.some(season => season.isAnimeSeason)) {
+    const shown = seasons.find(season => Boolean(season.isSelected)) || seasons[0];
+    selectedEpisodeSeason = Number(shown.season);
+    return selectedEpisodeSeason;
+  }
   if (seasons.length === 0) {
     selectedEpisodeSeason = null;
     return null;
@@ -1854,12 +1895,21 @@ const renderEpisodeList = () => {
     seasons.map(season => ({ id: String(season.season), label: season.label })),
     selectedSeason == null ? "" : String(selectedSeason),
     id => {
+      const season = seasons.find(item => String(item.season) === String(id));
+      if (season && season.isAnimeSeason) {
+        send("browseAnimeSeason", Number(id));
+        return;
+      }
       selectedEpisodeSeason = Number(id);
       renderEpisodeList();
     },
   );
 
   episodeList.textContent = "";
+  if (state.episodeSeasonIsLoading) {
+    appendEmptyTrackState(episodeList, "Loading episodes…");
+    return;
+  }
   let items = normalizeItems(state.episodeItems);
   if (selectedSeason != null) {
     items = items.filter(item => Number(item.season) === Number(selectedSeason));
@@ -2090,9 +2140,35 @@ const renderPlaybackError = () => {
   playbackErrorMessage.textContent = messageText;
   playbackErrorActionLabel.textContent = actionText || "Go back";
   playbackErrorAction.setAttribute("aria-label", actionText || "Go back");
+  playbackErrorStatus.textContent = state.playbackErrorStatus || "";
+  playbackErrorStatus.hidden = !state.playbackErrorStatus;
+  playbackErrorRetry.textContent = state.playbackErrorRetryLabel || "Retry";
+  playbackErrorNextServer.textContent = state.playbackErrorNextServerLabel || "Try next server";
+  playbackErrorRetry.disabled = Boolean(state.playbackErrorBusy);
+  playbackErrorNextServer.disabled = Boolean(state.playbackErrorBusy);
 
   return showError;
 };
+
+let stillWatchingShown = false;
+const renderStillWatching = () => {
+  const show = Boolean(state.stillWatchingVisible) && !playbackErrorText();
+  stillWatching.classList.toggle("visible", show);
+  stillWatching.setAttribute("aria-hidden", show ? "false" : "true");
+  stillWatchingTitle.textContent = state.stillWatchingTitle || "Are you still watching?";
+  stillWatchingMessage.textContent = state.stillWatchingMessage || "";
+  stillWatchingContinue.textContent = state.stillWatchingContinueLabel || "Continue";
+  stillWatchingExit.textContent = state.stillWatchingExitLabel || "Exit";
+  if (show && !stillWatchingShown) stillWatchingContinue.focus({ preventScroll: true });
+  if (!show && stillWatchingShown) root.focus({ preventScroll: true });
+  stillWatchingShown = show;
+  return show;
+};
+
+playbackErrorRetry.addEventListener("click", event => { event.stopPropagation(); send("retryPlayback", 0); });
+playbackErrorNextServer.addEventListener("click", event => { event.stopPropagation(); send("tryNextServer", 0); });
+stillWatchingContinue.addEventListener("click", event => { event.stopPropagation(); send("stillWatchingContinue", 0); });
+stillWatchingExit.addEventListener("click", event => { event.stopPropagation(); send("stillWatchingExit", 0); });
 
 const resetSkipPromptAutoHide = () => {
   window.clearTimeout(skipPromptAutoHideTimer);
@@ -2336,9 +2412,10 @@ const renderChrome = () => {
   const positionMs = isScrubbing ? scrubPositionMs : Math.max(0, Number(state.positionMs) || 0);
   const isPlaying = Boolean(state.isPlaying);
   const showError = renderPlaybackError();
+  const showQuestion = renderStillWatching();
   root.classList.toggle("pip-mode", Boolean(state.isInPip));
   if (!state.isInPip && isPipLocked) setPipLocked(false);
-  root.classList.toggle("chrome-hidden", Boolean(showError || !state.controlsVisible));
+  root.classList.toggle("chrome-hidden", Boolean(showError || showQuestion || !state.controlsVisible));
   root.classList.toggle("source-visible", Boolean(!showError && !isPlaying && !state.isLoading && (state.streamTitle || state.providerName)));
   syncHiddenCursor();
   const showOpening = renderOpeningOverlay(showError);
@@ -2643,7 +2720,7 @@ const setChromeVisibleFromKeyboard = (visible, { focusAction = false } = {}) => 
 };
 
 const toggleChrome = () => {
-  if (playbackErrorText()) return;
+  if (screenIsTaken()) return;
   const nextControlsVisible = !state.controlsVisible;
   if (nextControlsVisible) {
     chromeAutoHideActivity += 1;
@@ -3310,7 +3387,7 @@ root.addEventListener("contextmenu", event => {
 });
 
 root.addEventListener("pointerdown", event => {
-  if (state.isInPip || playbackErrorText() || isControlsSurfaceEvent(event)) return;
+  if (state.isInPip || screenIsTaken() || isControlsSurfaceEvent(event)) return;
   if (event.button !== 0) return;
 
   rootPointerStartX = event.clientX;
@@ -3354,7 +3431,7 @@ root.addEventListener("click", event => {
     event.preventDefault();
     return;
   }
-  if (playbackErrorText() || isControlsSurfaceEvent(event)) return;
+  if (screenIsTaken() || isControlsSurfaceEvent(event)) return;
   window.clearTimeout(tapTimer);
   tapTimer = window.setTimeout(() => {
     requestPlaybackState("setPlaybackStateQuiet", false);
@@ -3388,7 +3465,7 @@ if (pipLockBadge) {
 root.addEventListener("dblclick", event => {
   if (event.button !== 0) return;
   if (isPipLocked) return;
-  if (playbackErrorText() || isControlsSurfaceEvent(event)) return;
+  if (screenIsTaken() || isControlsSurfaceEvent(event)) return;
   event.preventDefault();
   window.clearTimeout(tapTimer);
   if (state.isInPip) {
@@ -3399,7 +3476,7 @@ root.addEventListener("dblclick", event => {
 });
 
 root.addEventListener("wheel", event => {
-  if (playbackErrorText() || activeModal) return;
+  if (screenIsTaken() || activeModal) return;
   const isProgressTarget = Boolean(event.target.closest("#seek, .time-row, .time-pill, .scrub"));
   if (isProgressTarget || event.shiftKey) {
     event.preventDefault();
@@ -3453,7 +3530,7 @@ document.addEventListener("keydown", event => {
     }
     return;
   }
-  if (playbackErrorText()) return;
+  if (screenIsTaken()) return;
   const isMacFullscreenShortcut = event.code === "KeyF" && event.metaKey && event.ctrlKey && !event.altKey;
   const isPlainKeyF = event.code === "KeyF" && !event.metaKey && !event.ctrlKey && !event.altKey;
   if (event.code === "F11" || isMacFullscreenShortcut || (isPlainKeyF && !isTextEntryTarget(event.target))) {

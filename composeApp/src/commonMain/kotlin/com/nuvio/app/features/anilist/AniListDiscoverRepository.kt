@@ -1,7 +1,6 @@
 package com.nuvio.app.features.anilist
 
 import co.touchlab.kermit.Logger
-import com.nuvio.app.core.anilist.ANILIST_MEDIA_FIELDS
 import com.nuvio.app.core.anilist.AniListClient
 import com.nuvio.app.core.anilist.AniListPage
 import com.nuvio.app.core.anilist.toMetaPreview
@@ -10,15 +9,18 @@ import com.nuvio.app.features.anime.PublicAnimeRouter
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.search.DiscoverCatalogOption
 import com.nuvio.app.features.search.DiscoverEmptyStateReason
+import com.nuvio.app.features.search.DiscoverFilterSelection
+import com.nuvio.app.features.search.DiscoverFilterSelectionCodec
+import com.nuvio.app.features.search.DiscoverSelectionStorage
 import com.nuvio.app.features.search.DiscoverUiState
+import com.nuvio.app.features.content.ContentMode
+import com.nuvio.app.features.content.ContentModeRepository
 import kotlinx.atomicfu.atomic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,34 +44,14 @@ private const val PER_PAGE = 24
 /** Content types the filter row offers, using the app's own type names. */
 private const val TYPE_SERIES = "series"
 private const val TYPE_MOVIE = "movie"
-
-/**
- * The sort options Discover exposes. These fill the "catalog" slot of [DiscoverUiState], which the
- * addon-backed Discover used for an addon's catalogs — the shape fits without changing the UI.
- */
-private data class AniListDiscoverSort(
-    val key: String,
-    val label: String,
-    /** Extra arguments spliced into the `media(...)` selector. */
-    val selector: String,
-)
-
-private val ANILIST_DISCOVER_SORTS = listOf(
-    // Airing-only for the same reason as the home Trending row: unfiltered TRENDING_DESC ranks on
-    // recent activity and surfaces long-finished titles.
-    AniListDiscoverSort("trending", "Trending", "sort: TRENDING_DESC, status_in: [RELEASING]"),
-    AniListDiscoverSort("popular", "Popular", "sort: POPULARITY_DESC"),
-    AniListDiscoverSort("top-rated", "Top Rated", "sort: SCORE_DESC, averageScore_greater: 60"),
-    AniListDiscoverSort("newest", "Newest", "sort: START_DATE_DESC, status_in: [RELEASING, FINISHED]"),
-    AniListDiscoverSort("upcoming", "Upcoming", "sort: POPULARITY_DESC, status: NOT_YET_RELEASED"),
-)
+private const val TYPE_MANGA = "manga"
 
 /**
  * Drives the Discover tab from AniList instead of installed addons.
  *
- * It publishes the same [DiscoverUiState] the addon-backed Discover did, so `discoverContent` and its
- * type/sort/genre filter row work unchanged. Genres come from AniList's own `GenreCollection`, so the
- * list stays correct without being hard-coded here.
+ * It publishes the same [DiscoverUiState] the addon-backed Discover did; the sort options (see
+ * [ANILIST_DISCOVER_SORTS]) fill its "catalog" slot. Genres come from AniList's own
+ * `GenreCollection`, so the list stays correct without being hard-coded here.
  */
 object AniListDiscoverRepository {
     private val log = Logger.withTag("AniListDiscover")
@@ -87,6 +69,18 @@ object AniListDiscoverRepository {
         ),
     )
     val uiState: StateFlow<DiscoverUiState> = _uiState.asStateFlow()
+
+    fun setContentMode(mode: ContentMode) {
+        val types = if (mode == ContentMode.Manga) listOf(TYPE_MANGA) else listOf(TYPE_SERIES, TYPE_MOVIE)
+        val selectedType = types.first()
+        _uiState.value = DiscoverUiState(
+            typeOptions = types,
+            selectedType = selectedType,
+            catalogOptions = catalogOptions(selectedType, genres),
+            selectedCatalogKey = ANILIST_DISCOVER_SORTS.first().key,
+            filters = loadFilters(mode),
+        )
+    }
 
     /**
      * Pages already fetched for a given filter combination, so paging back — or returning to a
@@ -125,10 +119,15 @@ object AniListDiscoverRepository {
         )
     }
 
-    fun selectGenre(genre: String?) {
-        if (_uiState.value.selectedGenre == genre) return
+    /**
+     * Applies a whole filter combination at once. The filter sheet commits when it closes, so a
+     * user ticking five chips costs one request rather than five against AniList's rate limit.
+     */
+    fun setFilters(filters: DiscoverFilterSelection) {
+        val classified = filters.withNamesClassified(tagNames)
+        if (_uiState.value.filters == classified) return
         _uiState.value = _uiState.value.copy(
-            selectedGenre = genre,
+            filters = classified,
             items = emptyList(),
             currentPage = 1,
             hasPreviousPage = false,
@@ -137,6 +136,7 @@ object AniListDiscoverRepository {
             emptyStateReason = null,
             errorMessage = null,
         )
+        saveFilters(ContentModeRepository.mode.value, classified)
     }
 
     /** Loads the first page for the current filters. */
@@ -166,7 +166,20 @@ object AniListDiscoverRepository {
         // front of it: those two extra requests were most of what made Discover slow to open.
         ensureFiltersLoaded()
 
-        val cacheKey = cacheKey(current.selectedType, sort.key, current.selectedGenre, page)
+        val type = current.selectedType ?: TYPE_SERIES
+        val request = buildAniListDiscoverRequest(
+            page = page,
+            perPage = PER_PAGE,
+            contentType = type,
+            sort = sort,
+            filters = current.filters,
+            includeAdult = AniListCatalogSource.adultContentEnabled(),
+        )
+        val cacheKey = aniListDiscoverCacheKey(
+            request = request,
+            sortKey = sort.key,
+            source = PublicAnimeRouter.activeProvider.name.lowercase(),
+        )
         pageCache[cacheKey]?.takeIf { !forceRefresh }?.let { cached ->
             _uiState.value = current.copy(
                 items = cached.items,
@@ -187,16 +200,17 @@ object AniListDiscoverRepository {
             val fetched = withContext(Dispatchers.Default) {
                 fetchPage(
                     page = page,
-                    type = current.selectedType ?: TYPE_SERIES,
-                    genre = current.selectedGenre,
+                    type = type,
+                    filters = current.filters,
                     sort = sort,
+                    request = request,
                     forceRefresh = forceRefresh,
                 )
             }
             val items = fetched.items.distinctBy { item -> "${item.type}:${item.id}" }
             pageCache[cacheKey] = CachedPage(items = items, hasNextPage = fetched.nextPage != null)
             _uiState.value = _uiState.value.copy(
-                catalogOptions = catalogOptions(current.selectedType ?: TYPE_SERIES, genres),
+                catalogOptions = catalogOptions(type, genres),
                 items = items,
                 isLoading = false,
                 currentPage = page,
@@ -240,37 +254,42 @@ object AniListDiscoverRepository {
         pages?.forEach { (key, cached) -> if (!pageCache.containsKey(key)) pageCache[key] = cached }
     }
 
-    /**
-     * Includes the active provider and the adult filter, not just the visible filter row.
-     *
-     * AniList, MAL and Kitsu all fill these same pages, and the pages are persisted to disk, so a
-     * key built only from type/sort/genre/page kept serving whichever provider happened to populate
-     * it first — switching the source in settings left Discover showing the previous provider's
-     * results indefinitely. The adult flag is here for the same reason.
-     */
-    private fun cacheKey(type: String?, sort: String, genre: String?, page: Int): String {
-        val source = PublicAnimeRouter.activeProvider.name.lowercase()
-        val includeAdult = AniListCatalogSource.adultContentEnabled()
-        return "${type.orEmpty()}|$sort|${genre.orEmpty()}|$page|$source|adult=$includeAdult"
+    /** Filters are remembered per content mode: anime and manga offer different formats. */
+    private fun loadFilters(mode: ContentMode): DiscoverFilterSelection =
+        DiscoverFilterSelectionCodec.decode(DiscoverSelectionStorage.loadFilterSelection(mode.filterScope()))
+
+    private fun saveFilters(mode: ContentMode, filters: DiscoverFilterSelection) {
+        DiscoverSelectionStorage.saveFilterSelection(mode.filterScope(), DiscoverFilterSelectionCodec.encode(filters))
     }
+
+    private fun ContentMode.filterScope(): String = name.lowercase()
 
 data class AniListDiscoverPage(val items: List<MetaPreview>, val nextPage: Int?)
 
     private suspend fun fetchPage(
         page: Int,
         type: String,
-        genre: String?,
+        filters: DiscoverFilterSelection,
         sort: AniListDiscoverSort,
+        request: AniListDiscoverRequest,
         forceRefresh: Boolean,
     ): AniListDiscoverPage {
+        if (ContentModeRepository.mode.value == ContentMode.Manga) {
+            return fetchAniListPage(page, request, forceRefresh)
+        }
+        // MAL and the Anivio API browse by at most one genre, so they get the first picked name
+        // and the filters they cannot express are dropped rather than failing the page. A tag
+        // still goes through when no genre is picked, as the single-select row always sent it:
+        // dropping it would show an unfiltered page under an active tag.
+        val selection = filters.normalized()
         val result = com.nuvio.app.features.anime.PublicAnimeSource.discover(
             page = page,
             contentType = type,
-            genre = genre,
+            genre = selection.genres.firstOrNull() ?: selection.tags.firstOrNull(),
             sort = sort.key,
             forceRefresh = forceRefresh,
         ) {
-            val fetched = fetchAniListPage(page, type, genre, sort, forceRefresh)
+            val fetched = fetchAniListPage(page, request, forceRefresh)
             com.nuvio.app.features.catalog.CatalogPage(
                 items = fetched.items,
                 rawItemCount = fetched.items.size,
@@ -282,34 +301,14 @@ data class AniListDiscoverPage(val items: List<MetaPreview>, val nextPage: Int?)
 
     private suspend fun fetchAniListPage(
         page: Int,
-        type: String,
-        genre: String?,
-        sort: AniListDiscoverSort,
+        request: AniListDiscoverRequest,
         forceRefresh: Boolean,
     ): AniListDiscoverPage {
-        val includeAdult = AniListCatalogSource.adultContentEnabled()
-        val formatFilter = if (type == TYPE_MOVIE) ", format_in: [MOVIE]" else ", format_not_in: [MOVIE]"
-        // The filter row is single-select. AniList splits its browse vocabulary into `genre`
-        // (18 broad buckets) and `tag` (hundreds of finer themes), queried by different arguments.
-        val selection = genre?.takeIf { it.isNotBlank() }
-        val genreFilter = when {
-            selection == null -> ""
-            selection in tagNames -> ", tag: \"$selection\""
-            else -> ", genre: \"$selection\""
-        }
-
-        val query = """
-            query {
-                Page(page: $page, perPage: $PER_PAGE) {
-                    pageInfo { currentPage hasNextPage }
-                    media(type: ANIME${aniListAdultFilter(includeAdult)}, ${sort.selector}$formatFilter$genreFilter) {
-                        $ANILIST_MEDIA_FIELDS
-                    }
-                }
-            }
-        """.trimIndent()
-
-        val data = AniListClient.query(query = query, forceRefresh = forceRefresh)
+        val data = AniListClient.query(
+            query = request.query,
+            variables = request.variables,
+            forceRefresh = forceRefresh,
+        )
         val pageObject = data["Page"] as? JsonObject ?: return AniListDiscoverPage(emptyList(), null)
         val parsed = AniListClient.json.decodeFromJsonElement(AniListPage.serializer(), pageObject)
         return AniListDiscoverPage(
@@ -319,21 +318,17 @@ data class AniListDiscoverPage(val items: List<MetaPreview>, val nextPage: Int?)
     }
 
     /**
-     * Resolves the chip row's vocabulary without holding up the grid. AniList's 18 genres and the
-     * curated tags below are two independent queries, so they run concurrently and publish whenever
-     * they land; both are pulled from the API so a name can never drift from what it actually
-     * accepts, and a bad entry here drops out silently instead of producing an empty grid.
+     * Resolves the chip row's vocabulary without holding up the grid, publishing whenever it lands.
+     * AniList's 18 genres and the curated tags below are both pulled from the API so a name can never
+     * drift from what it actually accepts, and a bad entry here drops out silently instead of
+     * producing an empty grid.
      */
     private fun ensureFiltersLoaded() {
         if (genres.isNotEmpty()) return
         if (filtersJob?.isActive == true) return
 
         filtersJob = scope.launch {
-            val (apiGenres, resolvedTags) = coroutineScope {
-                val genresDeferred = async { fetchGenres() }
-                val tagsDeferred = async { fetchTags() }
-                genresDeferred.await() to tagsDeferred.await()
-            }
+            val (apiGenres, resolvedTags) = fetchFilterVocabulary()
             if (apiGenres.isEmpty() && resolvedTags.isEmpty()) return@launch
 
             tagNames = resolvedTags.toSet()
@@ -345,34 +340,64 @@ data class AniListDiscoverPage(val items: List<MetaPreview>, val nextPage: Int?)
         }
     }
 
-    private suspend fun fetchGenres(): List<String> = runCatching {
-        AniListClient.query("query { GenreCollection }")["GenreCollection"]
-            ?.jsonArray
-            ?.mapNotNull { it.jsonPrimitive.content.takeIf { name -> name.isNotBlank() } }
-            .orEmpty()
-    }.onFailure { error ->
-        log.w(error) { "AniList genre list lookup failed" }
-    }.getOrDefault(emptyList())
+    /**
+     * Genres and curated tags as `(genres, tags)`, from **one** request: they were two separate
+     * queries, which cost Discover's first open an extra slot of AniList's per-minute budget.
+     *
+     * Each half still degrades on its own, as when they were separate: a collection AniList returns
+     * as `null` (a field-level error) empties only that half. A request that fails outright empties
+     * both, and since the caller then publishes nothing, the next load simply tries again.
+     */
+    private suspend fun fetchFilterVocabulary(): Pair<List<String>, List<String>> {
+        val data = runCatching {
+            AniListClient.query(ANILIST_DISCOVER_FILTERS_QUERY)
+        }.onFailure { error ->
+            log.w(error) { "AniList genre and tag list lookup failed" }
+        }.getOrNull() ?: return emptyList<String>() to emptyList<String>()
 
-    private suspend fun fetchTags(): List<String> = runCatching {
-        val collection = AniListClient
-            .query("query { MediaTagCollection { name isAdult isGeneralSpoiler } }")["MediaTagCollection"]
-            ?.jsonArray
-            .orEmpty()
-            .mapNotNull { element ->
-                val tag = element as? JsonObject ?: return@mapNotNull null
-                val name = tag["name"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
-                    ?: return@mapNotNull null
-                val isAdult = tag["isAdult"]?.jsonPrimitive?.content == "true"
-                val isSpoiler = tag["isGeneralSpoiler"]?.jsonPrimitive?.content == "true"
-                name.takeIf { !isAdult && !isSpoiler }
-            }
-            .toSet()
-        // Order follows CURATED_TAGS so the chip row reads deliberately rather than alphabetically.
-        CURATED_TAGS.filter { it in collection }
-    }.onFailure { error ->
-        log.w(error) { "AniList tag list lookup failed" }
-    }.getOrDefault(emptyList())
+        val genres = runCatching { parseAniListGenreCollection(data) }
+            .onFailure { error -> log.w(error) { "AniList genre list lookup failed" } }
+            .getOrDefault(emptyList())
+        val tags = runCatching { parseAniListCuratedTags(data) }
+            .onFailure { error -> log.w(error) { "AniList tag list lookup failed" } }
+            .getOrDefault(emptyList())
+        return genres to tags
+    }
+}
+
+/**
+ * Both filter vocabularies in one request, read by [parseAniListGenreCollection] and
+ * [parseAniListCuratedTags].
+ */
+private const val ANILIST_DISCOVER_FILTERS_QUERY =
+    "query { GenreCollection MediaTagCollection { name isAdult isGeneralSpoiler } }"
+
+/** AniList's genre names, blanks dropped. Throws when the collection is `null`. */
+internal fun parseAniListGenreCollection(data: JsonObject): List<String> =
+    data["GenreCollection"]
+        ?.jsonArray
+        ?.mapNotNull { it.jsonPrimitive.content.takeIf { name -> name.isNotBlank() } }
+        .orEmpty()
+
+/**
+ * The [CURATED_TAGS] AniList actually offers, minus adult and spoiler tags. Throws when the
+ * collection is `null`.
+ */
+internal fun parseAniListCuratedTags(data: JsonObject): List<String> {
+    val collection = data["MediaTagCollection"]
+        ?.jsonArray
+        .orEmpty()
+        .mapNotNull { element ->
+            val tag = element as? JsonObject ?: return@mapNotNull null
+            val name = tag["name"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            val isAdult = tag["isAdult"]?.jsonPrimitive?.content == "true"
+            val isSpoiler = tag["isGeneralSpoiler"]?.jsonPrimitive?.content == "true"
+            name.takeIf { !isAdult && !isSpoiler }
+        }
+        .toSet()
+    // Order follows CURATED_TAGS so the chip row reads deliberately rather than alphabetically.
+    return CURATED_TAGS.filter { it in collection }
 }
 
 private fun catalogOptions(type: String, genres: List<String>): List<DiscoverCatalogOption> =

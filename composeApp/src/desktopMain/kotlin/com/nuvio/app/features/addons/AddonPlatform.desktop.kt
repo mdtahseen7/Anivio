@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.network_empty_response_body
 import nuvio.composeapp.generated.resources.network_request_failed_http
+import nuvio.composeapp.generated.resources.network_response_too_large
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -46,7 +47,28 @@ internal actual object AddonStorage {
     actual fun saveAddonEnabledStates(profileId: Int, states: Map<String, Boolean>) {
         store.putString("addon_enabled_states_$profileId", json.encodeToString(states))
     }
+
+    actual fun loadAddonFailureReasons(profileId: Int): Map<String, String> =
+        store.getString("addon_failure_reasons_$profileId")
+            ?.let { payload -> runCatching { json.decodeFromString<Map<String, String>>(payload) }.getOrNull() }
+            ?: emptyMap()
+
+    actual fun saveAddonFailureReasons(profileId: Int, reasons: Map<String, String>) {
+        store.putString("addon_failure_reasons_$profileId", json.encodeToString(reasons))
+    }
+
+    actual fun loadPreferredAddonUrls(profileId: Int): Map<String, List<String>> =
+        store.getString("preferred_addon_urls_$profileId")
+            ?.let { payload -> runCatching { json.decodeFromString<Map<String, List<String>>>(payload) }.getOrNull() }
+            ?: emptyMap()
+
+    actual fun savePreferredAddonUrls(profileId: Int, preferences: Map<String, List<String>>) {
+        store.putString("preferred_addon_urls_$profileId", json.encodeToString(preferences))
+    }
 }
+
+/** Responses are not kept on disk here, so there is nothing to clear. */
+internal actual fun clearAddonHttpCache() = Unit
 
 private val desktopHttpClient = OkHttpClient.Builder()
     .dns(DesktopIPv4FirstDns())
@@ -111,6 +133,7 @@ actual suspend fun httpRequestRaw(
     followRedirects: Boolean,
     maxResponseBodyBytes: Int,
     bodyBytes: ByteArray?,
+    abortOnCancel: Boolean,
 ): RawHttpResponse = withContext(Dispatchers.IO) {
     val client = if (followRedirects) {
         desktopHttpClient
@@ -122,12 +145,14 @@ actual suspend fun httpRequestRaw(
     }
     val request = buildDesktopRequest(method, url, headers, body, bodyBytes)
 
-    client.newCall(request).awaitBody { response ->
+    val readResponse = { response: Response ->
+        val limitedBody = readResponseBodyLimited(response.body, maxResponseBodyBytes)
         RawHttpResponse(
             status = response.code,
             statusText = response.message,
             url = response.request.url.toString(),
-            body = readResponseBodyLimited(response.body, maxResponseBodyBytes),
+            body = limitedBody.text,
+            rawBodyBytes = limitedBody.rawBytes,
             headers = response.headers.toMultimap().mapValues { (_, values) ->
                 values.joinToString(",")
             }.mapKeys { (name, _) ->
@@ -135,6 +160,8 @@ actual suspend fun httpRequestRaw(
             },
         )
     }
+    val call = client.newCall(request)
+    if (abortOnCancel) call.awaitBody(readResponse) else call.execute().use(readResponse)
 }
 
 private suspend fun executeTextRequest(
@@ -145,10 +172,11 @@ private suspend fun executeTextRequest(
 ): String = withContext(Dispatchers.IO) {
     val request = buildDesktopRequest(method, url, headers, body)
     desktopHttpClient.newCall(request).awaitBody { response ->
-        val payload = readResponseBody(response.body)
         if (!response.isSuccessful) {
             error(runBlocking { getString(Res.string.network_request_failed_http, response.code) })
         }
+        val payload = readResponseBody(response.body)
+            ?: error(runBlocking { getString(Res.string.network_response_too_large, TextResponseMaxBytes / (1024 * 1024)) })
         if (payload.isBlank()) {
             throw IllegalStateException(runBlocking { getString(Res.string.network_empty_response_body) })
         }
@@ -223,29 +251,35 @@ private fun readAtMostBytes(stream: InputStream, maxBytes: Int): LimitedReadResu
     return LimitedReadResult(out.toByteArray(), truncated)
 }
 
-private fun readResponseBodyLimited(body: ResponseBody?, maxBytes: Int): String {
-    if (body == null) return ""
+/** [rawBytes] is null when [text] already carries the same information. */
+private class LimitedBody(val text: String, val rawBytes: ByteArray?)
+
+private fun readResponseBodyLimited(body: ResponseBody?, maxBytes: Int): LimitedBody {
+    if (body == null) return LimitedBody("", null)
     val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
     val readResult = body.byteStream().use { stream ->
         readAtMostBytes(stream, maxBytes.coerceAtLeast(0))
     }
-    val decoded = runCatching {
-        String(readResult.bytes, charset)
-    }.getOrElse {
-        String(readResult.bytes, Charsets.UTF_8)
-    }
-    return if (readResult.truncated) decoded + truncationSuffix else decoded
+    val decoded = String(readResult.bytes, charset)
+    val lossless = isLosslessUtf8(decoded, isUtf8 = charset == Charsets.UTF_8, truncated = readResult.truncated)
+    return LimitedBody(
+        text = if (readResult.truncated) decoded + truncationSuffix else decoded,
+        rawBytes = if (lossless) null else readResult.bytes,
+    )
 }
 
-private fun readResponseBody(body: ResponseBody?): String {
+/** The most a manifest, catalog, plugin file or other text response may hold once decompressed. */
+private const val TextResponseMaxBytes = 16 * 1024 * 1024
+
+private fun decodeText(body: ResponseBody, bytes: ByteArray): String =
+    String(bytes, body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8)
+
+/** Reads a whole text body, or returns null if it's over [TextResponseMaxBytes]. Half of one is worse than none. */
+private fun readResponseBody(body: ResponseBody?): String? {
     if (body == null) return ""
-    val bytes = body.bytes()
-    return runCatching {
-        val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
-        String(bytes, charset)
-    }.getOrElse {
-        String(bytes, Charsets.UTF_8)
-    }
+    if (body.contentLength() > TextResponseMaxBytes) return null
+    val result = readAtMostBytes(body.byteStream(), TextResponseMaxBytes)
+    return if (result.truncated) null else decodeText(body, result.bytes)
 }
 
 // Keep cancellation connected until the body is consumed, not just until headers arrive.

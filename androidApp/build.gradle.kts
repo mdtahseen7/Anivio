@@ -16,7 +16,7 @@ fun readXcconfigValue(file: File, key: String): String? {
 
 plugins {
     alias(libs.plugins.androidApplication)
-    alias(libs.plugins.composeCompiler)
+    alias(libs.plugins.androidxBaselineProfile)
     alias(libs.plugins.sentry.android.gradle)
 }
 
@@ -38,10 +38,11 @@ val sentryOrg = envOrLocalProperty("SENTRY_ORG")
 val sentryProject = envOrLocalProperty("SENTRY_PROJECT")
 val sentryMappingUploadEnabled = sentryAuthToken != null && sentryOrg != null && sentryProject != null
 val appVersionConfigFile = rootProject.file("iosApp/Configuration/Version.xcconfig")
-val releaseAppVersionName = providers.gradleProperty("nuvio.app.versionName").orNull
+val releaseAppVersionName = providers.gradleProperty("anivioVersionName").orNull
     ?: readXcconfigValue(appVersionConfigFile, "MARKETING_VERSION")
     ?: error("MARKETING_VERSION is missing from ${appVersionConfigFile.path}")
-val releaseAppVersionCode = readXcconfigValue(appVersionConfigFile, "CURRENT_PROJECT_VERSION")
+val releaseAppVersionCode = (providers.gradleProperty("anivioVersionCode").orNull
+    ?: readXcconfigValue(appVersionConfigFile, "CURRENT_PROJECT_VERSION"))
     ?.toIntOrNull()
     ?: error("CURRENT_PROJECT_VERSION is missing or invalid in ${appVersionConfigFile.path}")
 val requestedTaskNames = gradle.startParameter.taskNames.map { it.substringAfterLast(':') }
@@ -81,7 +82,6 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = releaseAppVersionCode
         versionName = releaseAppVersionName
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     flavorDimensions += "distribution"
@@ -95,17 +95,18 @@ android {
         }
     }
 
-    sourceSets.getByName("full") {
-        manifest.srcFile("src/full/AndroidManifest.xml")
-        jniLibs.directories.add("../composeApp/src/full/jniLibs")
-    }
-
     externalNativeBuild {
         cmake {
             path = rootProject.file("native/provider-crypto/CMakeLists.txt")
             version = "3.22.1"
         }
     }
+
+    sourceSets.getByName("full") {
+        manifest.srcFile("src/full/AndroidManifest.xml")
+        jniLibs.directories.add("../composeApp/src/full/jniLibs")
+    }
+    sourceSets.getByName("main").baselineProfiles.directories.add("src/main/generated/baselineProfiles")
 
     packaging {
         resources {
@@ -145,11 +146,8 @@ android {
 
     buildTypes {
         getByName("release") {
-            val minifyRelease = providers.gradleProperty("releaseMinifyEnabled")
-                .map(String::toBooleanStrict)
-                .getOrElse(true)
-            isMinifyEnabled = minifyRelease
-            isShrinkResources = minifyRelease
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "../composeApp/proguard-rules.pro",
@@ -173,6 +171,20 @@ androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->
         variant.applicationId.set("com.anivio.app.debug")
     }
+    onVariants { variant ->
+        val buildType = variant.buildType.orEmpty()
+        if (buildType.startsWith("nonMinified") || buildType.startsWith("benchmark")) {
+            variant.applicationId.set("com.anivio.app.benchmark")
+            variant.signingConfig.setConfig(android.signingConfigs.getByName("debug"))
+        }
+    }
+}
+
+baselineProfile {
+    automaticGenerationDuringBuild = false
+    saveInSrc = true
+    mergeIntoMain = true
+    baselineProfileOutputDir = "generated/baselineProfiles"
 }
 
 sentry {
@@ -199,14 +211,10 @@ sentry {
 
 dependencies {
     implementation(project(":composeApp"))
+    if (providers.gradleProperty("anivioProfileTools").orNull == "true") {
+        baselineProfile(project(":baselineprofile"))
+    }
     implementation(libs.androidx.appcompat)
-    implementation(libs.compose.runtime)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     debugImplementation(libs.compose.uiTooling)
-    androidTestImplementation("androidx.test:runner:1.7.0")
-    androidTestImplementation("androidx.test:core:1.7.0")
-    androidTestImplementation(libs.androidx.testExt.junit)
-    androidTestImplementation(libs.androidx.activity.compose)
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4:${libs.versions.composeMultiplatform.get()}")
-    debugImplementation("androidx.compose.ui:ui-test-manifest:${libs.versions.composeMultiplatform.get()}")
 }

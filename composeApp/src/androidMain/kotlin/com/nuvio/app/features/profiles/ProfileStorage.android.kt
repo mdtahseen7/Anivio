@@ -22,4 +22,11 @@ actual object ProfileStorage {
             ?.putString(payloadKey, payload)
             ?.apply()
     }
+
+    actual fun loadLastSync(profileIndex: Int): String? =
+        preferences?.getString("profile_last_sync_$profileIndex", null)
+
+    actual fun saveLastSync(profileIndex: Int, payload: String) {
+        preferences?.edit()?.putString("profile_last_sync_$profileIndex", payload)?.apply()
+    }
 }

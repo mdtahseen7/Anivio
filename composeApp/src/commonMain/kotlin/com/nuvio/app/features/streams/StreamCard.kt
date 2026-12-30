@@ -1,5 +1,6 @@
 package com.nuvio.app.features.streams
 
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,6 +62,16 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.downloads_section_active
 import nuvio.composeapp.generated.resources.streams_download_file
 import org.jetbrains.compose.resources.stringResource
+
+/** What to say on a source's row in a watch party: it is the one the host plays. */
+internal val LocalStreamHighlight = staticCompositionLocalOf<(StreamItem) -> String?> { { null } }
+
+internal data class SharedStream(
+    val label: String,
+    val stream: StreamItem,
+)
+
+internal val LocalSharedStream = staticCompositionLocalOf<SharedStream?> { null }
 
 @Composable
 internal fun StreamCard(
@@ -275,17 +287,18 @@ private fun StreamCardBadgeRow(
 }
 
 @Composable
-private fun StreamNameWithInstantService(
+internal fun StreamNameWithInstantService(
     stream: StreamItem,
     appendInstantServiceToDefaultName: Boolean,
-    trailingContent: @Composable RowScope.() -> Unit = {},
-) {
-    val nameStyle = MaterialTheme.typography.bodyMedium.copy(
+    nameStyle: TextStyle = MaterialTheme.typography.bodyMedium.copy(
         fontSize = 14.sp,
         fontWeight = FontWeight.Bold,
         lineHeight = 20.sp,
         letterSpacing = 0.sp,
-    )
+    ),
+    nameColor: Color = MaterialTheme.colorScheme.onSurface,
+    trailingContent: @Composable RowScope.() -> Unit = {},
+) {
     val instantLabel = if (appendInstantServiceToDefaultName) {
         stream.instantServiceLabel()
     } else {
@@ -305,7 +318,7 @@ private fun StreamNameWithInstantService(
             text = stream.streamLabel,
             modifier = Modifier.weight(1f, fill = false),
             style = nameStyle,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = nameColor,
         )
         AnimatedVisibility(
             visibleState = visibleState,

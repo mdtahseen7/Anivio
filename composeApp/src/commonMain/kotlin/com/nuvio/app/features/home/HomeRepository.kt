@@ -1,5 +1,6 @@
 package com.nuvio.app.features.home
 
+import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
@@ -58,6 +59,9 @@ object HomeRepository {
     private var currentRequestKey: String? = null
     private var currentDefinitions: List<HomeCatalogDefinition> = emptyList()
     private var cachedSections: Map<String, HomeCatalogSection> = emptyMap()
+    private var fetchedAtByKey: Map<String, Long> = emptyMap()
+    private var failedAtByKey: Map<String, Long> = emptyMap()
+    private var volatileCacheKeys: Set<String> = emptySet()
     private var cachedCollectionHeroItems: List<MetaPreview> = emptyList()
     private var collectionHeroJob: Job? = null
     private var heroArtworkJob: Job? = null
@@ -66,12 +70,17 @@ object HomeRepository {
     private var lastErrorMessage: String? = null
     private var hydratedFromCache: Boolean = false
 
-    fun refresh(addons: List<ManagedAddon>, force: Boolean = false) {
+    suspend fun refresh(addons: List<ManagedAddon>, force: Boolean = false) {
         val activeAddons = addons.enabledAddons()
+        // Built before any state below is touched: building can suspend on a cold string cache.
         val requests = buildAllHomeCatalogDefinitions(activeAddons)
         currentDefinitions = requests
         val requestCacheKeys = requests.mapTo(mutableSetOf(), HomeCatalogDefinition::cacheKey)
+        volatileCacheKeys = requests.filter(HomeCatalogDefinition::isRecencyBased)
+            .mapTo(mutableSetOf(), HomeCatalogDefinition::cacheKey)
+        failedAtByKey = failedAtByKey.filterKeys(requestCacheKeys::contains)
         cachedSections = cachedSections.filterKeys(requestCacheKeys::contains)
+        fetchedAtByKey = fetchedAtByKey.filterKeys(requestCacheKeys::contains)
         val requestKey = requests.joinToString(separator = "|", transform = HomeCatalogDefinition::cacheKey)
         currentRequestKey = requestKey
 
@@ -83,6 +92,7 @@ object HomeRepository {
             activeJob = null
             activeRequestKey = null
             cachedSections = emptyMap()
+            fetchedAtByKey = emptyMap()
             lastErrorMessage = null
             publishCurrentState(
                 isLoading = false,
@@ -102,17 +112,36 @@ object HomeRepository {
         activeJob = scope.launch {
             // Paint last session's rows first: the network refresh below then happens behind
             // content the user can already read instead of behind skeletons.
-            hydrateFromCache(requestKey = requestKey)
+            hydrateFromCache(requestKey = requestKey, definitions = requests)
+            if (activeRequestKey != requestKey) return@launch
+            val now = EpisodeReleaseDatePlatform.nowEpochMs()
+            val rowsToRefresh = if (force) requests else requests.filterNot { row ->
+                isHomeRowFresh(row.source, row.isRecencyBased, fetchedAtByKey[row.cacheKey], now, row.catalogId) ||
+                    failedAtByKey[row.cacheKey]?.let { now - it in 0L until 60_000L } == true
+            }
+            if (rowsToRefresh.isEmpty()) {
+                activeRequestKey = null
+                publishCurrentState(
+                    isLoading = false,
+                    requestKey = requestKey,
+                )
+                ensureCollectionHeroFallback(
+                    addons = activeAddons,
+                    forceRefresh = false,
+                    refreshSources = false,
+                    requestKey = requestKey,
+                )
+                return@launch
+            }
             val prioritizedRequests = prioritizeDefinitions(
-                definitions = requests,
+                definitions = rowsToRefresh,
                 snapshot = HomeCatalogSettingsRepository.snapshot(),
             )
             // One aliased GraphQL call for every AniList row, so a refresh costs one request
             // against AniList's 30/minute budget instead of one per row.
-            val aniListPages = fetchAniListHomePages(
-                definitions = prioritizedRequests,
-                forceRefresh = force,
-            )
+            val homePages = fetchAniListHomePages(prioritizedRequests, force)
+            val aniListPages = homePages.getOrElse { emptyMap() }
+            val aniListError = homePages.exceptionOrNull()
             val loadedSections = linkedMapOf<String, HomeCatalogSection>().apply {
                 putAll(cachedSections)
             }
@@ -124,6 +153,7 @@ object HomeRepository {
                 val results = batch.map { request ->
                     async {
                         request to runCatching {
+                            if (request.source != HomeCatalogSource.ADDON && aniListError != null) throw aniListError
                             request.toSection(
                                 forceRefresh = force,
                                 aniListPages = aniListPages,
@@ -138,6 +168,12 @@ object HomeRepository {
                     result.getOrNull()?.let { section -> request.cacheKey to section }
                 }.forEach { (cacheKey, section) ->
                     loadedSections[cacheKey] = section
+                    fetchedAtByKey = fetchedAtByKey + (cacheKey to EpisodeReleaseDatePlatform.nowEpochMs())
+                }
+                val attemptedAt = EpisodeReleaseDatePlatform.nowEpochMs()
+                results.forEach { (definition, result) ->
+                    failedAtByKey = if (result.isFailure) failedAtByKey + (definition.cacheKey to attemptedAt)
+                        else failedAtByKey - definition.cacheKey
                 }
                 if (firstErrorMessage == null) {
                     firstErrorMessage = results.firstNotNullOfOrNull { (_, result) ->
@@ -194,6 +230,9 @@ object HomeRepository {
         currentRequestKey = null
         currentDefinitions = emptyList()
         cachedSections = emptyMap()
+        fetchedAtByKey = emptyMap()
+        failedAtByKey = emptyMap()
+        volatileCacheKeys = emptySet()
         cachedCollectionHeroItems = emptyList()
         collectionHeroJob?.cancel()
         collectionHeroJob = null
@@ -212,27 +251,28 @@ object HomeRepository {
      * Rows already in memory are left alone, and a cached row whose definition is gone — uninstalled
      * addon, changed manifest — has no matching cache key, so it cannot come back.
      */
-    private fun hydrateFromCache(requestKey: String) {
-        if (hydratedFromCache) return
+    private fun hydrateFromCache(requestKey: String, definitions: List<HomeCatalogDefinition>): HomeCatalogCacheSnapshot? {
+        if (hydratedFromCache) return null
         hydratedFromCache = true
 
-        val snapshot = HomeCatalogCache.load() ?: return
+        val snapshot = HomeCatalogCache.load() ?: return null
         AniListHeroArtwork.hydrate(snapshot.heroArtwork)
 
-        val restored = currentDefinitions.mapNotNull { definition ->
+        val restored = definitions.mapNotNull { definition ->
             if (cachedSections.containsKey(definition.cacheKey)) return@mapNotNull null
-            val row = snapshot.rows[definition.cacheKey]?.takeIf { it.items.isNotEmpty() }
-                ?: return@mapNotNull null
+            val row = snapshot.rows[definition.cacheKey] ?: return@mapNotNull null
+            fetchedAtByKey = fetchedAtByKey + (definition.cacheKey to row.fetchedAtEpochMs)
             definition.cacheKey to definition.toSection(row)
         }
-        if (restored.isEmpty() && snapshot.heroArtwork.isEmpty()) return
+        if (restored.isEmpty() && snapshot.heroArtwork.isEmpty()) return null
 
         cachedSections = cachedSections + restored
-        if (activeRequestKey != requestKey) return
+        if (activeRequestKey != requestKey) return snapshot
         publishCurrentState(
             isLoading = true,
             requestKey = requestKey,
         )
+        return snapshot
     }
 
     /** Writes the rows currently on screen, plus any hero artwork resolved for them, to disk. */
@@ -240,11 +280,11 @@ object HomeRepository {
         HomeCatalogCache.save(
             sections = cachedSections,
             heroArtwork = AniListHeroArtwork.snapshot(),
+            attemptedArtwork = AniListHeroArtwork.attemptsSnapshot(),
+            fetchedAtByKey = fetchedAtByKey,
             // Recorded per row rather than inferred at read time: the cache holds only keys and items,
             // and a key cannot say whether the row it belongs to is about recency.
-            volatileCacheKeys = currentDefinitions
-                .filter(HomeCatalogDefinition::isRecencyBased)
-                .mapTo(mutableSetOf(), HomeCatalogDefinition::cacheKey),
+            volatileCacheKeys = volatileCacheKeys,
         )
     }
 
@@ -340,8 +380,6 @@ object HomeRepository {
         CustomPosterUrlRepository.ensureLoaded()
         val pattern = CustomPosterUrlRepository.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.HOME)
         val page = when (source) {
-            // Normally already resolved by the batched query; falls back to a single-row
-            // request if that call failed.
             HomeCatalogSource.ANILIST -> aniListPages[catalogId]
                 ?: PublicAnimeSource.catalog(
                     catalogId = catalogId,
@@ -409,23 +447,22 @@ object HomeRepository {
     private suspend fun fetchAniListHomePages(
         definitions: List<HomeCatalogDefinition>,
         forceRefresh: Boolean,
-    ): Map<String, CatalogPage> {
-        val catalogIds = definitions
-            .filter { it.source == HomeCatalogSource.ANILIST }
-            .map(HomeCatalogDefinition::catalogId)
-        if (catalogIds.isEmpty()) return emptyMap()
+    ): Result<Map<String, CatalogPage>> {
+        val catalogIds = definitions.mapNotNull { definition ->
+            when (definition.source) {
+                HomeCatalogSource.ANILIST -> definition.catalogId
+                HomeCatalogSource.ADDON -> null
+            }
+        }.distinct()
+        if (catalogIds.isEmpty()) return Result.success(emptyMap())
 
         return try {
-            PublicAnimeSource.homeRows(
-                catalogIds = catalogIds,
-                maxItems = HOME_CATALOG_PREVIEW_FETCH_LIMIT,
-                forceRefresh = forceRefresh,
-            )
+            val pages = PublicAnimeSource.homeRows(catalogIds, HOME_CATALOG_PREVIEW_FETCH_LIMIT, forceRefresh)
+            Result.success(pages)
         } catch (error: CancellationException) {
             throw error
-        } catch (_: Throwable) {
-            // Not fatal — toSection() retries each row individually and surfaces the error there.
-            emptyMap()
+        } catch (error: Throwable) {
+            Result.failure(error)
         }
     }
 

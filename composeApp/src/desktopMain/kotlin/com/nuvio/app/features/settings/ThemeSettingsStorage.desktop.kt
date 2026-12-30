@@ -29,6 +29,8 @@ internal actual object ThemeSettingsStorage {
     private const val selectedAppLanguageKey = "selected_app_language"
     private const val navBarStyleKey = "nav_bar_style"
     private const val navBarGlowEnabledKey = "nav_bar_glow_enabled"
+    private const val homeTopBarEnabledKey = "home_top_bar_enabled"
+    private const val homeTopBarStyleKey = "home_top_bar_style"
     private val profileScopedSyncKeys = listOf(
         selectedThemeKey,
         customThemeColorsKey,
@@ -37,6 +39,7 @@ internal actual object ThemeSettingsStorage {
         desktopNavigationLayoutKey,
         navBarStyleKey,
         navBarGlowEnabledKey,
+        homeTopBarStyleKey,
     )
     private val deviceLocale = Locale.getDefault()
     private val store = DesktopStorage.store("nuvio_theme_settings")
@@ -105,7 +108,22 @@ internal actual object ThemeSettingsStorage {
         store.putBoolean(ProfileScopedKey.of(navBarGlowEnabledKey), enabled)
     }
 
+    /** One choice for this PC, like on the phone. */
+    actual fun loadHomeTopBarEnabled(): Boolean? = store.getBoolean(homeTopBarEnabledKey)
+
+    actual fun saveHomeTopBarEnabled(enabled: Boolean) {
+        store.putBoolean(homeTopBarEnabledKey, enabled)
+    }
+
+    actual fun loadHomeTopBarStyle(): String? =
+        store.getString(ProfileScopedKey.of(homeTopBarStyleKey))
+
+    actual fun saveHomeTopBarStyle(styleKey: String) {
+        store.putString(ProfileScopedKey.of(homeTopBarStyleKey), styleKey)
+    }
+
     actual fun exportToSyncPayload(): JsonObject = buildJsonObject {
+        loadHomeTopBarStyle()?.let { put(homeTopBarStyleKey, encodeSyncString(it)) }
         loadSelectedTheme()?.let { put(selectedThemeKey, encodeSyncString(it)) }
         loadCustomThemeColors()?.let { put(customThemeColorsKey, encodeSyncString(it)) }
         loadAmoledEnabled()?.let { put(amoledEnabledKey, encodeSyncBoolean(it)) }
@@ -117,6 +135,7 @@ internal actual object ThemeSettingsStorage {
 
     actual fun replaceFromSyncPayload(payload: JsonObject) {
         store.removeAll(profileScopedSyncKeys.map(ProfileScopedKey::of))
+        payload.decodeSyncString(homeTopBarStyleKey)?.let(::saveHomeTopBarStyle)
         payload.decodeSyncString(selectedThemeKey)?.let(::saveSelectedTheme)
         payload.decodeSyncString(customThemeColorsKey)?.let(::saveCustomThemeColors)
         payload.decodeSyncBoolean(amoledEnabledKey)?.let(::saveAmoledEnabled)

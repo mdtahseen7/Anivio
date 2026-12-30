@@ -299,7 +299,7 @@
     <string name="collections_pinned">Épinglé</string>
     <string name="collections_tab_all">Tout</string>
     <string name="collections_your_collections">Vos collections</string>
-    <string name="compose_about_made_with">Made with ❤️ by Md Tahseen Hussain</string>
+    <string name="compose_about_made_with">Made with ❤️ by Stella</string>
     <string name="compose_about_version_format">Version %1$s (%2$s)</string>
     <string name="compose_action_off">Désactivé</string>
     <string name="compose_action_on">Activé</string>
@@ -930,12 +930,8 @@
     <string name="settings_playback_regex_preset_quality_4k_remux">4K / Remux</string>
     <string name="settings_playback_regex_preset_quality_720p_smaller">720p / plus petit</string>
     <string name="settings_playback_regex_preset_web_sources">Sources WEB</string>
-    <string name="settings_playback_render_type">Type de rendu</string>
-    <string name="settings_playback_render_type_cues">Standard (Cues)</string>
-    <string name="settings_playback_render_type_effects_canvas">Canvas avec effets</string>
-    <string name="settings_playback_render_type_effects_opengl">OpenGL avec effets</string>
-    <string name="settings_playback_render_type_overlay_canvas">Canvas superposé</string>
-    <string name="settings_playback_render_type_overlay_opengl">OpenGL superposé</string>
+    <string name="settings_playback_render_scale">Résolution de rendu des sous-titres</string>
+    <string name="settings_playback_render_scale_description">Une résolution plus basse améliore les performances avec les mises en forme complexes, au prix d’une moindre netteté.</string>
     <string name="settings_playback_reuse_last_link">Réutiliser le dernier lien</string>
     <string name="settings_playback_reuse_last_link_description">Lire automatiquement votre dernier stream fonctionnel pour ce même film/épisode lorsque le cache est encore valide.</string>
     <string name="settings_playback_secondary_audio_language">Langue audio secondaire</string>
@@ -1666,7 +1662,6 @@
     <string name="settings_debrid_size_range">Plage de taille</string>
     <string name="settings_debrid_size_range_desc">Filtre les résultats par taille de fichier.</string>
     <!-- Debrid misc -->
-    <string name="settings_debrid_learn_more">En savoir plus</string>
     <string name="settings_debrid_template_default_format">Format par défaut</string>
     <string name="settings_debrid_template_original_format">Format d’origine</string>
     <string name="settings_debrid_release_groups_hint">Saisissez un groupe par ligne.</string>
@@ -1983,4 +1978,29 @@
     <string name="movie_status_rumored">Rumeur</string>
     <string name="movie_status_in_production">En production</string>
     <string name="movie_status_post_production">En post-production</string>
+    <string name="settings_playback_exo_native_memory">Mémoire native ExoPlayer</string>
+    <string name="settings_playback_exo_native_memory_description">Conserver les mémoires tampons de lecture dans la mémoire native plutôt que dans le tas Java, afin que les fichiers volumineux puissent être mis en mémoire tampon plus loin sans pression sur la mémoire.</string>
+    <string name="settings_playback_exo_native_memory_unsupported">Cet appareil ne prend pas en charge la mémoire native de lecture.</string>
+    <string name="settings_playback_exo_native_memory_device">Mémoire de l’appareil&#160;: %1$s. Limite de mémoire tampon sûre&#160;: %2$d Mo.</string>
+    <string name="settings_playback_buffer_custom">Mémoires tampons de lecture personnalisées</string>
+    <string name="settings_playback_buffer_custom_description">Remplacer la mémoire tampon du lecteur. Lorsque cette option est désactivée, ExoPlayer utilise sa mémoire tampon normale, ou les valeurs par défaut de la mémoire native si cette option est activée.</string>
+    <string name="settings_playback_buffer_warning">Ces valeurs modifient la quantité de données mises en mémoire tampon avant et pendant la lecture. Une valeur trop petite peut provoquer des blocages, et une valeur trop grande peut consommer davantage de mémoire.</string>
+    <string name="settings_playback_buffer_min">Mémoire tampon minimale</string>
+    <string name="settings_playback_buffer_max">Mémoire tampon maximale</string>
+    <string name="settings_playback_buffer_initial">Mémoire tampon de démarrage</string>
+    <string name="settings_playback_buffer_rebuffer">Mémoire tampon après blocage</string>
+    <string name="settings_playback_buffer_back">Mémoire tampon arrière</string>
+    <string name="settings_playback_buffer_target">Taille de mémoire tampon cible</string>
+    <string name="settings_playback_buffer_seconds">%1$d s</string>
+    <string name="settings_playback_buffer_same_as_min">%1$d s (identique au minimum)</string>
+    <string name="settings_playback_buffer_target_warning">Au-dessus de la limite sûre de %1$d Mo. La lecture peut manquer de mémoire.</string>
+    <string name="settings_playback_vod_cache">Cache disque VOD</string>
+    <string name="settings_playback_vod_cache_description">Enregistrer le flux progressif actuel sur le disque. Le retour en arrière reste instantané au-delà de la mémoire tampon et les courtes coupures réseau n’interrompent pas la lecture. HLS et DASH ne sont pas mis en cache.</string>
+    <string name="settings_playback_vod_cache_auto_size">Taille automatique</string>
+    <string name="settings_playback_vod_cache_auto_size_description">Calculer la taille du cache d’après l’espace disque libre. Désactivez cette option pour choisir une taille.</string>
+    <string name="settings_playback_vod_cache_size">Taille du cache VOD</string>
+    <string name="settings_playback_vod_cache_size_value">%1$d Mo</string>
+    <string name="settings_playback_vod_cache_warning">Les écritures sur le disque se poursuivent pendant la lecture d’un flux mis en cache. Une nouvelle taille s’applique au prochain démarrage de l’application.</string>
+    <string name="settings_playback_page_buffer">Mémoire tampon et cache</string>
+    <string name="settings_playback_page_buffer_description">Mémoire, mise en mémoire tampon et cache disque</string>
 </resources>

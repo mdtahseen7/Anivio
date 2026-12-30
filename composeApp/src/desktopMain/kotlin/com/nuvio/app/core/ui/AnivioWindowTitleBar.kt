@@ -1,5 +1,8 @@
 package com.nuvio.app.core.ui
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -41,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.FrameWindowScope
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
-import com.nuvio.app.features.settings.AppBrandWordmark
+import com.nuvio.app.features.settings.AppBrandMark
 import java.awt.EventQueue
 import java.awt.event.MouseEvent
 
@@ -78,7 +81,16 @@ internal fun FrameWindowScope.AnivioWindowTitleBar(
             },
         ) {
             Box(Modifier.fillMaxHeight().padding(start = 15.dp), contentAlignment = Alignment.CenterStart) {
-                AppBrandWordmark(Modifier.height(15.dp), contentDescription = "Anivio", tint = Color(0xFFF0F2F7))
+                Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AppBrandMark(Modifier.height(15.dp), tint = Color(0xFFF0F2F7))
+                    Text(
+                        text = "Anivio",
+                        color = Color(0xFFF0F2F7),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
             }
         }
 

@@ -25,7 +25,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -53,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +67,8 @@ import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.openPageDetailColor
+import com.nuvio.app.core.ui.openPageFrosted
 import com.nuvio.app.features.player.formatPlaybackTime
 import com.nuvio.app.features.settings.SettingsSwitchRow
 import kotlinx.coroutines.delay
@@ -90,7 +95,12 @@ import nuvio.composeapp.generated.resources.party_remove_title
 import nuvio.composeapp.generated.resources.party_seats
 import nuvio.composeapp.generated.resources.party_share_description
 import nuvio.composeapp.generated.resources.party_share_title
+import nuvio.composeapp.generated.resources.party_seat_host_status
+import nuvio.composeapp.generated.resources.party_seat_invite
+import nuvio.composeapp.generated.resources.party_seat_you_host
+import nuvio.composeapp.generated.resources.party_seats_left
 import nuvio.composeapp.generated.resources.party_you
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -100,24 +110,8 @@ internal fun PartyOverview(
     onRemove: (PartyMember) -> Unit,
     selfBehindMs: Long? = null,
 ) {
-    val haptic = LocalHapticFeedback.current
-    val clipboard = LocalClipboardManager.current
-    val invite = stringResource(Res.string.party_invite_message, formatPartyCode(party.code), partyInviteLink(party.code))
-    val copiedLabel = stringResource(Res.string.party_invite_copied)
-    var copied by remember { mutableStateOf(false) }
+    val (copied, copyInvite) = rememberInviteCopier(party.code)
     var memberToRemove by remember { mutableStateOf<PartyMember?>(null) }
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1800)
-            copied = false
-        }
-    }
-    val copyInvite = {
-        clipboard.setText(AnnotatedString(invite))
-        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
-        copied = true
-        NuvioToastController.show(copiedLabel)
-    }
 
     Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
         CodeSection(
@@ -135,17 +129,174 @@ internal fun PartyOverview(
         )
     }
 
-    memberToRemove?.let { member ->
-        ConfirmDialog(
-            title = stringResource(Res.string.party_remove_title, member.displayName),
-            message = stringResource(Res.string.party_remove_message),
-            confirmLabel = stringResource(Res.string.action_remove),
-            onConfirm = {
-                memberToRemove = null
-                onRemove(member)
+    memberToRemove?.let { member -> RemoveMemberDialog(member, onRemove) { memberToRemove = null } }
+}
+
+/** The party as a row of seats, with its code under them. Tapping a friend's seat lets the host remove them. */
+@Composable
+internal fun PartyRoomSeats(party: ActiveParty, light: Color, onRemove: (PartyMember) -> Unit) {
+    val colors = MaterialTheme.nuvio.colors
+    val (copied, copyInvite) = rememberInviteCopier(party.code)
+    var memberToRemove by remember { mutableStateOf<PartyMember?>(null) }
+    val removeLabel = stringResource(Res.string.action_remove)
+    val free = (party.maxMembers - party.members.size).coerceAtLeast(0)
+    val seats = party.members.map { member ->
+        val isSelf = member.id == party.memberId
+        val isHost = member.id == party.hostMemberId
+        val status = party.behindMs(member)?.let { stringResource(Res.string.party_behind, formatPlaybackTime(it)) }
+            ?: stringResource(party.statusRes(member))
+        CinemaSeat(
+            key = member.id,
+            guest = member,
+            label = when {
+                isSelf && isHost -> stringResource(Res.string.party_seat_you_host)
+                isSelf -> stringResource(Res.string.party_you)
+                else -> member.displayName
             },
-            onDismiss = { memberToRemove = null },
+            status = if (isHost && !isSelf) stringResource(Res.string.party_seat_host_status, status) else status,
+            actionLabel = removeLabel,
+            onClick = if (party.isHost && !isSelf) ({ memberToRemove = member }) else null,
         )
+    } + List(free) { index ->
+        if (index > 0) CinemaSeat(key = "free$index") else CinemaSeat(
+            key = "invite",
+            invite = true,
+            label = stringResource(Res.string.party_seat_invite),
+            status = pluralStringResource(Res.plurals.party_seats_left, free, free),
+            actionLabel = stringResource(Res.string.party_copy_invite),
+            onClick = copyInvite,
+        )
+    }
+    CinemaSeats(seats, light, lit = 1f, Modifier.padding(top = 14.dp))
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            AnimatedContent(
+                targetState = party.connected,
+                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+            ) { connected ->
+                if (connected) {
+                    Text(
+                        text = stringResource(Res.string.party_code_label),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = openPageDetailColor,
+                    )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        PulsingDot()
+                        Text(
+                            text = stringResource(Res.string.party_reconnecting),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.accent,
+                        )
+                    }
+                }
+            }
+            Text(
+                text = formatPartyCode(party.code),
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary,
+                maxLines = 1,
+            )
+        }
+        Row(
+            Modifier.clip(CircleShape).background(openPageFrosted).clickable(role = Role.Button, onClick = copyInvite)
+                .heightIn(min = 44.dp).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                if (copied) Icons.Rounded.Check else Icons.Rounded.ContentCopy, null,
+                Modifier.size(18.dp), tint = colors.textPrimary,
+            )
+            Text(
+                stringResource(Res.string.party_copy_invite), style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 1,
+            )
+        }
+    }
+    memberToRemove?.let { member -> RemoveMemberDialog(member, onRemove) { memberToRemove = null } }
+}
+
+/** Leaving, and for the host ending, side by side. */
+@Composable
+internal fun PartyRoomActions(party: ActiveParty, onLeave: () -> Unit, onEnd: () -> Unit) {
+    val colors = MaterialTheme.nuvio.colors
+    var confirmEnd by remember { mutableStateOf(false) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        RoomPill(stringResource(Res.string.party_leave), colors.textPrimary, openPageFrosted, onLeave)
+        if (party.isHost && party.members.size > 1) {
+            RoomPill(stringResource(Res.string.party_end), colors.danger, colors.danger.copy(alpha = 0.18f)) { confirmEnd = true }
+        }
+    }
+    if (confirmEnd) EndPartyDialog(onEnd) { confirmEnd = false }
+}
+
+@Composable
+private fun RowScope.RoomPill(label: String, ink: Color, fill: Color, onClick: () -> Unit) {
+    Box(
+        Modifier.weight(1f).clip(CircleShape).background(fill).clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 48.dp).padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+            color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun RemoveMemberDialog(member: PartyMember, onRemove: (PartyMember) -> Unit, onClose: () -> Unit) {
+    ConfirmDialog(
+        title = stringResource(Res.string.party_remove_title, member.displayName),
+        message = stringResource(Res.string.party_remove_message),
+        confirmLabel = stringResource(Res.string.action_remove),
+        onConfirm = {
+            onClose()
+            onRemove(member)
+        },
+        onDismiss = onClose,
+    )
+}
+
+@Composable
+private fun EndPartyDialog(onEnd: () -> Unit, onClose: () -> Unit) {
+    ConfirmDialog(
+        title = stringResource(Res.string.party_end_title),
+        message = stringResource(Res.string.party_end_message),
+        confirmLabel = stringResource(Res.string.party_end),
+        onConfirm = {
+            onClose()
+            onEnd()
+        },
+        onDismiss = onClose,
+    )
+}
+
+/** Whether the invite was just copied, and the action that copies it. */
+@Composable
+private fun rememberInviteCopier(code: String): Pair<Boolean, () -> Unit> {
+    val haptic = LocalHapticFeedback.current
+    val clipboard = LocalClipboardManager.current
+    val invite = stringResource(Res.string.party_invite_message, formatPartyCode(code), partyInviteLink(code))
+    val copiedLabel = stringResource(Res.string.party_invite_copied)
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1800)
+            copied = false
+        }
+    }
+    return copied to {
+        clipboard.setText(AnnotatedString(invite))
+        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+        copied = true
+        NuvioToastController.show(copiedLabel)
     }
 }
 
@@ -482,18 +633,7 @@ internal fun PartyActions(
             )
         }
     }
-    if (confirmEnd) {
-        ConfirmDialog(
-            title = stringResource(Res.string.party_end_title),
-            message = stringResource(Res.string.party_end_message),
-            confirmLabel = stringResource(Res.string.party_end),
-            onConfirm = {
-                confirmEnd = false
-                onEnd()
-            },
-            onDismiss = { confirmEnd = false },
-        )
-    }
+    if (confirmEnd) EndPartyDialog(onEnd) { confirmEnd = false }
 }
 
 @Composable

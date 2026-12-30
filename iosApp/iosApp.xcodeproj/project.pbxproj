@@ -387,13 +387,15 @@
 			buildSettings = {
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = (
+					AppIconAV,
+					AppIconOriginal,
 					AppIconArcticBlue,
 					AppIconEmerald,
 					AppIconRoseGold,
 					AppIconCopper,
 					AppIconGraphite,
 				);
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIconAnivio;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";
@@ -429,13 +431,15 @@
 			buildSettings = {
 				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = (
+					AppIconAV,
+					AppIconOriginal,
 					AppIconArcticBlue,
 					AppIconEmerald,
 					AppIconRoseGold,
 					AppIconCopper,
 					AppIconGraphite,
 				);
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIconAnivio;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
 				CODE_SIGN_IDENTITY = "Apple Development";

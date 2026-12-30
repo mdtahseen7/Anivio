@@ -51,6 +51,8 @@ actual fun PlatformPlayerSurface(
     modifier: Modifier,
     playWhenReady: Boolean,
     initialPositionMs: Long?,
+    // The player screen seeks to a fraction itself, once it knows how long the video is.
+    initialProgressFraction: Float?,
     initialPositionRequestKey: String?,
     resizeMode: PlayerResizeMode,
     useNativeController: Boolean,
@@ -62,6 +64,8 @@ actual fun PlatformPlayerSurface(
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit,
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
+    // mpv reconnects by itself, and reports an error when it can't.
+    onConnectionLost: ((String) -> Unit)?,
     onError: (String?) -> Unit,
     sourceAvailable: Boolean,
 ) {

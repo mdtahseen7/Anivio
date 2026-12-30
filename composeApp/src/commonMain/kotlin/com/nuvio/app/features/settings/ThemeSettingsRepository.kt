@@ -46,6 +46,12 @@ object ThemeSettingsRepository {
     private val _navBarGlowEnabled = MutableStateFlow(true)
     val navBarGlowEnabled: StateFlow<Boolean> = _navBarGlowEnabled.asStateFlow()
 
+    private val _homeTopBarEnabled = MutableStateFlow(true)
+    val homeTopBarEnabled: StateFlow<Boolean> = _homeTopBarEnabled.asStateFlow()
+
+    private val _homeTopBarStyle = MutableStateFlow(HomeTopBarStyle.BUTTONS)
+    val homeTopBarStyle: StateFlow<HomeTopBarStyle> = _homeTopBarStyle.asStateFlow()
+
     private var hasLoaded = false
     private var observesMembership = false
 
@@ -74,6 +80,8 @@ object ThemeSettingsRepository {
         _selectedAppLanguage.value = AppLanguage.DEVICE
         _navBarGlowEnabled.value = true
         _navBarStyle.value = NavBarStyle.ADAPTIVE
+        _homeTopBarEnabled.value = true
+        _homeTopBarStyle.value = HomeTopBarStyle.BUTTONS
     }
 
     private fun loadFromDisk() {
@@ -103,6 +111,8 @@ object ThemeSettingsRepository {
         _selectedAppLanguage.value = appLanguage
         _navBarGlowEnabled.value = ThemeSettingsStorage.loadNavBarGlowEnabled() ?: true
         _navBarStyle.value = NavBarStyle.fromKey(ThemeSettingsStorage.loadNavBarStyle())
+        _homeTopBarEnabled.value = ThemeSettingsStorage.loadHomeTopBarEnabled() ?: true
+        _homeTopBarStyle.value = HomeTopBarStyle.fromKey(ThemeSettingsStorage.loadHomeTopBarStyle())
     }
 
     fun setTheme(theme: AppTheme) {
@@ -168,6 +178,20 @@ object ThemeSettingsRepository {
         if (_navBarGlowEnabled.value == enabled) return
         _navBarGlowEnabled.value = enabled
         ThemeSettingsStorage.saveNavBarGlowEnabled(enabled)
+    }
+
+    fun setHomeTopBarEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (_homeTopBarEnabled.value == enabled) return
+        _homeTopBarEnabled.value = enabled
+        ThemeSettingsStorage.saveHomeTopBarEnabled(enabled)
+    }
+
+    fun setHomeTopBarStyle(style: HomeTopBarStyle) {
+        ensureLoaded()
+        if (_homeTopBarStyle.value == style) return
+        _homeTopBarStyle.value = style
+        ThemeSettingsStorage.saveHomeTopBarStyle(style.key)
     }
 
     private fun observeMembership() {

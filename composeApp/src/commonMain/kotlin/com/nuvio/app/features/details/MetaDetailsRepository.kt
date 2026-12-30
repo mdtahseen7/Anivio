@@ -1,6 +1,8 @@
 package com.nuvio.app.features.details
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.network.NetworkStatusRepository
+import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.buildAddonResourceUrl
@@ -9,6 +11,13 @@ import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.anime.PublicAnimeSource
 import com.nuvio.app.features.anilist.isAniListId
+import com.nuvio.app.features.anime.AnimeTitleLogos
+import com.nuvio.app.features.anime.PublicAnimeRouter
+import com.nuvio.app.features.anime.PublicAnimeProvider
+import com.nuvio.app.features.anime.PublicAnimeMetaResult
+import com.nuvio.app.features.anilist.isAniListMediaId
+import com.nuvio.app.features.anilist.AniListMetaSource
+import com.nuvio.app.features.anilist.parseAniListMediaId
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.features.mdblist.MdbListMetadataService
@@ -45,6 +54,19 @@ object MetaDetailsRepository {
     private var activeRequestKey: String? = null
     private val cachedMetaByRequestKey = mutableMapOf<String, CachedMetaEntry>()
 
+    /**
+     * Titles read for a card, a badge or the player, without the cast, reviews and related titles. Good
+     * for everything but the title's own page, which paints from it and then reads the full record.
+     */
+    private val summaryByRequestKey = mutableMapOf<String, MetaDetails>()
+
+    /** The page that had to stay with its short version, and when. */
+    private var incompletePage: Pair<String, Long>? = null
+
+    private fun isTimeToComplete(requestKey: String): Boolean = incompletePage?.let { (key, since) ->
+        key == requestKey && EpisodeReleaseDatePlatform.nowEpochMs() - since >= COMPLETION_RETRY_MS
+    } == true
+
     fun load(type: String, id: String) {
         log.d { "load() called — type=$type id=$id" }
         val requestKey = "$type:$id"
@@ -52,9 +74,21 @@ object MetaDetailsRepository {
         val mdbListSettings = MdbListSettingsRepository.snapshot()
         val metaScreenSettingsFingerprint = buildMetaScreenSettingsFingerprint(mdbListSettings)
 
+        if (cachedMetaByRequestKey[requestKey]?.baseMeta?.needsReload() == true) {
+            cachedMetaByRequestKey.remove(requestKey)
+        }
+        // Only when the title is opened anew: reloading the page being looked at would blank it.
+        val isOnScreen = currentState.meta?.type == type && currentState.meta.id == id
+        if (!isOnScreen && cachedMetaByRequestKey[requestKey]?.baseMeta?.needsLogoRetry() == true) {
+            cachedMetaByRequestKey.remove(requestKey)
+        }
+
         cachedMetaByRequestKey[requestKey]?.let { cachedEntry ->
             cachedEntry.metaScreenMeta
-                ?.takeIf { cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint }
+                ?.takeIf {
+                    cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint &&
+                        !it.needsReload()
+                }
                 ?.let { cachedMeta ->
                     _uiState.value = MetaDetailsUiState(meta = cachedMeta.withUnreleasedFilter())
                     activeRequestKey = requestKey
@@ -62,7 +96,7 @@ object MetaDetailsRepository {
                 }
 
             val cachedBaseMeta = cachedEntry.baseMeta
-            if (!shouldEnrichForMetaScreen(cachedBaseMeta, id, mdbListSettings)) {
+            if (!shouldEnrichForMetaScreen(cachedBaseMeta, id, mdbListSettings) && !cachedBaseMeta.needsReload()) {
                 _uiState.value = MetaDetailsUiState(meta = cachedBaseMeta.withUnreleasedFilter())
                 activeRequestKey = requestKey
                 return
@@ -95,7 +129,9 @@ object MetaDetailsRepository {
             return
         }
 
-        if (currentState.meta?.type == type && currentState.meta.id == id && !currentState.isLoading) {
+        if (currentState.meta?.type == type && currentState.meta.id == id && !currentState.isLoading && !currentState.meta.needsReload() &&
+            !isTimeToComplete(requestKey)
+        ) {
             log.d { "Skipping reload for cached meta — type=$type id=$id" }
             activeRequestKey = requestKey
             return
@@ -107,13 +143,15 @@ object MetaDetailsRepository {
         }
 
         activeRequestKey = requestKey
-        _uiState.value = MetaDetailsUiState(isLoading = true)
+        val summary = summaryByRequestKey[requestKey]?.takeUnless { it.needsReload() }?.withUnreleasedFilter()
+        _uiState.value = MetaDetailsUiState(isLoading = true, meta = summary)
 
         scope.launch {
             // AniList ids are served by the built-in source, not by addons. On failure we fall
             // through to the addon/TMDB path below rather than erroring outright.
             if (isAniListId(id) || id.startsWith("mal:", ignoreCase = true)) {
                 val aniListResult = withContext(Dispatchers.Default) {
+                    if (summary != null) return@withContext detailsOrNull(type, id)
                     PublicAnimeSource.details(
                         id = id,
                         contentType = type,
@@ -130,7 +168,18 @@ object MetaDetailsRepository {
                         },
                     )
                 }
+                if (aniListResult?.isSummary == true) summaryByRequestKey[requestKey] = aniListResult.meta
+                val shortVersion = summary
+                    ?: aniListResult?.takeIf { it.isSummary }?.meta?.withUnreleasedFilter()
+                if (shortVersion != null && aniListResult?.isSummary != false) {
+                    // AniList is busy or out of reach. The short version stays on screen, and opening
+                    // the page again a minute later asks once more.
+                    incompletePage = requestKey to EpisodeReleaseDatePlatform.nowEpochMs()
+                    if (activeRequestKey == requestKey) _uiState.value = MetaDetailsUiState(meta = shortVersion)
+                    return@launch
+                }
                 if (aniListResult != null) {
+                    incompletePage = null
                     publishLoadedMeta(
                         requestKey = requestKey,
                         meta = aniListResult.meta,
@@ -208,7 +257,7 @@ object MetaDetailsRepository {
         if (currentMeta != null) return currentMeta
 
         val metaScreenSettingsFingerprint = buildMetaScreenSettingsFingerprint(MdbListSettingsRepository.snapshot())
-        val cachedEntry = cachedMetaByRequestKey[requestKey] ?: return null
+        val cachedEntry = cachedMetaByRequestKey[requestKey] ?: return summaryByRequestKey[requestKey]
         val cachedMeta = cachedEntry.metaScreenMeta
             ?.takeIf { cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint }
             ?: cachedEntry.baseMeta
@@ -218,17 +267,57 @@ object MetaDetailsRepository {
     fun clear() {
         activeRequestKey = null
         cachedMetaByRequestKey.clear()
+        summaryByRequestKey.clear()
         _uiState.value = MetaDetailsUiState()
     }
 
+    /** The full record for a page that already shows a summary, or null to leave that page as it is. */
+    private suspend fun detailsOrNull(type: String, id: String): PublicAnimeMetaResult? = try {
+        // No partial result: the summary on screen already has more than one would.
+        PublicAnimeSource.details(id = id, contentType = type)?.takeUnless { it.isSummary }
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Throwable) {
+        log.w(error) { "Could not complete the page for $id" }
+        null
+    }
+
+    /**
+     * Reads what [fetch] will need for [ids] in as few requests as possible. Call it before asking for
+     * several titles one after the other.
+     */
+    suspend fun prefetch(type: String, ids: Collection<String>) {
+        if (PublicAnimeRouter.activeProvider != PublicAnimeProvider.ANILIST) return
+        val mediaIds = ids.mapNotNull { id ->
+            val requestKey = "$type:$id"
+            val known = cachedMetaByRequestKey[requestKey]?.baseMeta ?: summaryByRequestKey[requestKey]
+            parseAniListMediaId(id).takeIf { known == null || known.hasReloadableReleaseHold() }
+        }
+        if (mediaIds.size > 1) AniListMetaSource.prefetchSummaries(mediaIds)
+    }
+
+    /**
+     * A title's episodes and basics. For an AniList title that nobody has opened yet the result can lack
+     * what only its own page shows: cast, staff, links, reviews and related titles.
+     */
     suspend fun fetch(type: String, id: String, cacheResult: Boolean = true): MetaDetails? {
         val requestKey = "$type:$id"
-        cachedMetaByRequestKey[requestKey]?.let { return it.baseMeta }
+        val cached = cachedMetaByRequestKey[requestKey]?.baseMeta ?: summaryByRequestKey[requestKey]
+        if (cached != null && !cached.hasReloadableReleaseHold()) return cached
 
-        if (isAniListId(id) || id.startsWith("mal:", ignoreCase = true)) {
-            val publicMeta = PublicAnimeSource.details(id = id, contentType = type)?.meta
+        if (isAniListMediaId(id) || id.startsWith("mal:", ignoreCase = true)) {
+            val result = PublicAnimeSource.details(id = id, contentType = type, allowSummary = true)
+            val publicMeta = result?.meta?.enrichWithAnivioArtwork()
             if (publicMeta != null) {
-                if (cacheResult) cachedMetaByRequestKey[requestKey] = CachedMetaEntry(baseMeta = publicMeta)
+                when {
+                    !cacheResult -> Unit
+                    result.isSummary -> {
+                        summaryByRequestKey[requestKey] = publicMeta
+                        // Newer than the full copy, which had an episode date that has passed.
+                        cachedMetaByRequestKey.remove(requestKey)
+                    }
+                    else -> cachedMetaByRequestKey[requestKey] = CachedMetaEntry(baseMeta = publicMeta)
+                }
                 return publicMeta
             }
         }
@@ -252,10 +341,11 @@ object MetaDetailsRepository {
             if (cacheResult) {
                 cachedMetaByRequestKey[requestKey] = CachedMetaEntry(baseMeta = result)
             }
-        }
+        } ?: cached
     }
 
     private const val FETCH_TIMEOUT_MS = 5_000L
+    private const val COMPLETION_RETRY_MS = 60_000L
     private const val METADATA_PROVIDER_READY_TIMEOUT_MS = 10_000L
     private const val TMDB_ENRICH_TIMEOUT_MS = 5_000L
     private const val MDBLIST_ENRICH_TIMEOUT_MS = 5_000L
@@ -512,6 +602,24 @@ object MetaDetailsRepository {
             collectionItems = base.collectionItems.filterReleasedItems(todayIsoDate),
         )
     }
+
+    /**
+     * A copy in memory lives as long as the app does. One that still calls something unreleased after
+     * the day it was read, or after its date has passed, is loaded again unless there is no network.
+     */
+    private fun MetaDetails.needsReload(): Boolean = needsEpisodeRetry() || hasReloadableReleaseHold()
+
+    private fun MetaDetails.hasReloadableReleaseHold(): Boolean =
+        hasOutdatedReleaseHold() && !NetworkStatusRepository.uiState.value.isOfflineLike
+
+    /** Kept without a logo, but one has turned up since or a logo source had not answered. */
+    private fun MetaDetails.needsLogoRetry(): Boolean =
+        logo.isNullOrBlank() && isAniListId(id) && AnimeTitleLogos.worthAnotherLook(parseAniListMediaId(id))
+
+    private fun MetaDetails.needsEpisodeRetry(): Boolean =
+        !type.equals("movie", ignoreCase = true) &&
+            hasScheduledVideos &&
+            videos.none { it.season != null || it.episode != null }
 
    
     fun findEmbeddedStreams(videoId: String): List<com.nuvio.app.features.streams.StreamItem> {

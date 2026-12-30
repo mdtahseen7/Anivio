@@ -333,7 +333,7 @@
     <string name="collections_pinned">Vastgezet</string>
     <string name="collections_tab_all">Alles</string>
     <string name="collections_your_collections">Jouw collecties</string>
-    <string name="compose_about_made_with">Made with ❤️ by Md Tahseen Hussain</string>
+    <string name="compose_about_made_with">Made with ❤️ by Stella</string>
     <string name="compose_about_version_format">Versie %1$s (%2$s)</string>
     <string name="compose_action_off">Uit</string>
     <string name="compose_action_on">Aan</string>
@@ -1092,12 +1092,8 @@
     <string name="settings_playback_regex_preset_quality_4k_remux">4K / Remux</string>
     <string name="settings_playback_regex_preset_quality_720p_smaller">720p / Kleiner</string>
     <string name="settings_playback_regex_preset_web_sources">WEB-bronnen</string>
-    <string name="settings_playback_render_type">Libass-rendermodus</string>
-    <string name="settings_playback_render_type_cues">Standaard cues</string>
-    <string name="settings_playback_render_type_effects_canvas">Effecten Canvas</string>
-    <string name="settings_playback_render_type_effects_opengl">Effecten OpenGL</string>
-    <string name="settings_playback_render_type_overlay_canvas">Overlay Canvas</string>
-    <string name="settings_playback_render_type_overlay_opengl">Overlay OpenGL (aanbevolen)</string>
+    <string name="settings_playback_render_scale">Renderresolutie van ondertitels</string>
+    <string name="settings_playback_render_scale_description">Een lagere resolutie verbetert de prestaties bij complexe ondertitelopmaak, maar maakt de tekst minder scherp.</string>
     <string name="settings_playback_reuse_last_link">Laatste link hergebruiken</string>
     <string name="settings_playback_reuse_last_link_description">Speel automatisch je laatst werkende stream af voor dezelfde film/aflevering als de cache nog geldig is</string>
     <string name="settings_playback_secondary_audio_language">Secundaire audiotaal</string>
@@ -1946,7 +1942,6 @@
     <string name="settings_debrid_size_range">Groottebereik</string>
     <string name="settings_debrid_size_range_desc">Filter resultaten op bestandsgrootte.</string>
     <!-- Debrid misc -->
-    <string name="settings_debrid_learn_more">Meer informatie</string>
     <string name="settings_debrid_template_default_format">Standaardformaat</string>
     <string name="settings_debrid_template_original_format">Oorspronkelijk formaat</string>
     <string name="settings_debrid_release_groups_hint">Voer één groep per regel in.</string>
@@ -2274,4 +2269,29 @@
     <string name="movie_status_rumored">Gerucht</string>
     <string name="movie_status_in_production">In productie</string>
     <string name="movie_status_post_production">Postproductie</string>
+    <string name="settings_playback_exo_native_memory">Native geheugen voor ExoPlayer</string>
+    <string name="settings_playback_exo_native_memory_description">Bewaar afspeelbuffers in het native geheugen in plaats van op de Java-heap. Zo kunnen grote bestanden verder worden gebufferd zonder de heap te belasten.</string>
+    <string name="settings_playback_exo_native_memory_unsupported">Dit apparaat ondersteunt geen native geheugen voor afspelen.</string>
+    <string name="settings_playback_exo_native_memory_device">Apparaatgeheugen: %1$s. Veilige bufferlimiet: %2$d MB.</string>
+    <string name="settings_playback_buffer_custom">Aangepaste afspeelbuffers</string>
+    <string name="settings_playback_buffer_custom_description">Pas de buffers van de speler aan. Als dit uitstaat, gebruikt ExoPlayer de standaardbuffer of de standaardwaarden voor native geheugen als die optie aanstaat.</string>
+    <string name="settings_playback_buffer_warning">Deze waarden bepalen hoeveel er voor en tijdens het afspelen wordt gebufferd. Bij een te lage waarde kan de video haperen. Een te hoge waarde kan meer geheugen gebruiken.</string>
+    <string name="settings_playback_buffer_min">Minimale buffer</string>
+    <string name="settings_playback_buffer_max">Maximale buffer</string>
+    <string name="settings_playback_buffer_initial">Startbuffer</string>
+    <string name="settings_playback_buffer_rebuffer">Buffer na een onderbreking</string>
+    <string name="settings_playback_buffer_back">Buffer voor terugspoelen</string>
+    <string name="settings_playback_buffer_target">Gewenste buffergrootte</string>
+    <string name="settings_playback_buffer_seconds">%1$ds</string>
+    <string name="settings_playback_buffer_same_as_min">%1$ds (gelijk aan het minimum)</string>
+    <string name="settings_playback_buffer_target_warning">Boven de veilige limiet van %1$d MB. Tijdens het afspelen kan het geheugen opraken.</string>
+    <string name="settings_playback_vod_cache">VOD-schijfcache</string>
+    <string name="settings_playback_vod_cache_description">Sla de huidige progressieve stream op schijf op. Ook voorbij de geheugenbuffer kun je direct terugspoelen. Bij korte netwerkonderbrekingen speelt de video door. HLS en DASH worden niet gecachet.</string>
+    <string name="settings_playback_vod_cache_auto_size">Grootte automatisch bepalen</string>
+    <string name="settings_playback_vod_cache_auto_size_description">Stem de cachegrootte af op de vrije schijfruimte. Schakel dit uit om zelf een grootte te kiezen.</string>
+    <string name="settings_playback_vod_cache_size">Grootte VOD-cache</string>
+    <string name="settings_playback_vod_cache_size_value">%1$d MB</string>
+    <string name="settings_playback_vod_cache_warning">Tijdens het afspelen van een gecachete stream blijft de speler gegevens naar schijf schrijven. De nieuwe grootte wordt toegepast wanneer je de app opnieuw opent.</string>
+    <string name="settings_playback_page_buffer">Buffer en cache</string>
+    <string name="settings_playback_page_buffer_description">Geheugen, buffering en schijfcache</string>
 </resources>

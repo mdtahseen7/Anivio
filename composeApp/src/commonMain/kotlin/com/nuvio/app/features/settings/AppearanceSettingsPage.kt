@@ -250,6 +250,11 @@ internal fun LazyListScope.appearanceSettingsContent(
                         isTablet = isTablet,
                         onClick = { showNavBarStyleSheet = true },
                     )
+                    // The phone app's top bar: a PC has its own.
+                    if (!isDesktop) {
+                        SettingsGroupDivider(isTablet = isTablet)
+                        HomeTopBarSettingsRow(isTablet)
+                    }
                 }
                 if (isDesktop) {
                     SettingsGroupDivider(isTablet = isTablet)

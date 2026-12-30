@@ -12,4 +12,11 @@ internal actual object DiscoverSelectionStorage {
     actual fun saveCatalogKey(catalogKey: String) {
         store.putString(ProfileScopedKey.of("discover_catalog_key"), catalogKey)
     }
+
+    actual fun loadFilterSelection(scope: String): String? =
+        store.getString(ProfileScopedKey.of("discover_filters_$scope"))
+
+    actual fun saveFilterSelection(scope: String, payload: String?) {
+        store.putString(ProfileScopedKey.of("discover_filters_$scope"), payload)
+    }
 }

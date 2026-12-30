@@ -62,7 +62,7 @@ object AniListWatchedSyncAdapter : TrackingWatchedProvider {
         highestByMedia.forEach { (mediaId, episode) ->
             advanceAniListProgress(mediaId, episode)
         }
-        AniListListRepository.refresh(forceRefresh = true)
+        AniListListRepository.refresh()
     }
 
     /**
@@ -81,7 +81,7 @@ object AniListWatchedSyncAdapter : TrackingWatchedProvider {
         lowestByMedia.forEach { (mediaId, episode) ->
             AniListMutations.setProgress(mediaId = mediaId, progress = (episode - 1).coerceAtLeast(0))
         }
-        AniListListRepository.refresh(forceRefresh = true)
+        AniListListRepository.refresh()
     }
 }
 

@@ -4,6 +4,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLDecoder
 import java.util.Locale
 
 internal fun playbackMediaItemFromUrl(
@@ -20,7 +21,7 @@ internal fun playbackMediaItemFromUrl(
     return builder.build()
 }
 
-private fun inferPlaybackMimeType(
+internal fun inferPlaybackMimeType(
     url: String,
     responseHeaders: Map<String, String>,
     streamType: String?,
@@ -140,7 +141,11 @@ private fun inferMimeTypeFromQuery(query: String): String? {
 
     query.split('&').forEach { parameter ->
         val key = parameter.substringBefore('=', missingDelimiterValue = "").trim()
-        val value = parameter.substringAfter('=', missingDelimiterValue = "").trim()
+        val rawValue = parameter.substringAfter('=', missingDelimiterValue = "").trim()
+        // "application%2Fdash%2Bxml"; a bare "+" is part of the MIME type here, not a space.
+        val value = runCatching {
+            URLDecoder.decode(rawValue.replace("+", "%2B"), Charsets.UTF_8.name())
+        }.getOrDefault(rawValue).lowercase(Locale.US)
         if (key.isBlank() || value.isBlank()) return@forEach
 
         when (key) {

@@ -90,6 +90,7 @@ fun <T> NuvioShelfSection(
     key: ((T) -> Any)? = null,
     animatePlacement: Boolean = false,
     state: LazyListState = rememberLazyListState(),
+    headerAction: (@Composable () -> Unit)? = null,
     itemContent: @Composable (T) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -111,6 +112,7 @@ fun <T> NuvioShelfSection(
                 onViewAllClick = onViewAllClick,
                 onTitleClick = onTitleClick,
                 viewAllPillSize = viewAllPillSize,
+                headerAction = headerAction,
             )
         }
         LazyRow(
@@ -409,6 +411,7 @@ private fun NuvioShelfSectionHeader(
     onViewAllClick: (() -> Unit)? = null,
     onTitleClick: (() -> Unit)? = null,
     viewAllPillSize: NuvioViewAllPillSize = NuvioViewAllPillSize.Default,
+    headerAction: (@Composable () -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     Column(
@@ -429,6 +432,10 @@ private fun NuvioShelfSectionHeader(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (headerAction != null) {
+                headerAction()
+                return@Row
+            }
             val viewAllPlaceholderModifier = if (onViewAllClick == null) {
                 Modifier
                     .alpha(0f)

@@ -17,6 +17,15 @@ enum class AniListAuthError {
     AUTHORIZATION_REVOKED,
 }
 
+/** One profile's AniList connection. Two profiles sharing an account are still separate sessions. */
+data class AniListSession(
+    val profileId: Int,
+    val accessToken: String,
+) {
+    // Keeps the token out of logs and crash reports.
+    override fun toString(): String = "AniListSession(profileId=$profileId)"
+}
+
 data class AniListAuthUiState(
     val mode: AniListConnectionMode = AniListConnectionMode.DISCONNECTED,
     val credentialsConfigured: Boolean = false,

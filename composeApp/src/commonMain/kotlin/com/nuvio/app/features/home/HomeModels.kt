@@ -2,6 +2,8 @@ package com.nuvio.app.features.home
 
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.catalog.CatalogTarget
+import com.nuvio.app.features.details.MetaExternalRating
+import com.nuvio.app.features.details.RatingSource
 import kotlinx.serialization.Serializable
 
 /** Serializable so the home rows can be cached on disk between launches (`HomeCatalogCache`). */
@@ -20,6 +22,8 @@ data class MetaPreview(
     val popularity: Double? = null,
     val voteCount: Int? = null,
     val imdbRating: String? = null,
+    /** Site [imdbRating] was read from; see [RatingSource]. */
+    val ratingSource: RatingSource? = null,
     val genres: List<String> = emptyList(),
     val rawPosterUrl: String? = null,
     val landscapePoster: String? = null,
@@ -29,6 +33,11 @@ data class MetaPreview(
     val mediaFormat: String? = null,
     val episodeDurationMinutes: Int? = null,
     val artworkColor: String? = null,
+    /**
+     * The home banner's picture, picked for size and for having no title printed on it. Rows and cards
+     * keep using [poster].
+     */
+    val heroPoster: String? = null,
 )
 
 fun MetaPreview.stableKey(): String = "$type:$id"

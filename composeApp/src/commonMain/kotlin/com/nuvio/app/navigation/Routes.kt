@@ -38,6 +38,9 @@ data class DetailRoute(
     val type: String,
     val id: String,
     override val title: String? = null,
+    val focusEpisode: Int? = null,
+    /** Season of [focusEpisode]; null matches the episode number in any numbered season. */
+    val focusSeason: Int? = null,
 ) : AppRoute
 
 @Serializable

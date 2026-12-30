@@ -69,7 +69,7 @@ class ProviderBundleTest {
         val good = "${iv.hex()}:${sealed.hex()}"
         sealed[sealed.lastIndex] = (sealed.last().toInt() xor 1).toByte()
         val bad = "${iv.hex()}:${sealed.hex()}"
-        JsRuntime().use {
+        JsRuntime.use {
             CryptoBridge(allowProviderUnseal = prepared.authenticated).register(this)
             assertEquals(plaintext, evaluate<String>("__anivio_unseal(${JsonPrimitive(good)})"))
             assertEquals("", evaluate<String>("__anivio_unseal(${JsonPrimitive(bad)})"))

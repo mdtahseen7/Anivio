@@ -125,6 +125,7 @@ export const settingGroups: Record<string, Field[]> = {
 const selections: Record<string, string[]> = {
   subtitle_font_family: ["default", "sans", "serif", "monospace"],
   nav_bar_style: ["adaptive", "expanded", "compact", "classic"],
+  home_top_bar_style: ["buttons", "title"],
   video_enhancement: [
     "Off",
     "Light",
@@ -149,11 +150,43 @@ for (const native of nativeFields) {
 settingGroups.Reader = [
   {
     feature: "manga_reader_settings_payload",
+    key: "pageSpacing",
+    title: "Page spacing",
+    type: "boolean",
+    storage: "json",
+    default: false,
+  },
+  {
+    feature: "manga_reader_settings_payload",
+    key: "showPageNumbers",
+    title: "Show page numbers",
+    type: "boolean",
+    storage: "json",
+    default: true,
+  },
+  {
+    feature: "manga_reader_settings_payload",
+    key: "showSource",
+    title: "Show provider name",
+    type: "boolean",
+    storage: "json",
+    default: true,
+  },
+  {
+    feature: "manga_reader_settings_payload",
+    key: "keepScreenAwake",
+    title: "Keep screen awake",
+    type: "boolean",
+    storage: "json",
+    default: false,
+  },
+  {
+    feature: "manga_reader_settings_payload",
     key: "readingMode",
     title: "Reading direction",
     type: "string",
     storage: "json",
-    options: ["WEBTOON", "LEFT_TO_RIGHT", "RIGHT_TO_LEFT"],
+    options: ["WEBTOON", "LEFT_TO_RIGHT", "RIGHT_TO_LEFT", "TOP_TO_BOTTOM", "BOTTOM_TO_TOP", "SPREAD_LEFT_TO_RIGHT", "SPREAD_RIGHT_TO_LEFT"],
     default: "WEBTOON",
   },
   {

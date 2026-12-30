@@ -162,9 +162,25 @@
         <div class="playback-error-content">
           <h1 class="playback-error-title" id="playbackErrorTitle">Playback error</h1>
           <p class="playback-error-message" id="playbackErrorMessage"></p>
-          <button class="playback-error-action" id="playbackErrorAction" type="button" data-command="back">
-            <span id="playbackErrorActionLabel">Go back</span>
-          </button>
+          <p class="playback-error-status" id="playbackErrorStatus" role="status" hidden></p>
+          <div class="playback-error-actions">
+            <button class="playback-error-action" id="playbackErrorRetry" type="button">Retry</button>
+            <button class="playback-error-action outlined" id="playbackErrorNextServer" type="button">Try next server</button>
+            <button class="playback-error-action plain" id="playbackErrorAction" type="button" data-command="back">
+              <span id="playbackErrorActionLabel">Go back</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="playback-error still-watching" id="stillWatching" role="dialog" aria-labelledby="stillWatchingTitle" aria-hidden="true">
+        <div class="playback-error-content">
+          <h1 class="playback-error-title" id="stillWatchingTitle">Are you still watching?</h1>
+          <p class="playback-error-message" id="stillWatchingMessage"></p>
+          <div class="playback-error-actions">
+            <button class="playback-error-action" id="stillWatchingContinue" type="button">Continue</button>
+            <button class="playback-error-action plain" id="stillWatchingExit" type="button">Exit</button>
+          </div>
         </div>
       </section>
 
@@ -213,7 +229,13 @@
             <span class="provider" id="providerName"></span>
           </div>
         </section>
-        <input id="seek" class="scrub" type="range" min="0" max="1000" value="0" aria-label="Seek">
+        <div class="seek-line">
+          <div class="seek-preview" id="seekPreview" hidden>
+            <img id="seekPreviewImage" alt="">
+            <span id="seekPreviewTime"></span>
+          </div>
+          <input id="seek" class="scrub" type="range" min="0" max="1000" value="0" aria-label="Seek">
+        </div>
         <div class="time-row">
           <span class="time-pill" id="position">00:00</span>
           <span class="time-pill" id="duration">00:00</span>

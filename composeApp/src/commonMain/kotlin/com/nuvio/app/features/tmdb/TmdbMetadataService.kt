@@ -11,6 +11,7 @@ import com.nuvio.app.features.details.MetaTrailer
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.details.MoreLikeThisSource
 import com.nuvio.app.features.details.PersonDetail
+import com.nuvio.app.features.details.RatingSource
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
 import kotlinx.coroutines.Dispatchers
@@ -769,6 +770,7 @@ object TmdbMetadataService {
             lastAirDate = enrichment.lastAirDate,
             status = enrichment.status,
             imdbRating = enrichment.rating?.formatRating(),
+            ratingSource = RatingSource.TMDB,
             ageRating = enrichment.ageRating,
             runtime = enrichment.runtimeMinutes?.formatRuntime(),
             genres = enrichment.genres,
@@ -805,11 +807,12 @@ object TmdbMetadataService {
         }
 
         if (enrichment != null && settings.useBasicInfo) {
+            val hasOwnRating = !updated.imdbRating.isNullOrBlank()
             updated = updated.copy(
                 name = enrichment.localizedTitle ?: updated.name,
                 description = enrichment.description ?: updated.description,
-                imdbRating = updated.imdbRating?.takeIf { it.isNotBlank() }
-                    ?: enrichment.rating?.formatRating(),
+                imdbRating = if (hasOwnRating) updated.imdbRating else enrichment.rating?.formatRating(),
+                ratingSource = if (hasOwnRating) updated.ratingSource else RatingSource.TMDB,
                 genres = enrichment.genres.ifEmpty { updated.genres },
             )
         }
@@ -1125,6 +1128,15 @@ object TmdbMetadataService {
         }
     }
 
+    /** One season's episodes by TMDB episode number, for callers that know which season they need. */
+    internal suspend fun seasonEpisodes(
+        tmdbId: String,
+        seasonNumber: Int,
+        language: String,
+    ): Map<Int, TmdbEpisodeEnrichment> =
+        fetchEpisodeEnrichment(tmdbId, listOf(seasonNumber), language)
+            .mapKeys { (key, _) -> key.second }
+
     private suspend fun fetchEpisodeEnrichment(
         tmdbId: String,
         seasonNumbers: List<Int>,
@@ -1224,6 +1236,7 @@ object TmdbMetadataService {
                     releaseInfo = (recommendation.releaseDate ?: recommendation.firstAirDate)?.take(4),
                     rawReleaseDate = recommendation.releaseDate ?: recommendation.firstAirDate,
                     imdbRating = recommendation.voteAverage?.formatRating(),
+                    ratingSource = RatingSource.TMDB,
                 )
             }
             .take(12)
@@ -1260,6 +1273,7 @@ object TmdbMetadataService {
                     releaseInfo = part.releaseDate?.take(4),
                     rawReleaseDate = part.releaseDate,
                     imdbRating = part.voteAverage?.formatRating(),
+                    ratingSource = RatingSource.TMDB,
                 )
             }
 
@@ -1752,7 +1766,7 @@ private fun List<MetaPerson>.dedupePeople(): List<MetaPerson> {
 
 private fun buildImageUrl(path: String?, size: String): String? {
     val clean = path?.trim()?.takeIf(String::isNotBlank) ?: return null
-    return "https://image.tmdb.org/t/p/$size$clean"
+    return tmdbImageUrl(clean, size)
 }
 
 private fun Double.formatRating(): String =

@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +64,12 @@ class NuvioNavBarScrollState {
 
     private var currentTab: AppScreenTab = AppScreenTab.Home
     private val tabScrollOffsets = mutableMapOf<AppScreenTab, Float>()
+    /** True while the main Settings page is open inside a tab. Its own icons stand in the corner of the app's search button. */
+    var settingsRootShown by mutableStateOf(false)
+
+    /** True while the Profile page is open. Its Settings button stands in the corner of the app's search button. */
+    var profilePageShown by mutableStateOf(false)
+
     private var accumulatedDelta = 0f
 
     /** Call when user switches tabs to restore that tab's scroll offset */

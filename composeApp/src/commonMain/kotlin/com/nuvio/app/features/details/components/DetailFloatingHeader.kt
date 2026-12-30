@@ -43,6 +43,8 @@ import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.FullscreenActionButton
 import com.nuvio.app.core.ui.fullscreenActionHorizontalInsetForWidth
 import com.nuvio.app.core.ui.isFullscreenActionSupported
+import com.nuvio.app.core.ui.platformPhysicalTopInset
+import com.nuvio.app.features.details.DetailShareIcon
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.isIos
 import nuvio.composeapp.generated.resources.*
@@ -57,6 +59,9 @@ fun DetailFloatingHeader(
     backgroundColor: Color? = null,
     onBack: () -> Unit,
     onToggleSaved: () -> Unit,
+    isNotifySubscribed: Boolean = false,
+    onNotifyClick: (() -> Unit)? = null,
+    onShareClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val safeAreaTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -164,6 +169,20 @@ fun DetailFloatingHeader(
                             buttonSize = 40.dp,
                             iconSize = 22.dp,
                             contentColor = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
+                }
+                if (onShareClick != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clickable(enabled = interactive, onClick = onShareClick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = DetailShareIcon,
+                            contentDescription = stringResource(Res.string.details_share),
+                            tint = MaterialTheme.colorScheme.onBackground,
                         )
                     }
                 }

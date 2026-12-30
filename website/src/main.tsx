@@ -38,7 +38,6 @@ import {
   Search,
   Settings2,
   Shield,
-  Smartphone,
   Sparkles,
   Sun,
   Trash2,
@@ -57,9 +56,11 @@ import {
   profileParams,
   profilePayload,
   readMedia,
+  recoveryLink,
   rpc,
   safeUrl,
   saveSettings,
+  setPasswordFromLink,
   supabase,
   type Profile,
   type Row,
@@ -74,6 +75,7 @@ import {
   readPreference,
   validateBackup,
 } from "./sync.mjs";
+import { parseWatchLink, watchAppUrl } from "./watch-link.mjs";
 import MediaServers from "./MediaServers";
 import Covers from "./Covers";
 import CollectionBuilder from "./CollectionBuilder";
@@ -82,8 +84,12 @@ import { supporterGradient } from "./supporter-style";
 import { useProfileSelection, unlockProfile } from "./profile-selection";
 import { enrichMedia, presentMedia } from "./media-metadata.mjs";
 import HomeDetails from "./HomeDetails";
+import { DesktopFeaturePreviews } from "./DesktopShowcase";
 import CommunityCollections, { CollectionReview } from "./CommunityCollections";
+import { AppIntro, AndroidShowcase } from "./AndroidShowcase";
 import "./style.css";
+import "./landing.css";
+import "./pages.css";
 
 const repo = "https://github.com/mdtahseen7/Anivio";
 const releaseApi =
@@ -140,7 +146,7 @@ function navigate(path: string) {
   dispatchEvent(new PopStateEvent("popstate"));
   requestAnimationFrame(() => {
     const id = path.split("#")[1];
-    if (id) document.getElementById(id)?.scrollIntoView({ behavior: "smooth" });
+    if (id) document.getElementById(id)?.scrollIntoView({ behavior: "auto" });
     else window.scrollTo({ top: 0, behavior: "instant" });
   });
 }
@@ -173,10 +179,31 @@ function Link({
     </a>
   );
 }
+function Wordmark() {
+  return (
+    <svg className="wordmark" viewBox="0 0 802 160" role="img" aria-label="Anivio">
+      <g transform="translate(1 1) scale(.34) translate(-222 -300)">
+        <polygon points="244.0,318.0 566.0,318.0 566.0,396.0 244.0,396.0" fill="currentColor" stroke="currentColor" strokeLinejoin="round" strokeWidth="35.2"/>
+        <polygon points="494.0,394.0 566.0,394.0 468.0,516.0 402.0,482.0" fill="currentColor" stroke="currentColor" strokeLinejoin="round" strokeWidth="35.2"/>
+        <path d="M 356 392 L 436 392 C 432 566 384 662 298 744 L 240 690 C 318 616 354 536 356 392 Z" fill="currentColor" stroke="currentColor" strokeLinejoin="round" strokeWidth="35.2"/>
+        <polygon points="626.0,420.0 778.0,420.0 778.0,498.0 626.0,498.0" fill="currentColor" stroke="currentColor" strokeLinejoin="round" strokeWidth="35.2"/>
+        <polygon points="596.0,626.0 626.0,620.0 838.0,680.0 626.0,740.0 596.0,734.0" fill="#E8412C" stroke="#E8412C" strokeLinejoin="round" strokeWidth="35.2"/>
+      </g>
+      <g transform="translate(26 0)" fill="currentColor" fillRule="evenodd">
+        <path aria-label="A" transform="translate(227 25)" d="M0,108 L44,0 L58,0 L105,108 L80,108 L70,84 L31,84 L22,108 Z M40,62 L60,62 L50,35 Z"/>
+        <path aria-label="N" transform="translate(352 25)" d="M0,108 L0,0 L22,0 L74,68 L74,0 L96,0 L96,108 L74,108 L22,40 L22,108 Z"/>
+        <path aria-label="I" transform="translate(468 25)" d="M0,0 H22 V108 H0 Z"/>
+        <path aria-label="V" transform="translate(510 25)" d="M0,0 L25,0 L50,74 L75,0 L100,0 L50,113 Z"/>
+        <path aria-label="I" transform="translate(630 25)" d="M0,0 H22 V108 H0 Z"/>
+        <path aria-label="O" transform="translate(672 25)" d="M20,0 H84 L104,20 V88 L84,108 H20 L0,88 V20 Z M28,22 L22,28 V80 L28,86 H76 L82,80 V28 L76,22 Z"/>
+      </g>
+    </svg>
+  );
+}
 function Brand() {
   return (
     <Link href="/" className="brand" aria-label="Anivio home">
-      <img src="/wordmark.png" alt="Anivio" />
+      <Wordmark />
     </Link>
   );
 }
@@ -323,7 +350,7 @@ function App() {
   );
   useEffect(() => {
     document.documentElement.dataset.theme = light ? "light" : "dark";
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light ? "#f4f5ef" : "#101311");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", light ? "#fcf8f4" : "#100f13");
     localStorage.setItem("anivio-web-theme", light ? "light" : "dark");
   }, [light]);
   useEffect(() => {
@@ -358,15 +385,15 @@ function App() {
         <Brand />
         <nav aria-label="Main navigation" className={menu ? "expanded" : ""}>
           <Link href="/#features" onClick={() => setMenu(false)}>
-            The experience
+            Features
           </Link>
-          <Link href="/covers">Artwork</Link>
-          <Link href="/community-collections">Collections</Link>
-          <Link href="/news">What’s new</Link>
-          <Link href="/docs">Get started</Link>
-          <a href={repo} target="_blank" rel="noreferrer">
-            Source <ArrowUpRight size={13} />
-          </a>
+          <Link href="/covers" aria-current={path === "/covers" ? "page" : undefined}>Artwork</Link>
+          <Link href="/community-collections" aria-current={path === "/community-collections" ? "page" : undefined}>Collections</Link>
+          <Link href="/news" aria-current={path === "/news" ? "page" : undefined}>What’s new</Link>
+          <Link href="/docs" aria-current={path === "/docs" ? "page" : undefined}>Get started</Link>
+          <Link href="/link" aria-current={path === "/link" ? "page" : undefined}>
+            <Monitor size={16} /> Link TV
+          </Link>
         </nav>
         <div className="nav-actions">
           <button
@@ -374,11 +401,12 @@ function App() {
             aria-label={light ? "Switch to dark mode" : "Switch to light mode"}
             onClick={() => setLight(!light)}
           >
-            {light ? <Moon size={18} /> : <Sun size={18} />}
+            {light ? <Moon size={18} className="theme-icon" /> : <Sun size={18} className="theme-icon" />}
           </button>
           <Link
             href={session ? "/account" : "/account/login"}
             className="nav-account"
+            aria-label={session ? `${headerProfile?.name || "My account"} dashboard` : "Log in"}
           >
             {session && <ProfileAvatar profile={headerProfile} />}
             <span className="nav-profile-name">{session ? headerProfile?.name || "My account" : "Log in"}</span>
@@ -394,7 +422,7 @@ function App() {
           </button>
         </div>
       </header>
-      <main>
+      <main className={path === "/" ? "site-page" : "site-page inner-page"} key={path}>
         {path === "/" ? (
           <Home />
         ) : isAccount ? (
@@ -412,9 +440,11 @@ function App() {
         ) : path === "/community-collections" ? (
           <CommunityCollections session={session} />
         ) : path === "/link" ? (
-          <DeviceLink session={session} />
+          ready ? <DeviceLink key={JSON.stringify([route, owner])} session={session} /> : <Loading />
         ) : path === "/party" ? (
           <PartyInvite key={route} code={new URLSearchParams(location.search).get("code")} />
+        ) : path === "/watch" ? (
+          <WatchInvite key={route} search={location.search} />
         ) : (
           <PublicPage path={path} />
         )}
@@ -426,307 +456,92 @@ function App() {
 function Loading() {
   return (
     <div className="loading" role="status">
-      <LoaderCircle className="spin" /> Loading your space…
+      <LoaderCircle className="spin" /> Loading your account…
     </div>
   );
 }
 function Home() {
+  useEffect(() => {
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (reducedMotion.matches || !("IntersectionObserver" in window)) return;
+
+    const pending = new Set<Element>();
+    const observer = new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        target.classList.remove("awaiting-reveal");
+        pending.delete(target);
+        observer.unobserve(target);
+      }
+    });
+    for (const section of document.querySelectorAll(".site-page [data-reveal]")) {
+      if (section.getBoundingClientRect().top <= window.innerHeight) continue;
+      pending.add(section);
+      section.classList.add("awaiting-reveal");
+      observer.observe(section);
+    }
+
+    const showEverything = () => {
+      observer.disconnect();
+      for (const section of pending) section.classList.remove("awaiting-reveal");
+      pending.clear();
+    };
+    reducedMotion.addEventListener("change", showEverything);
+    return () => {
+      reducedMotion.removeEventListener("change", showEverything);
+      showEverything();
+    };
+  }, []);
+
   return (
     <>
-      <section className="hero shell">
-        <div className="hero-copy">
-          <div className="eyebrow">
-            <i /> Your next episode starts here
-          </div>
-          <h1>
-            A little closer
-            <br />
-            to your next
-            <br />
-            <span>favourite.</span>
-          </h1>
-          <p>
-            Your anime. Your manga. Your way.
-            <br />
-            An open-source home for the stories you love, with everything you
-            need to pick up where you left off.
-          </p>
-          <div className="hero-actions">
-            <a className="button primary" href="#download">
-              <Download size={18} /> Get Anivio <ArrowDown size={16} />
-            </a>
-            <Link className="button ghost" href="/account">
-              Your account <ArrowUpRight size={16} />
-            </Link>
-          </div>
-          <div className="hero-meta">
-            <Github size={15} /> Free & open source <span /> Made for anime{" "}
-            <span /> Built on Nuvio
-          </div>
-        </div>
-        <div className="hero-stage">
-          <div className="orbit orbit-one" />
-          <div className="orbit orbit-two" />
-          <div className="stage-caption">One more episode?</div>
-          <div className="phone">
-            <div className="phone-notch" />
-            <img
-              className="app-shot"
-              src="/app-preview.jpg"
-              alt="Anivio Android app with anime discovery and Continue Watching"
-            />
-            <div className="phone-fallback">
-              <img src="/icon.jpg" alt="" />
-            </div>
-          </div>
-          <div className="floating-note note-one">
-            <span className="note-icon">
-              <Check size={19} />
-            </span>
-            <div>
-              <b>Right where you left off.</b>
-              <small>Progress travels with you.</small>
-            </div>
-          </div>
-          <div className="floating-note note-two">
-            <Sparkles size={18} />
-            <span>Made for your kind of stories.</span>
-          </div>
-          <span className="stage-coordinate">ANIVIO / MAKE IT YOURS</span>
-        </div>
-      </section>
-      <div className="principles shell">
-        <span>
-          <Play size={17} /> Watch your way
-        </span>
-        <span>
-          <BookOpen size={17} /> Read something new
-        </span>
-        <span>
-          <Users size={17} /> Make it personal
-        </span>
-        <span>
-          <Code2 size={17} /> Always open source
-        </span>
-      </div>
-      <section id="features" className="shell section">
-        <div className="section-heading">
-          <div>
-            <div className="eyebrow">A better place for your favourites</div>
-            <h2>
-              All the good stuff.
-              <br />
-              <span>None of the friction.</span>
-            </h2>
-          </div>
-          <p>
-            From discovering your next obsession to finishing that final
-            chapter. Thoughtful details, built around you.
-          </p>
-        </div>
-        <div className="feature-grid">
-          <article className="feature-card feature-large">
-            <div className="feature-art progress-art">
-              <div className="episode">
-                <span className="episode-orb">
-                  <Play fill="currentColor" />
-                </span>
-                <div>
-                  <small>CONTINUE WATCHING</small>
-                  <h3>Your next episode awaits.</h3>
-                  <div className="progress-bar">
-                    <i />
-                  </div>
-                  <span>Saved across your devices</span>
-                </div>
-              </div>
-              <div className="sync-badge">
-                <Cloud size={15} /> In sync
-              </div>
-            </div>
-            <div className="feature-text">
-              <h3>Pause here. Pick up anywhere.</h3>
-              <p>
-                Your library and episode progress stay with your profile.
-                Connect AniList and keep your anime list up to date, too.
-              </p>
-            </div>
-          </article>
-          <article className="feature-card">
-            <div className="feature-art avatars-art">
-              {["#b1c7a2", "#ceb8df", "#dfbea3"].map((c, i) => (
-                <span
-                  key={c}
-                  style={{
-                    background: c,
-                    transform: `rotate(${i === 0 ? -8 : i === 2 ? 8 : 0}deg)`,
-                  }}
-                >
-                  <Users size={37} />
-                </span>
-              ))}
-            </div>
-            <div className="feature-text">
-              <h3>One app. Everyone’s own space.</h3>
-              <p>
-                Up to six profiles. Separate favourites, progress, personal
-                banners, and a look that feels like you.
-              </p>
-            </div>
-          </article>
-          <article className="feature-card">
-            <div className="feature-art player-art">
-              <div className="play-puck">
-                <Play fill="currentColor" />
-              </div>
-              <span className="chip">
-                <Sparkles size={14} /> Anime4K enhancement
-              </span>
-            </div>
-            <div className="feature-text">
-              <h3>Little details. Better watching.</h3>
-              <p>
-                Subtitle styling, intro skipping, downloads, Watch Party, and
-                optional on-device video enhancement.
-              </p>
-            </div>
-          </article>
-          <article className="feature-card feature-large">
-            <div className="feature-art manga-art">
-              <span>01</span>
-              <BookOpen size={70} />
-              <span>02</span>
-            </div>
-            <div className="feature-text">
-              <h3>There’s a whole world between episodes.</h3>
-              <p>
-                Go from watching anime to reading manga, with your chapter
-                progress and reader preferences in the same app.
-              </p>
-            </div>
-          </article>
-        </div>
+      <AppIntro />
+      <AndroidShowcase />
+      <section className="shell section desktop-section" data-reveal>
+        <DesktopFeaturePreviews />
       </section>
       <HomeDetails />
-      <section className="account-banner shell">
-        <div>
-          <div className="eyebrow">Your corner of Anivio</div>
-          <h2>
-            Your settings.
-            <br />A little more breathing room.
-          </h2>
-          <p>
-            Manage profiles, sources, collections, progress, and synced app
-            preferences from your browser.
-          </p>
-          <Link className="button primary" href="/account">
-            Open your dashboard <ArrowUpRight size={17} />
-          </Link>
-        </div>
-        <div className="account-preview">
-          <div className="preview-top">
-            <img src="/wordmark.png" alt="Anivio" />
-            <span>
-              <i /> Account
-            </span>
-          </div>
-          <h3>Make yourself at home.</h3>
-          <p>Everything that makes Anivio yours.</p>
-          <div className="preview-rows">
-            <span>
-              <Users />
-              Profiles
-              <ChevronRight />
-            </span>
-            <span>
-              <Settings2 />
-              App settings
-              <ChevronRight />
-            </span>
-            <span>
-              <Monitor />
-              Devices
-              <ChevronRight />
-            </span>
-          </div>
-        </div>
-      </section>
-      <section id="download" className="shell section download-section">
-        <div className="eyebrow">Let’s get to the good part</div>
-        <h2>
-          Your next favourite
-          <br />
-          is waiting.
-        </h2>
-        <p>Get the Android app. Bring your sources. Make it yours.</p>
-        <a
-          className="button primary"
-          href={`${repo}/releases/latest`}
-          target="_blank"
-          rel="noreferrer"
-        >
-          <Smartphone size={19} /> Download for Android{" "}
-          <ArrowUpRight size={17} />
-        </a>
-        <div className="download-details">
-          <Link href="/news">All releases & changelogs</Link>
-          <span>·</span>
-          <a href={repo}>Build for iOS from source</a>
-        </div>
-        <p className="fine-print">
-          Anivio plays media from the sources you connect. It does not host or
-          provide media.
-        </p>
-      </section>
-      <section className="open-source shell">
-        <div>
-          <Code2 size={30} />
-          <h3>
-            Made with curiosity.
-            <br />
-            Built in the open.
-          </h3>
-        </div>
-        <p>
-          Created by <a href="https://github.com/mdtahseen7">Tahseen</a>, with a
-          foundation from the Nuvio community. Contributions, ideas, and
-          thoughtful bug reports are always welcome.
-        </p>
-        <a className="button ghost" href={repo}>
-          Explore the source <Github size={18} />
-        </a>
-      </section>
     </>
   );
 }
 function Footer() {
   return (
-    <footer className="shell footer">
-      <div>
-        <Brand />
-        <p>A home for the stories you love.</p>
-        <small>© {new Date().getFullYear()} Anivio · GNU GPLv3</small>
-      </div>
-      <div>
-        <b>Explore</b>
-        <Link href="/docs">Getting started</Link>
-        <Link href="/news">Releases</Link>
-        <Link href="/faq">Questions & answers</Link>
-        <Link href="/account">Your account</Link>
-      </div>
-      <div>
-        <b>The project</b>
-        <a href={repo}>GitHub</a>
-        <Link href="/support">Contribute</Link>
-        <Link href="/contact">Contact</Link>
-        <a href="https://nuvio.tv">Built on Nuvio ↗</a>
-      </div>
-      <div>
-        <b>The details</b>
-        <Link href="/privacy-policy">Privacy</Link>
-        <Link href="/terms">Terms</Link>
-        <Link href="/account-deletion">Delete your account</Link>
-        <Link href="/link">Link a device</Link>
+    <footer className="credits">
+      <img className="credits-art" src="/showcase/frieren-footer.webp" alt="" loading="lazy" />
+      <div className="shell">
+        <nav className="credits-links" aria-label="Footer">
+          <div className="credits-project">
+            <a href={repo}><Github size={20} /> Anivio on GitHub <ArrowUpRight size={17} /></a>
+            <p>Created by <a href="https://github.com/mdtahseen7">Tahseen</a>.</p>
+          </div>
+          <div>
+            <b>Explore</b>
+            <Link href="/docs">Getting started</Link>
+            <Link href="/news">Releases</Link>
+            <Link href="/faq">Questions & answers</Link>
+            <Link href="/account">Your account</Link>
+          </div>
+          <div>
+            <b>The project</b>
+            <Link href="/support">Contribute</Link>
+            <Link href="/contact">Contact</Link>
+            <a href="https://nuvio.tv">Built on Nuvio ↗</a>
+          </div>
+          <div>
+            <b>Account &amp; privacy</b>
+            <Link href="/privacy-policy">Privacy</Link>
+            <Link href="/terms">Terms</Link>
+            <Link href="/account-deletion">Delete your account</Link>
+            <Link href="/link">Link a device</Link>
+          </div>
+        </nav>
+        <div className="credits-mark"><Brand /></div>
+        <div className="credits-base">
+          <small>© {new Date().getFullYear()} Anivio · GNU GPLv3</small>
+          <button type="button" onClick={() => window.scrollTo({
+            top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"
+          })}>Back to top <ArrowUp size={17} /></button>
+        </div>
       </div>
     </footer>
   );
@@ -740,8 +555,13 @@ function Auth({ mode, session }: { mode: string; session?: Session | null }) {
     reset = mode === "reset-password",
     recovery = mode === "recovery";
   useEffect(() => {
-    setMessage("");
-    setError(false);
+    const expired = recovery && recoveryLink === "expired";
+    setMessage(
+      expired
+        ? "This reset link has expired or was already used. Request a new one."
+        : "",
+    );
+    setError(expired);
   }, [mode]);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -753,7 +573,10 @@ function Auth({ mode, session }: { mode: string; session?: Session | null }) {
     try {
       const email = String(values.get("email") || "").trim(),
         password = String(values.get("password") || "");
-      if (recovery) {
+      if (recovery && recoveryLink && recoveryLink !== "expired") {
+        await setPasswordFromLink(password);
+        setMessage("Password updated. Sign in with it in the app or here.");
+      } else if (recovery) {
         if (!session)
           throw new Error(
             "Open the password reset link from your email to continue.",
@@ -804,27 +627,17 @@ function Auth({ mode, session }: { mode: string; session?: Session | null }) {
   return (
     <section className="auth-layout shell">
       <div className="auth-story">
-        <div className="eyebrow">
-          <i /> Your corner of Anivio
-        </div>
-        <h1>
-          Your stories.
-          <br />
-          <span>Right here.</span>
-        </h1>
-        <p>
-          A single account for your profiles, library, and the little details
-          that make Anivio yours.
-        </p>
+        <h1>Manage your profiles</h1>
+        <p>Sign in to edit your library, change your settings or check what you watched last.</p>
         <div className="auth-benefits">
           <span>
             <Cloud /> Keep your progress in sync
           </span>
           <span>
-            <Users /> A space for every profile
+            <Users /> Separate libraries for each profile
           </span>
           <span>
-            <Shield /> Your account, under your control
+            <Shield /> Manage signed-in devices
           </span>
         </div>
       </div>
@@ -834,21 +647,21 @@ function Auth({ mode, session }: { mode: string; session?: Session | null }) {
         </Link>
         <h2>
           {signup
-            ? "Make yourself at home."
+            ? "Create an account"
             : reset
-              ? "Let’s get you back in."
+              ? "Reset your password"
               : recovery
-                ? "A fresh password."
-                : "Welcome back."}
+                ? "Set a new password"
+                : "Sign in"}
         </h2>
         <p>
           {signup
-            ? "Create your Anivio account."
+            ? "Enter your email and choose a password."
             : reset
               ? "We’ll send a password reset link to your inbox."
               : recovery
                 ? "Choose a new password for your account."
-                : "Pick up where you left off."}
+                : "Use the same email you use in the app."}
         </p>
         <form onSubmit={submit}>
           {!recovery && (
@@ -936,6 +749,9 @@ function Dashboard({ session, hasSupporter }: { session: Session; hasSupporter: 
   const [profiles, setProfiles] = useState<Profile[]>([]),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const [choosingProfile, setChoosingProfile] = useState(false);
+  const [profileChoiceBusy, setProfileChoiceBusy] = useState(false);
+  const [profileChoiceError, setProfileChoiceError] = useState("");
   const active = profiles.find((p) => p.profile_index === profileId);
   const [isAdmin, setAdmin] = useState(false);
   async function refresh() {
@@ -971,37 +787,43 @@ function Dashboard({ session, hasSupporter }: { session: Session; hasSupporter: 
       }).catch(() => {});
   }, [session.user.id]);
   const choose = async (id: number) => {
-    if (id === profileId) return;
+    if (id === profileId) {
+      setChoosingProfile(false);
+      return;
+    }
     const target = profiles.find((p) => p.profile_index === id);
+    setProfileChoiceBusy(true);
+    setProfileChoiceError("");
     try {
-      if (await unlockProfile(target)) selectProfile(id);
+      if (await unlockProfile(target)) {
+        selectProfile(id);
+        setChoosingProfile(false);
+      }
     } catch (e) {
-      setError(errorMessage(e));
+      setProfileChoiceError(errorMessage(e));
+    } finally {
+      setProfileChoiceBusy(false);
     }
   };
+  const profileBackdrop = safeUrl(active?.profile_background_url);
   return (
     <div className="dashboard shell">
       <aside className="dashboard-sidebar">
-        <div className="account-label">Your space</div>
-        <label className="profile-select">
+        <div className="account-label">Account</div>
+        <button type="button" className="profile-select profile-switch-button"
+          aria-label="Switch profile" aria-haspopup="dialog" disabled={!profiles.length}
+          onClick={() => { setProfileChoiceError(""); setChoosingProfile(true); }}>
           <ProfileAvatar profile={active} />
-          <select
-            aria-label="Active profile"
-            value={profileId}
-            onChange={(e) => choose(Number(e.target.value))}
-          >
-            {profiles.length ? (
-              profiles.map((p) => (
-                <option value={p.profile_index} key={p.profile_index}>
-                  {p.name}
-                  {p.pin_enabled ? " · PIN" : ""}
-                </option>
-              ))
-            ) : (
-              <option value={1}>Your profile</option>
-            )}
-          </select>
+          <span>{active?.name || "Your profile"}</span>
           <ChevronDown size={15} />
+        </button>
+        <label className="account-section-select">
+          <span>Account section</span>
+          <select value={tab} onChange={(e) => navigate(`/account?tab=${e.target.value}`)}>
+            {tabs.filter(([key]) => key !== "admin" || isAdmin).map(([key, label]) => (
+              <option key={key} value={key}>{label}</option>
+            ))}
+          </select>
         </label>
         <nav aria-label="Account sections">
           {tabs
@@ -1034,17 +856,15 @@ function Dashboard({ session, hasSupporter }: { session: Session; hasSupporter: 
       <div className="dashboard-main">
         <div className="dashboard-heading">
           <div>
-            <div className="eyebrow">
-              {active?.name || "Anivio"} / Your account
-            </div>
+            {tab !== "overview" && active && <div className="eyebrow">{active.name}</div>}
             <h1>
               {tab === "overview"
-                ? "Make yourself at home."
+                ? "Account overview"
                 : tabs.find(([key]) => key === tab)?.[1]}
             </h1>
             <p>
               {tab === "overview"
-                ? "Everything that makes Anivio yours, in one place."
+                ? "Check your profile, watch progress and connected services."
                 : "Changes sync with the selected profile in your Anivio app."}
             </p>
           </div>
@@ -1061,9 +881,9 @@ function Dashboard({ session, hasSupporter }: { session: Session; hasSupporter: 
         {busy && !profiles.length ? (
           <Loading />
         ) : (
-          <div key={`${session.user.id}:${profileId}:${tab}`}>
+          <div className="dashboard-tab-content" key={`${session.user.id}:${profileId}:${tab}`}>
             {tab === "overview" ? (
-              <Overview profiles={profiles} session={session} active={active} />
+              <Overview profiles={profiles} session={session} active={active} profileId={profileId} />
             ) : tab === "profiles" ? (
               <Profiles profiles={profiles} refresh={refresh} />
             ) : tab === "addons" || tab === "plugins" ? (
@@ -1096,6 +916,27 @@ function Dashboard({ session, hasSupporter }: { session: Session; hasSupporter: 
           </div>
         )}
       </div>
+      {choosingProfile && (
+        <Modal title="Who’s watching?" className="profile-switch-modal"
+          onClose={() => setChoosingProfile(false)}>
+          {profileBackdrop && <img className="profile-switch-backdrop" src={profileBackdrop} alt="" />}
+          <div className="profile-switch-grid">
+            {profiles.map((p) => (
+              <button key={p.profile_index} type="button"
+                className="profile-switch-option" aria-current={p.profile_index === profileId}
+                disabled={profileChoiceBusy} onClick={() => choose(p.profile_index)}>
+                <ProfileAvatar profile={p} large />
+                <strong>{p.name}</strong>
+                {p.pin_enabled && <small>PIN protected</small>}
+              </button>
+            ))}
+          </div>
+          <Message error>{profileChoiceError}</Message>
+          <Link className="button ghost" href="/account?tab=profiles" onClick={() => setChoosingProfile(false)}>
+            Manage profiles
+          </Link>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -1111,10 +952,12 @@ function Overview({
   profiles,
   session,
   active,
+  profileId,
 }: {
   profiles: Profile[];
   session: Session;
   active?: Profile;
+  profileId: number;
 }) {
   return (
     <>
@@ -1130,19 +973,14 @@ function Overview({
         )}
         <div>
           <span className="status-dot" /> Active profile
-          <h2>
-            Welcome back,
-            <br />
-            {active?.name || "to Anivio"}.
-          </h2>
+          <h2>{active?.name || "Your profile"}</h2>
           <p>{session.user.email}</p>
-          <Link href="/account?tab=mobile_settings" className="button primary">
-            Make it yours <ArrowUpRight size={17} />
+          <Link href="/account?tab=profiles" className="button primary">
+            Customize profile
           </Link>
         </div>
         <div className="welcome-profile">
           <ProfileAvatar profile={active} large />
-          <b>{active?.name || "Your profile"}</b>
           {active && <SupporterBadge />}
           <small>
             {active?.profile_index === 1
@@ -1151,19 +989,15 @@ function Overview({
           </small>
         </div>
       </div>
+      <ContinueWatchingOverview profileId={profileId} />
       <div className="quick-grid">
         {[
           [
             "profiles",
             "Your profiles",
-            `${profiles.length} of 6 spaces, each with its own story.`,
+            `${profiles.length} of 6 profiles in use`,
           ],
-          [
-            "watch_progress",
-            "Pick up your progress",
-            "Manage your saved place in every episode.",
-          ],
-          ["addons", "Your sources", "Keep the sources you love close by."],
+          ["addons", "Your sources", "Manage addons and provider repositories."],
           ["devices", "Connected devices", "See where you’re signed in."],
         ].map(([key, title, description]) => {
           const Icon = icons[key];
@@ -1180,11 +1014,65 @@ function Overview({
       <div className="info-strip">
         <Shield size={20} />
         <p>
-          Profile settings, sources, and progress belong to the selected
-          profile. Switch profiles above to manage a different space.
+          Each profile has its own settings, sources and progress.
         </p>
       </div>
     </>
+  );
+}
+
+function ContinueWatchingOverview({ profileId }: { profileId: number }) {
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    readMedia("watch_progress", profileId, 32).then((progress) => {
+      const seen = new Set();
+      const recent = progress.filter((row) => {
+        if (seen.has(row.content_id) || Number(row.position) <= 0) return false;
+        seen.add(row.content_id);
+        const duration = Number(row.duration);
+        return !duration || Number(row.position) < duration * 0.95;
+      }).slice(0, 4);
+      if (active) setRows(recent.map((row) => presentMedia(row)));
+      return enrichMedia(recent);
+    }).then((enriched) => {
+      if (active) setRows(enriched);
+    }).catch((e) => {
+      if (active) setError(errorMessage(e));
+    });
+    return () => { active = false; };
+  }, [profileId]);
+  return (
+    <section className="overview-watch" aria-labelledby="overview-watch-title">
+      <div className="surface-heading">
+        <h2 id="overview-watch-title">Continue Watching</h2>
+        <Link className="text-link" href="/account?tab=watch_progress">Manage progress</Link>
+      </div>
+      {error ? <Message error>{error}</Message> : rows === null ? <Loading /> : rows.length === 0 ? (
+        <p className="overview-watch-empty">Synced episodes you’re partway through will appear here.</p>
+      ) : (
+        <div className="overview-watch-grid">
+          {rows.map((row) => {
+            const duration = Number(row.duration);
+            const position = Number(row.position);
+            const backdrop = safeUrl(row.displayBackground || row.displayPoster);
+            const episode = row.episode == null ? undefined : row.season == null ? `E${row.episode}` : `S${row.season} E${row.episode}`;
+            return (
+              <article key={String(row.progress_key || row.content_id)} className="overview-watch-card">
+                {backdrop && <img src={backdrop} alt="" loading="lazy" />}
+                {duration > position && <span className="overview-watch-time">{Math.ceil((duration - position) / 60_000)} min left</span>}
+                <div>
+                  {episode && <small>{episode}</small>}
+                  <strong>{String(row.displayTitle)}</strong>
+                  {duration > 0 && <progress aria-label="Episode progress" max={duration} value={position} />}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -1442,10 +1330,12 @@ function Modal({
   title,
   onClose,
   children,
+  className,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  className?: string;
 }) {
   const ref = React.useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -1460,7 +1350,8 @@ function Modal({
   return (
     <dialog
       ref={ref}
-      className="modal"
+      className={className ? `modal ${className}` : "modal"}
+      aria-label={title}
       onCancel={(e) => {
         e.preventDefault();
         onClose();
@@ -2062,7 +1953,7 @@ function SupporterStatus() {
       <Message error>{error}</Message>
       <section className="surface">
         <Heart size={27} />
-        <h2 style={{ marginTop: 20 }}>A little extra, from the creator.</h2>
+        <h2 style={{ marginTop: 20 }}>Supporter benefits</h2>
         <p>
           Supporter status is granted directly by Anivio’s creator. There are no
           subscriptions or automatic charges.
@@ -2157,7 +2048,7 @@ function SupporterAdmin() {
         <div className="eyebrow">
           <Shield size={14} /> Creator controls
         </div>
-        <h2>You decide who gets a little extra.</h2>
+        <h2>Manage supporter access</h2>
         <p>
           Find an existing Anivio account by its exact email. Supporter grants
           never change administrator permissions.
@@ -2639,7 +2530,7 @@ function Collections({ profileId }: { profileId: number }) {
       <section className="surface">
         <div className="surface-heading">
           <div>
-            <h2>Curate your own corners.</h2>
+            <h2>Your collections</h2>
             <p>Collections and their folders sync with the app.</p>
           </div>
           <Button
@@ -2660,7 +2551,7 @@ function Collections({ profileId }: { profileId: number }) {
         {busy && !items.length ? (
           <Loading />
         ) : !items.length ? (
-          <Empty title="Make room for a favourite">
+          <Empty title="Your library is empty">
             Create a collection, then add folders and catalog sources.
           </Empty>
         ) : (
@@ -2935,7 +2826,7 @@ function Devices() {
       <section className="surface">
         <div className="surface-heading">
           <div>
-            <h2>Your account, on your screens.</h2>
+            <h2>Signed-in devices</h2>
             <p>Sign out a device you no longer use.</p>
           </div>
           <Link className="button" href="/link">
@@ -3243,7 +3134,7 @@ function Backup({ profiles }: { profiles: Profile[] }) {
       <Message error={error}>{message}</Message>
       <section className="surface">
         <Download size={27} />
-        <h2>A copy, just in case.</h2>
+        <h2>Download a backup</h2>
         <p>
           Export your profiles, sources, collections, library, watched history,
           progress, and app preferences.
@@ -3253,7 +3144,7 @@ function Backup({ profiles }: { profiles: Profile[] }) {
         </Button>
       </section>
       <section className="surface">
-        <h2>Bring your data back.</h2>
+        <h2>Restore a backup</h2>
         <p>Choose an Anivio web backup. You can review it before restoring.</p>
         <label className="field">
           <span>Backup file</span>
@@ -3342,27 +3233,100 @@ function PartyInvite({ code }: { code: string | null }) {
     </section>
   );
 }
+// Shared titles and episodes from the app. Opens the matching anivio:// link, or offers the
+// download when Anivio isn't installed.
+function WatchInvite({ search }: { search: string }) {
+  const link = parseWatchLink(search);
+  const appUrl = link ? watchAppUrl(link) : "";
+  const [missed, setMissed] = useState(false);
+  useEffect(() => {
+    if (!appUrl) return;
+    // iOS Safari answers an unknown scheme with an "address is invalid" alert, so iPhone and
+    // iPad visitors open the app from the button instead of automatically.
+    const appleMobile =
+      /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    if (appleMobile) return;
+    let left = false;
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") left = true;
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    location.href = appUrl;
+    const timer = setTimeout(() => {
+      if (!left) setMissed(true);
+    }, 1500);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [appUrl]);
+
+  return (
+    <section className="narrow shell section">
+      <h1>{link?.title ?? "Open in Anivio"}</h1>
+      <div className="surface">
+        {link ? (
+          <>
+            {link.episode !== undefined && (
+              <div className="device-preview">
+                <Play size={24} aria-hidden="true" />
+                <div>
+                  <p>
+                    {link.season === undefined
+                      ? "Shared episode"
+                      : link.season === 0
+                        ? "Specials"
+                        : `Season ${link.season}`}
+                  </p>
+                  <strong>Episode {link.episode}</strong>
+                </div>
+              </div>
+            )}
+            <div className="hero-actions">
+              <a className="button primary" href={appUrl}>
+                Open in Anivio <ArrowUpRight size={17} />
+              </a>
+              <a className="button ghost" href="/#download">
+                <Download size={17} /> Get Anivio
+              </a>
+            </div>
+            <Message>
+              {missed ? "Anivio didn’t open? Install it first, then tap Open in Anivio." : ""}
+            </Message>
+          </>
+        ) : (
+          <>
+            <p>This link is incomplete. Ask whoever shared it for a new one.</p>
+            <div className="hero-actions">
+              <a className="button ghost" href="/#download">
+                <Download size={17} /> Get Anivio
+              </a>
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
 function DeviceLink({ session }: { session: Session | null }) {
   const [preview, setPreview] = useState<Row | null>(null);
-  const [code, setCode] = useState(
-      new URLSearchParams(location.search).get("code") || "",
-    ),
+  const [code, setCode] = useState(() => {
+    const query = new URLSearchParams(location.search);
+    const fragment = new URLSearchParams(location.hash.slice(1));
+    return (query.get("code") || fragment.get("code") || "").toUpperCase();
+  }),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState(""),
     [error, setError] = useState(false);
   return (
     <section className="narrow shell section">
-      <div className="eyebrow">Your account / Link a device</div>
-      <h1>
-        A new screen.
-        <br />
-        The same you.
-      </h1>
-      <p>Enter the code shown by Anivio on the device you want to sign in.</p>
+      <h1>Link a TV or device</h1>
+      <p>Open Anivio on your TV and choose Sign In with Link. Enter the code here or open the link shown on your device.</p>
       <div className="surface">
         {!session ? (
           <>
-            <p>Sign in to your Anivio account before approving a device.</p>
+            <p>{code ? "Code received. Sign in to review the device." : "Sign in to enter your device code."}</p>
             <Link
               className="button primary"
               href={`/account/login?next=${encodeURIComponent("/link" + (code ? "?code=" + encodeURIComponent(code) : ""))}`}
@@ -3395,6 +3359,7 @@ function DeviceLink({ session }: { session: Session | null }) {
                 await rpc("approve_tv_login_session", {
                   p_user_code: code.replace(/[\s-]/g, "").toUpperCase(),
                 });
+                setCode("");
                 setMessage("Device approved. Return to Anivio on that device.");
                 setPreview(null);
               } catch (e) {
@@ -3417,7 +3382,8 @@ function DeviceLink({ session }: { session: Session | null }) {
               minLength={4}
               maxLength={20}
               autoComplete="off"
-              placeholder="ABCD 1234"
+              disabled={busy}
+              placeholder="ABC-123-DEF-456"
             />
             {preview && (
               <div className="device-preview">
@@ -3480,7 +3446,7 @@ function ReleaseNews() {
   return (
     <>
       <div className="surface-heading">
-        <p>Release notes, fixes, and the occasional new favourite feature.</p>
+        <p>See what changed in each version of Anivio.</p>
         <label className="check-field">
           <input
             type="checkbox"
@@ -3513,7 +3479,7 @@ function ReleaseNews() {
               </div>
               <div className="card-actions">
                 {r.assets
-                  .filter((a) => a.name.endsWith(".apk"))
+                  .filter((a) => /\.(apk|exe)$/i.test(a.name))
                   .map((a) => (
                     <a
                       className="button primary"
@@ -3566,22 +3532,28 @@ const faqs = [
     "Yes. The application source is available on GitHub under GNU GPLv3.",
   ],
 ];
+const referenceGroups = [
+  [["/docs", "Setup guide"], ["/faq", "Common questions"], ["/support", "Contribute"], ["/contact", "Contact"]],
+  [["/privacy-policy", "Privacy"], ["/terms", "Terms"], ["/account-deletion", "Account deletion"]],
+];
+
 function PublicPage({ path }: { path: string }) {
-  const titles: Record<string, [string, string]> = {
-    "/news": ["A little better, every release.", "What’s new"],
-    "/docs": ["Start with a story.", "Getting started"],
-    "/faq": ["Good questions. Clear answers.", "The essentials"],
-    "/support": ["Built together. Better together.", "The project"],
-    "/contact": ["Let’s make it better.", "Get in touch"],
-    "/privacy-policy": ["Your space. Your data.", "Privacy"],
-    "/terms": ["A few things to know.", "Terms & acknowledgements"],
-    "/account-deletion": ["You’re always in control.", "Account deletion"],
+  const titles: Record<string, string> = {
+    "/news": "Release notes",
+    "/docs": "Set up Anivio",
+    "/faq": "Frequently asked questions",
+    "/support": "Contribute to Anivio",
+    "/contact": "Contact the team",
+    "/privacy-policy": "Privacy policy",
+    "/terms": "Terms of use",
+    "/account-deletion": "Delete your account",
   };
   const title = titles[path];
+  const related = referenceGroups.find(group => group.some(([url]) => url === path));
   if (!title)
     return (
       <section className="shell section narrow">
-        <h1>A page less travelled.</h1>
+        <h1>Page not found</h1>
         <p>This page doesn’t exist.</p>
         <Link className="button primary" href="/">
           Back home
@@ -3589,9 +3561,17 @@ function PublicPage({ path }: { path: string }) {
       </section>
     );
   return (
-    <section className={`shell section ${path === "/news" ? "" : "narrow"}`}>
-      <div className="eyebrow">{title[1]}</div>
-      <h1 className="page-title">{title[0]}</h1>
+    <section className={path === "/news" ? "shell section" : "shell section reference-page"}>
+      <header className="page-heading">
+        <h1 className="page-title">{title}</h1>
+        {related && (
+          <nav aria-label="Related pages">
+            {related.filter(([url]) => url !== path).map(([url, label]) => (
+              <Link key={url} href={url}>{label} <ArrowUpRight size={16} /></Link>
+            ))}
+          </nav>
+        )}
+      </header>
       {path === "/news" ? (
         <ReleaseNews />
       ) : path === "/faq" ? (
@@ -3608,20 +3588,19 @@ function PublicPage({ path }: { path: string }) {
         </div>
       ) : path === "/docs" ? (
         <div className="prose">
-          <p>Get from install to your first episode in a few simple steps.</p>
+          <p>Install the app and connect a provider before you play your first episode.</p>
           {[
             [
               "01",
               "Get the app",
               <>
-                Download the latest Android APK from{" "}
-                <a href={`${repo}/releases/latest`}>GitHub Releases</a>. iOS
-                builds are available from source.
+                Find the <a href="/#download">Windows x64 installer</a> or get the{" "}
+                <a href={`${repo}/releases/latest`}>latest Android APK</a>. iOS builds are available from source.
               </>,
             ],
             [
               "02",
-              "Make it yours",
+              "Choose a profile",
               <>
                 Sign in or create an account, pick a profile, and choose a
                 theme. Each profile keeps its own preferences.
@@ -3647,7 +3626,7 @@ function PublicPage({ path }: { path: string }) {
             ],
             [
               "05",
-              "Find your next favourite",
+              "Browse anime and manga",
               <>
                 Browse seasonal anime, search for a title, or open the manga
                 tab. Select a source to begin watching or reading.
@@ -3662,9 +3641,7 @@ function PublicPage({ path }: { path: string }) {
               </div>
             </article>
           ))}
-          <Link className="button" href="/faq">
-            More questions <ArrowRight size={16} />
-          </Link>
+
         </div>
       ) : path === "/support" ? (
         <div className="prose">
@@ -3673,7 +3650,7 @@ function PublicPage({ path }: { path: string }) {
             <a href="https://github.com/mdtahseen7">Tahseen</a>, with help from
             open-source contributors and a foundation built by the Nuvio team.
           </p>
-          <h2>Small contributions make a difference.</h2>
+          <h2>How to contribute</h2>
           <p>
             Report a reproducible bug, suggest an improvement, help with
             translations, or send a patch. You can support the original Nuvio
@@ -3706,43 +3683,156 @@ function PublicPage({ path }: { path: string }) {
         </div>
       ) : path === "/privacy-policy" ? (
         <div className="prose">
-          <p>Last updated: November 2026.</p>
-          <h2>What your account stores</h2>
+          <p>Last updated: December 2026. The app shows the same policy.</p>
           <p>
-            Your email address and authentication session, profiles, saved
-            preferences, installed source URLs, library, watched history,
-            collections, progress, and connected provider credentials are stored
-            in Anivio’s configured Supabase backend.
+            Anivio is a small, free app that its author shares with
+            friends. This page says what it keeps, where that goes and
+            how you can remove it.
           </p>
-          <h2>What stays in your browser</h2>
+          <h2>On your device</h2>
           <p>
-            Your sign-in session, theme choice, and a random installation
-            identifier are stored locally. Sign out to clear the local account
-            session. This website does not add advertising or analytics
-            trackers.
+            You can use Anivio without an account. Your library, watch
+            progress, profiles, settings and downloads are then kept in
+            the app’s own storage on your device. The sections below say
+            what leaves it.
           </p>
-          <h2>Third-party services</h2>
+          <h2>In your browser</h2>
           <p>
-            Downloads and release news come from GitHub. Images you choose for
-            your profile load from their original URLs. Connected sources and
-            integrations have their own policies. The hosting provider and
-            backend may retain routine access and security logs.
+            This website keeps your sign-in session, theme choice and a
+            random installation ID in your browser. Signing out clears
+            the session. The site’s host and database may keep routine
+            access logs, and release news and downloads come from
+            GitHub.
           </p>
-          <h2>Your choices</h2>
+          <h2>Your Anivio account</h2>
           <p>
-            Export your data, remove saved entries, revoke sessions, or delete
-            your account from Account & security. Provider credentials are
-            excluded from exported backups.
+            If you create an account, Anivio stores your data in its own
+            database, hosted by Supabase, so your other devices can use
+            it. That covers your email address, profiles, settings,
+            addon and plugin addresses, library, watch history and
+            progress, collections, any media servers you add, and the
+            names of your signed-in devices. Collections you publish on
+            this website are public. It also covers your AniList login and any API keys
+            you enter, such as those for debrid services, TMDB, MDBList,
+            IntroDB and Anime Skip. The person who runs Anivio can
+            access this database. If you connect the app to another
+            server, the owner of that server holds this data instead.
+          </p>
+          <h2>Services you connect</h2>
+          <p>
+            Connecting AniList, MyAnimeList, Trakt or Simkl lets Anivio
+            read and update your lists and history on that service.
+            Debrid services (Real-Debrid, Premiumize and TorBox) receive
+            the links you ask them to check or play. Each of these is
+            optional, and disconnecting one removes its login from your
+            device.
+          </p>
+          <h2>Comments</h2>
+          <p>
+            Comments and comment notifications run on Dantotsu’s
+            service, not on Anivio’s. When you open them with AniList
+            connected, Anivio sends your AniList login to Dantotsu’s
+            server to sign you in there. That login can read and change
+            your AniList account. The comments and votes you post are
+            kept by Dantotsu.
+          </p>
+          <h2>Discord</h2>
+          <p>
+            Connecting Discord is optional and shows what you are
+            watching on your Discord profile. It uses your Discord
+            account token, which is kept on your device and sent only to
+            Discord. Discord does not allow apps to use an account this
+            way and may suspend or ban the account for it.
+          </p>
+          <h2>Watch parties</h2>
+          <p>
+            A watch party stores what is playing, each member’s name,
+            picture and a device ID, and the chat messages in Anivio’s
+            database. The other members can see your name, picture and
+            messages.
+          </p>
+          <h2>Titles, artwork and other lookups</h2>
+          <p>
+            Anivio looks up titles, artwork, ratings, schedules and
+            episode details from AniList, MyAnimeList, its own service
+            (anivio-api.eu.cc), TMDB, TheTVDB, TVmaze, Kitsu, Jikan,
+            MangaBaka, ani.zip, fanart.tv, MDBList, AnimeSchedule,
+            AniDub, Tenrai, Tiffara and arm.haglund.dev. Skip times come
+            from IntroDB, TheIntroDB, AniSkip and Anime Skip, trailers
+            from YouTube, and app updates and anime lists from GitHub.
+            Each service sees your IP address and what is being looked
+            up. If you search with a screenshot, that picture is sent to
+            trace.moe.
+          </p>
+          <h2>Addons and plugins</h2>
+          <p>
+            Addons and plugins are made by other people. Your device
+            contacts them directly, so whoever runs one can see your IP
+            address and what you are looking for. Install only the ones
+            you trust.
+          </p>
+          <h2>Torrent streaming</h2>
+          <p>
+            While a torrent plays, the other peers and the trackers
+            involved can see your IP address, as with any BitTorrent
+            app.
+          </p>
+          <h2>Crash reports</h2>
+          <p>
+            When the app crashes, it sends a report to Sentry with the
+            error, your device model and its system version. Screenshots
+            and personal details are left out. This is on by default,
+            and you can switch it off in Settings.
+          </p>
+          <h2>No ads or tracking</h2>
+          <p>
+            Anivio has no ads and no analytics or tracking tools, and it
+            does not sell your data.
+          </p>
+          <h2>Removing your data</h2>
+          <p>
+            Delete your account in the app under Settings &gt; Account,
+            or here under Account &amp; security. This permanently deletes
+            your Anivio account and what is stored with it, including
+            your watch party names and messages. What you have on
+            AniList, Dantotsu or another service stays there, and you
+            can delete it with them. You can export your data first;
+            service logins are left out of the export.
+          </p>
+          <h2>Questions</h2>
+          <p>
+            Ask the person who shared Anivio with you, or open an issue
+            at github.com/mdtahseen7/Anivio. Issues are public, so leave
+            out private details.
           </p>
           <Link href="/account?tab=security">Manage your account →</Link>
         </div>
       ) : path === "/terms" ? (
         <div className="prose">
+          <p>Last updated: December 2026.</p>
+          <p>
+            Anivio is a small, free app that its author shares with friends.
+            These are the terms for using the app and this website.
+          </p>
           <h2>A player for your own sources</h2>
           <p>
             Anivio does not host, store, or distribute video or manga content.
             You are responsible for the sources you connect and for using
             content you own or are authorised to access.
+          </p>
+          <h2>Your account</h2>
+          <p>
+            An account is optional. Keep your password to yourself, and delete
+            your account whenever you like, in the app or here. The{" "}
+            <Link href="/privacy-policy">privacy policy</Link> says what it
+            stores.
+          </p>
+          <h2>Services you connect</h2>
+          <p>
+            AniList, Dantotsu’s comments, Discord and the other services have
+            their own rules, and those apply when you connect them. Discord does
+            not allow apps to use an account token the way Anivio does, and it
+            may suspend or ban the account for it.
           </p>
           <h2>Open source</h2>
           <p>
@@ -3769,7 +3859,8 @@ function PublicPage({ path }: { path: string }) {
         <div className="prose">
           <p>
             You can permanently delete your account and synced data from the
-            account dashboard. This action cannot be undone.
+            app, under Settings &gt; Account, or from the account dashboard here.
+            This action cannot be undone.
           </p>
           <ol>
             <li>Sign in to the account you want to delete.</li>

@@ -1,6 +1,7 @@
 package com.nuvio.app.core.auth
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.ANIVIO_WEBSITE_URL
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.storage.LocalAccountDataCleaner
 import io.github.jan.supabase.auth.auth
@@ -20,6 +21,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
@@ -36,6 +39,7 @@ object AuthRepository {
     private var initialized = false
     private var sessionStatusJob: Job? = null
     private var validatedRemoteUserId: String? = null
+    private val refreshMutex = Mutex()
 
     fun initialize() {
         if (initialized) return
@@ -72,11 +76,26 @@ object AuthRepository {
                             _state.value = AuthState.Loading
                         }
                     }
-                    is SessionStatus.RefreshFailure -> {
-                        _state.value = AuthState.Unauthenticated
-                    }
+                    is SessionStatus.RefreshFailure -> keepSignedInWhileRefreshFails()
                 }
             }
+        }
+    }
+
+    /**
+     * The session couldn't be refreshed because the server is out of reach, and Supabase keeps retrying.
+     * The account stays signed in meanwhile. After a cold start nothing is signed in yet, so the stored
+     * session says who it is.
+     */
+    private suspend fun keepSignedInWhileRefreshFails() {
+        if (_state.value is AuthState.Authenticated) return
+        val user = runCatching { SupabaseProvider.client.auth.sessionManager.loadSession()?.user }
+            .onFailure { error -> log.w(error) { "Unable to read the stored session" } }
+            .getOrNull()
+        _state.value = if (user == null) {
+            AuthState.Unauthenticated
+        } else {
+            AuthState.Authenticated(userId = user.id, email = user.email, isAnonymous = false)
         }
     }
 
@@ -96,15 +115,14 @@ object AuthRepository {
             // race with the first sync call — the refresh token is still fine. Wiping everything
             // at this point destroyed the user's logins and local data for no reason, so attempt
             // a refresh-and-retry first and only wipe when the refresh token itself is rejected.
-            val refreshed = runCatching { SupabaseProvider.client.auth.refreshCurrentSession() }
-                .onFailure { refreshError ->
-                    log.w(refreshError) { "Session refresh after auth rejection failed" }
+            when (refreshSessionAfterRejection(source = "Session validation")) {
+                SessionRefreshOutcome.Refreshed -> Unit
+                SessionRefreshOutcome.Unavailable -> return true
+                SessionRefreshOutcome.Rejected -> {
+                    log.w(e) { "Stored Supabase session no longer belongs to an active account; clearing local auth" }
+                    clearLocalSessionAfterRemoteInvalidation()
+                    return false
                 }
-                .isSuccess
-            if (!refreshed) {
-                log.w(e) { "Stored Supabase session no longer belongs to an active account; clearing local auth" }
-                clearLocalSessionAfterRemoteInvalidation()
-                return false
             }
             runCatching {
                 SupabaseProvider.client.auth.retrieveUserForCurrentSession(false)
@@ -158,6 +176,19 @@ object AuthRepository {
         log.e(e) { "Email sign-in failed" }
         _error.value = e.safeAuthErrorDescription()
             ?: getString(Res.string.auth_sign_in_failed)
+    }
+
+    /** Emails a link to the website's page for choosing a new password. */
+    suspend fun sendPasswordReset(email: String): Result<Unit> = runCatching {
+        _error.value = null
+        SupabaseProvider.client.auth.resetPasswordForEmail(
+            email = email.trim(),
+            redirectUrl = "$ANIVIO_WEBSITE_URL/account/recovery",
+        )
+    }.onFailure { e ->
+        log.e(e) { "Password reset request failed" }
+        _error.value = e.safeAuthErrorDescription()
+            ?: getString(Res.string.compose_auth_reset_failed)
     }
 
     suspend fun signOut(): Result<Unit> {
@@ -226,20 +257,40 @@ object AuthRepository {
 
         // Same protection as validateRemoteSession: an expired access token reaching a sync call
         // before the auto-refresher produces a 401 even though the refresh token is still valid.
-        // Try to recover the session first; only wipe when recovery is impossible.
-        val refreshed = runCatching { SupabaseProvider.client.auth.refreshCurrentSession() }
-            .onFailure { refreshError ->
-                log.w(refreshError) { "$source: session refresh after auth rejection failed" }
+        // Try to recover the session first; only wipe when the server refuses the refresh token. A
+        // refresh that fails because the server is out of reach says nothing about the account.
+        when (refreshSessionAfterRejection(source)) {
+            SessionRefreshOutcome.Refreshed -> {
+                log.i { "$source failed with an auth rejection but the session recovered via refresh; keeping local data" }
+                return false
             }
-            .isSuccess
-        if (refreshed) {
-            log.i { "$source failed with an auth rejection but the session recovered via refresh; keeping local data" }
-            return false
+            SessionRefreshOutcome.Unavailable -> return false
+            SessionRefreshOutcome.Rejected -> Unit
         }
 
         log.w(error) { "$source failed because the current Supabase account/session is no longer valid; clearing local auth" }
         clearLocalSessionAfterRemoteInvalidation()
         return true
+    }
+
+    private suspend fun refreshSessionAfterRejection(source: String): SessionRefreshOutcome = refreshMutex.withLock {
+        val auth = SupabaseProvider.client.auth
+        val refreshToken = auth.currentSessionOrNull()?.refreshToken
+        try {
+            auth.refreshCurrentSession()
+            SessionRefreshOutcome.Refreshed
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Throwable) {
+            log.w(error) { "$source: session refresh after auth rejection failed" }
+            // Supabase's own refresh may have used the same token first; then the session is fine.
+            val currentToken = auth.currentSessionOrNull()?.refreshToken
+            if (currentToken != null && currentToken != refreshToken) {
+                SessionRefreshOutcome.Refreshed
+            } else {
+                error.toFailedRefreshOutcome()
+            }
+        }
     }
 
     private suspend fun clearLocalSessionAfterRemoteInvalidation() {
@@ -261,7 +312,9 @@ object AuthRepository {
     suspend fun deleteAccount(): Result<Unit> = runCatching {
         _error.value = null
         SupabaseProvider.client.functions.invoke("delete-account")
-        SupabaseProvider.client.auth.signOut()
+        // The account is gone now, so its session can fail to sign out. That must not read as a failed deletion.
+        runCatching { SupabaseProvider.client.auth.clearSession() }
+            .onFailure { error -> log.w(error) { "Failed to clear the session of a deleted account" } }
         validatedRemoteUserId = null
         try {
             LocalAccountDataCleaner.wipe()
@@ -301,15 +354,6 @@ object AuthRepository {
             "foreign key" in message &&
                 ("auth.users" in message || "user_id" in message)
             )
-    }
-
-    private inline fun <reified T : Throwable> Throwable.findCause(): T? {
-        var current: Throwable? = this
-        while (current != null) {
-            if (current is T) return current
-            current = current.cause
-        }
-        return null
     }
 
     private fun Throwable.safeAuthErrorDescription(): String? =

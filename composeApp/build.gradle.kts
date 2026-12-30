@@ -16,7 +16,6 @@ import org.gradle.process.ExecOperations
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
-import org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -412,7 +411,7 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |
                 |object CommunityConfig {
                 |    const val CONTRIBUTIONS_URL = "${props.getProperty("CONTRIBUTIONS_URL", "")}" 
-                |    const val SUPPORTERS_WALL_URL = "${props.getProperty("SUPPORTERS_WALL_URL", "https://nuvio.tv/api/supporters/wall")}"
+                |    const val SUPPORTERS_WALL_URL = "${props.getProperty("SUPPORTERS_WALL_URL", "")}"
                 |    const val DONATIONS_BASE_URL = "${props.getProperty("DONATIONS_BASE_URL", "")}" 
                 |    const val DONATIONS_DONATE_URL = "${props.getProperty("DONATIONS_DONATE_URL", "")}" 
                 |}
@@ -676,10 +675,12 @@ val macosNotaryAppSpecificPassword = macosNotaryPassword
     ?.takeUnless { it.startsWith("@keychain:", ignoreCase = true) }
 
 val appVersionConfigFile = rootProject.file("iosApp/Configuration/Version.xcconfig")
-val releaseAppVersionName = providers.gradleProperty("nuvio.app.versionName").orNull
+val releaseAppVersionName = providers.gradleProperty("anivioVersionName").orNull
+    ?: providers.gradleProperty("nuvio.app.versionName").orNull
     ?: readXcconfigValue(appVersionConfigFile, "MARKETING_VERSION")
     ?: error("MARKETING_VERSION is missing from ${appVersionConfigFile.path}")
-val releaseAppVersionCode = readXcconfigValue(appVersionConfigFile, "CURRENT_PROJECT_VERSION")
+val releaseAppVersionCode = (providers.gradleProperty("anivioVersionCode").orNull
+    ?: readXcconfigValue(appVersionConfigFile, "CURRENT_PROJECT_VERSION"))
     ?.toIntOrNull()
     ?: error("CURRENT_PROJECT_VERSION is missing or invalid in ${appVersionConfigFile.path}")
 val desktopVersionConfigFile = rootProject.file("composeApp/Configuration/DesktopVersion.properties")
@@ -806,7 +807,11 @@ val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generat
     supabaseFallbackUrl.set(
         runtimeConfigValueOf("ANIVIO_SUPABASE_FALLBACK_URL", "NUVIO_SUPABASE_FALLBACK_URL")
     )
-    deviceLinkUrl.set(runtimeConfigValueOf("ANIVIO_DEVICE_LINK_URL", "NUVIO_DEVICE_LINK_URL"))
+    deviceLinkUrl.set(runtimeConfigValueOf(
+        "ANIVIO_DEVICE_LINK_URL",
+        "NUVIO_DEVICE_LINK_URL",
+        fallback = "https://anivio.eu.cc/link",
+    ))
     sentryDsn.set(runtimeConfigValue("SENTRY_DSN"))
     sentryDesktopDsn.set(runtimeConfigValue("SENTRY_DESKTOP_DSN"))
     fanartApiKey.set(runtimeConfigValue("FANART_API_KEY"))
@@ -834,6 +839,9 @@ val generateRuntimeConfigs = tasks.register<GenerateRuntimeConfigsTask>("generat
 
 val isMacHost = System.getProperty("os.name").contains("mac", ignoreCase = true)
 val isWindowsHost = System.getProperty("os.name").contains("win", ignoreCase = true)
+// Compiles the Windows sources on another system, to check them without a Windows PC.
+val useWindowsDesktopSources = isWindowsHost ||
+    providers.gradleProperty("anivio.desktop.windowsSources").orNull == "true"
 val prepareMacosTorrServerResources = tasks.register<PrepareMacosTorrServerResourcesTask>("prepareMacosTorrServerResources") {
     enabled = isMacHost
     sourceDir.set(layout.projectDirectory.dir("src/desktopMain/torrserver"))
@@ -1420,14 +1428,6 @@ kotlin {
                 )
             }
         }
-
-        if (iosTarget.name == "iosSimulatorArm64") {
-            val testEntitlements = project.file("src/iosTest/resources/keychain-test.entitlements")
-            iosTarget.binaries.withType<TestExecutable>().configureEach {
-                linkerOpts("-sectcreate", "__TEXT", "__entitlements", testEntitlements.absolutePath)
-                linkTaskProvider.configure { inputs.file(testEntitlements) }
-            }
-        }
     }
     
     sourceSets {
@@ -1443,6 +1443,7 @@ kotlin {
             dependencies {
                 implementation(libs.compose.uiToolingPreview)
                 implementation(libs.androidx.appcompat)
+                implementation(libs.androidx.biometric)
                 implementation(libs.androidx.activity.compose)
                 implementation(libs.androidx.core.splashscreen)
                 implementation(libs.androidx.work.runtime)
@@ -1450,7 +1451,7 @@ kotlin {
                 implementation("androidx.recyclerview:recyclerview:1.4.0")
                 implementation("com.squareup.okhttp3:okhttp:4.12.0")
                 implementation("com.google.code.gson:gson:2.11.0")
-                implementation("io.github.peerless2012:ass-media:0.5.1")
+                implementation(files("libs/nuvio-libass-0.0.18.aar"))
                 implementation(libs.ktor.client.okhttp)
                 implementation(libs.sentry.android)
                 implementation(libs.androidx.media3.exoplayer.hls)
@@ -1462,9 +1463,15 @@ kotlin {
                 implementation(libs.androidx.media3.decoder)
                 implementation(libs.androidx.media3.session)
                 implementation(libs.androidx.media3.common)
+                implementation(libs.androidx.media3.effect)
                 implementation(libs.androidx.media3.container)
                 implementation(libs.androidx.media3.extractor)
+                // The patched Media3 AARs in libs/ carry no POM, so what their stock modules brought in is listed here.
+                implementation("com.google.guava:guava:33.3.1-android")
+                implementation("androidx.media3:media3-database:1.8.0")
+                implementation("androidx.annotation:annotation-experimental:1.3.1")
                 implementation(libs.mpv.android.lib)
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
                 implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("lib-*.aar"))))
                 if (androidDistribution == "full") {
                     implementation(files("libs/quickjs-kt-android-1.0.5-nuvio.aar"))
@@ -1476,7 +1483,7 @@ kotlin {
             kotlin.srcDir(fullPluginSourceDir)
             kotlin.srcDir(fullTrailerSourceDir)
             kotlin.srcDir(
-                if (isWindowsHost) {
+                if (useWindowsDesktopSources) {
                     "src/windowsDesktopMain/kotlin"
                 } else {
                     "src/nonWindowsDesktopMain/kotlin"
@@ -1486,7 +1493,7 @@ kotlin {
             if (isWindowsHost) resources.srcDir(windowsProviderResources)
             dependencies {
                 implementation(compose.desktop.currentOs)
-                if (!isWindowsHost) {
+                if (!useWindowsDesktopSources) {
                     implementation(project(":composeMediaPlayer"))
                 }
                 implementation(libs.kotlinx.coroutines.swing)
@@ -1601,7 +1608,7 @@ compose.desktop {
             )
             macOS {
                 bundleID = "com.nuvio.media.desktop"
-                iconFile.set(project.file("src/desktopMain/resources/icons/nuvio-app-icon-transparent.icns"))
+                iconFile.set(project.file("src/desktopMain/resources/icons/app-icon-anivio-transparent.icns"))
                 infoPlist {
                     extraKeysRawXml = """
                         <key>CFBundleURLTypes</key>
@@ -1637,14 +1644,14 @@ compose.desktop {
                 }
             }
             windows {
-                iconFile.set(project.file("src/desktopMain/resources/icons/app-icon-av-transparent.ico"))
+                iconFile.set(project.file("src/desktopMain/resources/icons/app-icon-anivio-transparent.ico"))
                 upgradeUuid = windowsMsiUpgradeUuid
                 shortcut = true
                 menu = true
                 menuGroup = "Anivio"
             }
             linux {
-                iconFile.set(project.file("src/desktopMain/resources/icons/nuvio-app-icon-transparent.png"))
+                iconFile.set(project.file("src/desktopMain/resources/icons/app-icon-anivio-transparent.png"))
                 debMaintainer = "contact@nuvio.tv"
                 shortcut = true
                 menuGroup = "Nuvio"
@@ -1979,7 +1986,37 @@ configurations.matching { it.name == "iosMainImplementation" }.configureEach {
     project.dependencies.add(name, libs.ktor.client.darwin)
 }
 
+// The plugin engine bundled for Android is an ARM/x86 Android library and can't load on a computer.
+// Plugin tests run on the same engine version built for desktop, placed ahead of it on the classpath.
+val desktopPluginEngine = configurations.create("desktopPluginEngine") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies {
+    desktopPluginEngine("io.github.dokar3:quickjs-kt-jvm:${libs.versions.quickjsKt.get()}")
+}
+afterEvaluate {
+    // Runs last, because the Android plugin sets this classpath itself.
+    tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+        if (androidDistribution == "full" && name == "testAndroidHostTest") {
+            classpath = desktopPluginEngine + classpath
+        }
+    }
+}
+
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    if (name == "testAndroidHostTest") {
+        inputs.dir("src/androidMain/assets/video_enhancement")
+        outputs.file(layout.buildDirectory.file("enhancement-gpu-fixtures.json"))
+    }
+}
+
 configurations.all {
+    exclude(group = "androidx.media3", module = "media3-common")
+    exclude(group = "androidx.media3", module = "media3-datasource")
+    exclude(group = "androidx.media3", module = "media3-datasource-okhttp")
     exclude(group = "androidx.media3", module = "media3-exoplayer")
+    exclude(group = "androidx.media3", module = "media3-exoplayer-hls")
+    exclude(group = "androidx.media3", module = "media3-extractor")
     exclude(group = "androidx.media3", module = "media3-ui")
 }

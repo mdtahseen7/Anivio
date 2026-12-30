@@ -1,71 +1,55 @@
 package com.nuvio.app.features.downloads
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.LaunchedEffect
+import com.nuvio.app.isDesktop
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
 import com.nuvio.app.core.i18n.localizedByteUnit
-import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
-import com.nuvio.app.core.ui.NuvioModalBottomSheet
-import com.nuvio.app.core.ui.NuvioScreen
-import com.nuvio.app.core.ui.NuvioScreenHeader
+import com.nuvio.app.core.ui.OpenPage
+import com.nuvio.app.core.ui.OpenPageHeader
+import com.nuvio.app.core.ui.OpenPagePill
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioToastController
-import com.nuvio.app.core.ui.dismissNuvioBottomSheet
-import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.PlatformBackHandler
+import com.nuvio.app.features.details.MangaReaderProgressRepository
+import com.nuvio.app.features.details.mangaReaderProgressKey
 import com.nuvio.app.features.plugins.PluginRepository
-import kotlinx.coroutines.launch
+import com.nuvio.app.features.plugins.mangaChapterName
+import com.nuvio.app.features.watched.WatchedRepository
 import nuvio.composeapp.generated.resources.*
-
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+
+private const val ANIME_TAB = 0
+
+/** How many unfinished downloads show before the rest are folded away. */
+private const val UNFINISHED_SHOWN = 4
 
 @Composable
 fun DownloadsScreen(
     onBack: () -> Unit,
     onOpenDownload: (DownloadItem) -> Unit,
+    onOpenMangaDownload: (MangaDownloadItem) -> Unit = {},
     initialShowId: String? = null,
     onNavigateToShow: ((showId: String, title: String) -> Unit)? = null,
     onBackFromShow: (() -> Unit)? = null,
@@ -74,436 +58,617 @@ fun DownloadsScreen(
         DownloadsRepository.ensureLoaded()
         DownloadsRepository.uiState
     }.collectAsStateWithLifecycle()
-    LaunchedEffect(uiState.completedItems.size) {
-        DownloadsRepository.markCompletedSeen()
-    }
-
-    var selectedShowId by rememberSaveable(initialShowId) { mutableStateOf(initialShowId) }
-    var downloadPendingDeletionId by rememberSaveable { mutableStateOf<String?>(null) }
-    var showServerPicker by rememberSaveable { mutableStateOf(false) }
-    val openDownloadsDirectoryFailedText = stringResource(Res.string.downloads_open_directory_failed)
-
-    val downloadSettings by remember {
-        DownloadSettingsRepository.ensureLoaded()
-        // The server picker lists installed plugins; make sure they are loaded even if the plugins
-        // screen has not been opened this session.
-        PluginRepository.initialize()
-        DownloadSettingsRepository.uiState
+    val mangaUiState by remember {
+        MangaDownloadsRepository.ensureLoaded()
+        MangaDownloadsRepository.uiState
     }.collectAsStateWithLifecycle()
 
-    val completedEpisodes = remember(uiState.items) {
-        uiState.completedItems
-            .filter { it.isEpisode }
-            .sortedForSeriesDownloads()
+    // Seen here, so the button that leads here drops its mark.
+    LaunchedEffect(uiState.completedItems.size) { DownloadsRepository.markCompletedSeen() }
+
+    var selectedShowId by rememberSaveable(initialShowId) { mutableStateOf(initialShowId) }
+    var selectedMangaId by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedTab by rememberSaveable { mutableStateOf(ANIME_TAB) }
+    var downloadPendingDeletionId by rememberSaveable { mutableStateOf<String?>(null) }
+    var mangaPendingDeletionId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+
+    // Files and the permission can change in other apps while this screen is in the background.
+    LifecycleResumeEffect(Unit) {
+        DownloadSettingsRepository.refreshPublicFolderAccess()
+        DownloadsRepository.refreshMissingFiles()
+        DownloadsRepository.findMissingSkipTimes()
+        onPauseOrDispose { }
     }
-
-    val selectedShowTitle = remember(selectedShowId, completedEpisodes) {
-        selectedShowId?.let { showId ->
-            completedEpisodes.firstOrNull { it.parentMetaId == showId }?.title
-        }
-    }
-
-    NuvioScreen(horizontalPadding = 20.dp, topPadding = 0.dp) {
-        stickyHeader {
-            DownloadsHeader(
-                title = if (selectedShowId == null) {
-                    stringResource(Res.string.compose_settings_root_downloads_title)
-                } else {
-                    selectedShowTitle ?: stringResource(Res.string.downloads_show_downloads)
-                },
-                onBack = {
-                    if (selectedShowId != null) {
-                        onBackFromShow?.invoke() ?: run { selectedShowId = null }
-                    } else {
-                        onBack()
-                    }
-                },
-                onOpenFolder = {
-                    if (!DownloadsPlatformDownloader.openDownloadsDirectory()) {
-                        NuvioToastController.show(openDownloadsDirectoryFailedText)
-                    }
-                },
-            )
-        }
-
-        if (selectedShowId == null) {
-            downloadsRootContent(
-                uiState = uiState,
-                defaultServerName = downloadSettings.defaultServerAddonName,
-                onPickDefaultServer = { showServerPicker = true },
-                onOpenDownload = onOpenDownload,
-                onOpenShow = { showId, title ->
-                    onNavigateToShow?.invoke(showId, title) ?: run { selectedShowId = showId }
-                },
-                onDeleteDownload = { downloadPendingDeletionId = it },
-            )
+    val permissionRefusedText = stringResource(Res.string.downloads_public_folder_permission_refused)
+    val requestPublicFolderPermission = rememberPublicFolderPermissionRequest { granted ->
+        if (granted) {
+            DownloadSettingsRepository.setSaveToPublicFolder(true)
+            DownloadsRepository.refreshMissingFiles()
+            DownloadsRepository.moveFinishedDownloads()
         } else {
-            downloadsShowContent(
-                showId = selectedShowId.orEmpty(),
-                episodes = completedEpisodes,
+            NuvioToastController.show(permissionRefusedText)
+        }
+    }
+    val downloadStartedText = stringResource(Res.string.downloads_enqueue_started)
+    val onDownloadAgain: (DownloadItem) -> Unit = { item ->
+        // Without the permission the file may well be there, only out of reach.
+        if (PublicDownloadsFolder.contains(item.localFileUri) &&
+            PublicDownloadsFolder.access() == PublicFolderAccess.NeedsPermission
+        ) {
+            requestPublicFolderPermission()
+        } else {
+            DownloadsRepository.downloadMissingAgain(item.id) { NuvioToastController.show(downloadStartedText) }
+        }
+    }
+
+    val manga = remember(mangaUiState.items) { mangaUiState.items.groupedByManga() }
+    val openedManga = selectedMangaId?.let { id -> manga.firstOrNull { it.id == id } }
+    val shows = remember(uiState.items) { uiState.completedItems.groupedByShow() }
+
+    val closeShow: () -> Unit = { onBackFromShow?.invoke() ?: run { selectedShowId = null } }
+    PlatformBackHandler(enabled = openedManga != null || (selectedShowId != null && onBackFromShow == null)) {
+        if (openedManga != null) selectedMangaId = null else closeShow()
+    }
+
+    val showId = selectedShowId
+    when {
+        showId != null -> key(showId) {
+            ShowPage(
+                show = shows.firstOrNull { it.id == showId },
+                uiState = uiState,
+                onBack = closeShow,
                 onOpenDownload = onOpenDownload,
+                onDownloadAgain = onDownloadAgain,
                 onDeleteDownload = { downloadPendingDeletionId = it },
             )
         }
+        openedManga != null -> key(openedManga.id) {
+            MangaPage(
+                manga = openedManga,
+                onBack = { selectedMangaId = null },
+                onOpenChapter = onOpenMangaDownload,
+                onDeleteChapter = { mangaPendingDeletionId = it },
+            )
+        }
+        else -> {
+            val animeListState = rememberLazyListState()
+            val mangaListState = rememberLazyListState()
+            val animeTab = selectedTab == ANIME_TAB
+            val summary = if (animeTab) uiState.storageSummary() else mangaUiState.storageSummary()
+            OpenPage(
+                artwork = if (animeTab) uiState.pageArtwork(shows) else manga.firstOrNull()?.poster,
+                listState = if (animeTab) animeListState else mangaListState,
+                header = {
+                    OpenPageHeader(
+                        title = stringResource(Res.string.compose_settings_root_downloads_title),
+                        onBack = onBack,
+                        actions = {
+                            // Manga stays inside the app, so it has no folder to show.
+                            if (animeTab) OpenFolderButton()
+                            val offersMove = PublicDownloadsFolder.access() != PublicFolderAccess.Unsupported &&
+                                rememberPublicFolderSettings(uiState, requestPublicFolderPermission).offersMove
+                            DownloadsHeaderButton(
+                                icon = Icons.Rounded.Tune,
+                                label = stringResource(
+                                    if (offersMove) Res.string.downloads_settings_move_available else Res.string.downloads_settings,
+                                ),
+                                marked = offersMove,
+                                onClick = { showSettings = true },
+                            )
+                        },
+                    )
+                    DownloadsTabs(
+                        selectedIndex = selectedTab,
+                        size = summary.bytes.takeIf { it > 0L }?.let { formatBytes(it) },
+                        // There is no manga reader on a PC, so there is nothing to save for it either.
+                        showManga = !isDesktop || manga.isNotEmpty(),
+                        onSelected = { selectedTab = it },
+                    )
+                },
+            ) {
+                if (animeTab) {
+                    animeTabContent(
+                        uiState = uiState,
+                        shows = shows,
+                        summary = summary,
+                        onOpenDownload = onOpenDownload,
+                        onOpenShow = { show ->
+                            onNavigateToShow?.invoke(show.id, show.title) ?: run { selectedShowId = show.id }
+                        },
+                        onDownloadAgain = onDownloadAgain,
+                        onDeleteDownload = { downloadPendingDeletionId = it },
+                    )
+                } else {
+                    mangaTabContent(
+                        manga = manga,
+                        summary = summary,
+                        onOpenChapter = onOpenMangaDownload,
+                        onOpenManga = { selectedMangaId = it.id },
+                    )
+                }
+            }
+        }
     }
 
-    val pendingDeletionId = downloadPendingDeletionId
-    if (pendingDeletionId != null) {
-        NuvioStatusModal(
-            title = stringResource(Res.string.action_delete_confirm_title),
-            message = stringResource(Res.string.action_delete_confirm_message),
-            isVisible = true,
-            destructive = true,
-            confirmText = stringResource(Res.string.action_yes),
-            dismissText = stringResource(Res.string.action_no),
-            onConfirm = {
-                DownloadsRepository.cancelDownload(pendingDeletionId)
-                downloadPendingDeletionId = null
+    DeleteDownloadModal(
+        downloadId = downloadPendingDeletionId,
+        onDelete = DownloadsRepository::cancelDownload,
+        onDismiss = { downloadPendingDeletionId = null },
+    )
+    DeleteDownloadModal(
+        downloadId = mangaPendingDeletionId,
+        onDelete = MangaDownloadsRepository::cancelDownload,
+        onDismiss = { mangaPendingDeletionId = null },
+    )
+    if (showSettings) {
+        SettingsSheet(
+            publicFolder = if (PublicDownloadsFolder.access() == PublicFolderAccess.Unsupported) {
+                null
+            } else {
+                rememberPublicFolderSettings(uiState, requestPublicFolderPermission)
             },
-            onDismiss = { downloadPendingDeletionId = null },
-        )
-    }
-
-    if (showServerPicker) {
-        DefaultDownloadServerSheet(
-            currentServerName = downloadSettings.defaultServerAddonName,
-            onSelect = {
-                DownloadSettingsRepository.setDefaultServerAddonName(it)
-            },
-            onDismiss = { showServerPicker = false },
+            onDismiss = { showSettings = false },
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DefaultDownloadServerSheet(
-    currentServerName: String?,
-    onSelect: (String?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val scope = rememberCoroutineScope()
-    val tokens = MaterialTheme.nuvio
-    // The default download server is a locally-installed plugin (scraper): downloads are fetched
-    // from this plugin only. List enabled scrapers by name (the name is what stream matching keys on).
-    val pluginsState by PluginRepository.uiState.collectAsStateWithLifecycle()
-    val serverNames = remember(pluginsState) {
-        pluginsState.scrapers.filter { it.enabled }.map { it.name }.distinct()
-    }
-
-    fun choose(name: String?) {
-        onSelect(name)
-        scope.launch { dismissNuvioBottomSheet(sheetState, onDismiss) }
-    }
-
-    NuvioModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = tokens.spacing.screenHorizontal),
-        ) {
-            Text(
-                text = stringResource(Res.string.download_default_server),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = tokens.colors.textPrimary,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-            NuvioBottomSheetActionRow(
-                title = stringResource(Res.string.download_default_server_none),
-                onClick = { choose(null) },
-                trailingContent = if (currentServerName.isNullOrBlank()) {
-                    { Icon(Icons.Rounded.Check, contentDescription = null, tint = tokens.colors.accent) }
-                } else null,
-            )
-            serverNames.forEach { name ->
-                NuvioBottomSheetActionRow(
-                    title = name,
-                    onClick = { choose(name) },
-                    trailingContent = if (currentServerName == name) {
-                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = tokens.colors.accent) }
-                    } else null,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
+private fun OpenFolderButton() {
+    val nothingSavedText = stringResource(Res.string.downloads_folder_empty)
+    val failedText = stringResource(Res.string.downloads_folder_failed)
+    DownloadsHeaderButton(Icons.Rounded.FolderOpen, stringResource(Res.string.downloads_open_directory)) {
+        when (DownloadsPlatformDownloader.openDownloadsDirectory()) {
+            OpenFolderResult.Opened -> Unit
+            OpenFolderResult.NothingSaved -> NuvioToastController.show(nothingSavedText)
+            OpenFolderResult.Failed -> NuvioToastController.show(failedText)
         }
     }
 }
 
 @Composable
-private fun DownloadsManagementBar(
-    summary: DownloadsStorageSummary,
-    onPauseAll: () -> Unit,
-    onResumeAll: () -> Unit,
-    onRetryAll: () -> Unit,
-) {
-    DownloadsOverview(
-        summary = summary,
-        size = formatBytes(summary.bytes),
-        onPauseAll = onPauseAll,
-        onResumeAll = onResumeAll,
-        onRetryAll = onRetryAll,
+private fun rememberPublicFolderSettings(
+    uiState: DownloadsUiState,
+    requestPermission: () -> Unit,
+): PublicFolderSettings {
+    val settings by remember {
+        DownloadSettingsRepository.ensureLoaded()
+        DownloadSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val moves by DownloadsRepository.publicMoves.collectAsStateWithLifecycle()
+    val waitingCount = remember(uiState) {
+        uiState.availableItems.count { !PublicDownloadsFolder.contains(it.localFileUri) }
+    }
+    return PublicFolderSettings(
+        enabled = settings.saveToPublicFolder,
+        onEnabledChange = { enabled ->
+            if (enabled && PublicDownloadsFolder.access() == PublicFolderAccess.NeedsPermission) {
+                requestPermission()
+            } else {
+                DownloadSettingsRepository.setSaveToPublicFolder(enabled)
+                DownloadsRepository.moveFinishedDownloads()
+            }
+        },
+        waitingCount = waitingCount,
+        moves = moves,
+        onMove = DownloadsRepository::moveAllToPublicFolder,
     )
 }
 
-private fun LazyListScope.downloadsRootContent(
+@Composable
+private fun SettingsSheet(publicFolder: PublicFolderSettings?, onDismiss: () -> Unit) {
+    val settings by DownloadSettingsRepository.uiState.collectAsStateWithLifecycle()
+    // Downloads are fetched from an installed plugin, which stream matching knows by its name. The
+    // plugins may not be loaded yet when their own screen hasn't been opened this session.
+    val plugins by remember {
+        PluginRepository.initialize()
+        PluginRepository.uiState
+    }.collectAsStateWithLifecycle()
+    DownloadSettingsSheet(
+        serverNames = remember(plugins) { plugins.scrapers.filter { it.enabled }.map { it.name }.distinct() },
+        currentServerName = settings.defaultServerAddonName,
+        onSelectServer = DownloadSettingsRepository::setDefaultServerAddonName,
+        removeWatchedEpisodes = settings.removeWatchedEpisodes,
+        onRemoveWatchedEpisodesChange = DownloadSettingsRepository::setRemoveWatchedEpisodes,
+        publicFolder = publicFolder,
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun DeleteDownloadModal(downloadId: String?, onDelete: (String) -> Unit, onDismiss: () -> Unit) {
+    if (downloadId == null) return
+    NuvioStatusModal(
+        title = stringResource(Res.string.action_delete_confirm_title),
+        message = stringResource(Res.string.action_delete_confirm_message),
+        isVisible = true,
+        confirmText = stringResource(Res.string.action_yes),
+        dismissText = stringResource(Res.string.action_no),
+        onConfirm = {
+            onDelete(downloadId)
+            onDismiss()
+        },
+        onDismiss = onDismiss,
+    )
+}
+
+private fun DownloadsUiState.pageArtwork(shows: List<DownloadedShow>): String? =
+    (unfinishedItems.firstOrNull() ?: shows.firstOrNull()?.episodes?.first() ?: items.firstOrNull())
+        ?.let { it.background ?: it.poster ?: it.episodeThumbnail }
+
+private fun LazyListScope.animeTabContent(
     uiState: DownloadsUiState,
-    defaultServerName: String?,
-    onPickDefaultServer: () -> Unit,
+    shows: List<DownloadedShow>,
+    summary: DownloadsStorageSummary,
     onOpenDownload: (DownloadItem) -> Unit,
-    onOpenShow: (showId: String, title: String) -> Unit,
+    onOpenShow: (DownloadedShow) -> Unit,
+    onDownloadAgain: (DownloadItem) -> Unit,
     onDeleteDownload: (String) -> Unit,
 ) {
-    item {
-        DownloadsManagementBar(
-            summary = uiState.storageSummary(),
-            onPauseAll = {
-                DownloadsRepository.pauseActiveDownloads()
-            },
-            onResumeAll = {
-                uiState.items.filter { it.status == DownloadStatus.Paused }.forEach { DownloadsRepository.resumeDownload(it.id) }
-            },
-            onRetryAll = {
-                uiState.items.filter { it.status == DownloadStatus.Failed }.forEach { DownloadsRepository.retryDownload(it.id) }
-            },
-        )
-    }
-    item {
-        DefaultServerRow(
-            serverName = defaultServerName,
-            onClick = onPickDefaultServer,
-        )
-    }
-
-    val activeItems = uiState.activeItems
-    val completedMovies = uiState.completedItems.filterNot(DownloadItem::isEpisode)
-    val completedShows = uiState.completedItems
-        .filter(DownloadItem::isEpisode)
-        .groupBy { it.parentMetaId }
-        .mapNotNull { (_, episodes) ->
-            episodes.firstOrNull()?.let { first ->
-                first to episodes
-            }
-        }
-        .sortedBy { (item, _) -> item.title.lowercase() }
-
-    if (activeItems.isNotEmpty()) {
-        item {
-            SectionTitle(stringResource(Res.string.downloads_section_active), activeItems.size)
-        }
-        items(
-            items = activeItems,
-            key = { it.id },
-        ) { item ->
-            DownloadRow(
-                item = item,
-                onOpen = { onOpenDownload(item) },
-                onPause = { DownloadsRepository.pauseDownload(item.id) },
-                onResume = { DownloadsRepository.resumeDownload(item.id) },
-                onRetry = { DownloadsRepository.retryDownload(item.id) },
-                onDelete = { onDeleteDownload(item.id) },
-            )
-        }
-    }
-
-    if (completedMovies.isNotEmpty()) {
-        item {
-            SectionTitle(stringResource(Res.string.downloads_section_movies), completedMovies.size)
-        }
-        items(
-            items = completedMovies,
-            key = { it.id },
-        ) { item ->
-            DownloadRow(
-                item = item,
-                onOpen = { onOpenDownload(item) },
-                onPause = { DownloadsRepository.pauseDownload(item.id) },
-                onResume = { DownloadsRepository.resumeDownload(item.id) },
-                onRetry = { DownloadsRepository.retryDownload(item.id) },
-                onDelete = { onDeleteDownload(item.id) },
-            )
-        }
-    }
-
-    if (completedShows.isNotEmpty()) {
-        item {
-            SectionTitle(stringResource(Res.string.downloads_section_shows), completedShows.size)
-        }
-        items(
-            items = completedShows,
-            key = { (item, _) -> item.parentMetaId },
-        ) { (item, episodes) ->
-            DownloadedSeriesCard(
-                title = item.title,
-                poster = item.poster ?: item.background,
-                subtitle = stringResource(Res.string.downloads_episode_count, episodes.size),
-                size = formatBytes(episodes.sumOf { it.totalBytes ?: it.downloadedBytes }),
-                onClick = { onOpenShow(item.parentMetaId, item.title) },
-            )
-
-
-        }
-    }
-
     if (uiState.items.isEmpty()) {
-        item {
+        item(key = "empty") {
             DownloadEmptyState(
                 title = stringResource(Res.string.downloads_empty_title),
                 subtitle = stringResource(Res.string.downloads_empty_hint),
             )
         }
-    }
-}
-
-private fun LazyListScope.downloadsShowContent(
-    showId: String,
-    episodes: List<DownloadItem>,
-    onOpenDownload: (DownloadItem) -> Unit,
-    onDeleteDownload: (String) -> Unit,
-) {
-    val showEpisodes = episodes
-        .filter { it.parentMetaId == showId }
-        .sortedForSeriesDownloads()
-
-    val seasons = showEpisodes
-        .groupBy { it.seasonNumber ?: 0 }
-        .toList()
-        .sortedWith(
-            compareBy<Pair<Int, List<DownloadItem>>> { (season, _) ->
-                if (season == 0) 0 else 1
-            }.thenBy { (season, _) -> if (season == 0) 0 else season },
-        )
-
-    if (seasons.isEmpty()) {
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 40.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = stringResource(Res.string.downloads_empty_episodes),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
         return
     }
 
-    seasons.forEach { (seasonNumber, entries) ->
-        item {
-            SectionTitle(
-                if (seasonNumber == 0) {
-                    stringResource(Res.string.episodes_specials)
-                } else {
-                    stringResource(Res.string.episodes_season, seasonNumber)
-                },
+    val unfinished = uiState.unfinishedItems
+    if (unfinished.isNotEmpty()) {
+        item(key = "unfinished-title") {
+            DownloadsSectionTitle(
+                title = summary.unfinishedTitle(),
+                summary = summary,
+                actions = DownloadBulkActions(
+                    onPause = DownloadsRepository::pauseActiveDownloads,
+                    onResume = DownloadsRepository::resumePausedDownloads,
+                    onRetry = DownloadsRepository::retryFailedDownloads,
+                ),
             )
         }
-
-        val sortedEpisodes = entries.sortedForSeriesDownloads()
-
-        items(
-            items = sortedEpisodes,
-            key = { it.id },
-        ) { item ->
-            DownloadRow(
+        foldedItems(unfinished, key = { it.id }) { item ->
+            VideoRow(
                 item = item,
+                title = item.title,
+                detail = listOfNotNull(item.episodeCode(), item.unfinishedText()).joinToString(" • "),
                 onOpen = { onOpenDownload(item) },
-                onPause = { DownloadsRepository.pauseDownload(item.id) },
-                onResume = { DownloadsRepository.resumeDownload(item.id) },
                 onRetry = { DownloadsRepository.retryDownload(item.id) },
                 onDelete = { onDeleteDownload(item.id) },
             )
         }
     }
+
+    val movies = uiState.completedItems.filterNot(DownloadItem::isEpisode).sortedBy { it.title.lowercase() }
+    if (shows.isEmpty() && movies.isEmpty()) return
+    if (unfinished.isNotEmpty()) {
+        item(key = "saved-title") {
+            Spacer(Modifier.height(12.dp))
+            DownloadsSectionTitle(stringResource(Res.string.downloads_saved))
+        }
+    }
+    items(shows, key = { "show-${it.id}" }) { show ->
+        DownloadedTitleRow(
+            title = show.title,
+            detail = show.detail(uiState),
+            artwork = show.poster,
+            manga = false,
+            onClick = { onOpenShow(show) },
+        )
+    }
+    items(movies, key = { "movie-${it.id}" }) { movie ->
+        val missing = uiState.isMissing(movie)
+        DownloadItemRow(
+            title = movie.title,
+            detail = if (missing) {
+                stringResource(Res.string.downloads_missing)
+            } else {
+                "${stringResource(Res.string.media_movie)} • ${formatBytes(movie.totalBytes ?: movie.downloadedBytes)}"
+            },
+            status = if (missing) DownloadStatus.Failed else movie.status,
+            playable = movie.isPlayable && !missing,
+            onOpen = { onOpenDownload(movie) },
+            onPause = {},
+            onResume = {},
+            onRetry = { onDownloadAgain(movie) },
+            onDelete = { onDeleteDownload(movie.id) },
+            artwork = { DownloadArtwork(movie.poster ?: movie.background, width = 62.dp, height = 88.dp) },
+        )
+    }
+}
+
+private fun LazyListScope.mangaTabContent(
+    manga: List<DownloadedManga>,
+    summary: DownloadsStorageSummary,
+    onOpenChapter: (MangaDownloadItem) -> Unit,
+    onOpenManga: (DownloadedManga) -> Unit,
+) {
+    if (manga.isEmpty()) {
+        item(key = "empty") {
+            DownloadEmptyState(
+                title = stringResource(Res.string.downloads_manga_empty_title),
+                subtitle = stringResource(Res.string.downloads_manga_empty_hint),
+                manga = true,
+            )
+        }
+        return
+    }
+    if (summary.activeCount + summary.queuedCount + summary.pausedCount + summary.failedCount > 0) {
+        item(key = "unfinished-title") {
+            DownloadsSectionTitle(
+                title = summary.unfinishedTitle(),
+                summary = summary,
+                actions = DownloadBulkActions(
+                    onPause = MangaDownloadsRepository::pauseActiveDownloads,
+                    onResume = MangaDownloadsRepository::resumePausedDownloads,
+                    onRetry = MangaDownloadsRepository::retryFailedDownloads,
+                ),
+            )
+        }
+    }
+    items(manga, key = { it.id }) { title ->
+        DownloadedTitleRow(
+            title = title.title,
+            detail = title.activityText() ?: title.detail(),
+            isError = title.activeChapter == null && title.failedCount > 0,
+            artwork = title.poster,
+            manga = true,
+            onClick = { onOpenManga(title) },
+        )
+        MangaChapterChips(
+            chapters = title.chapters,
+            next = title.rememberNextChapter(),
+            // An unfinished chapter can't be read, but its manga's page shows what it is waiting for.
+            onOpen = { chapter -> if (chapter.isPlayable) onOpenChapter(chapter) else onOpenManga(title) },
+        )
+    }
 }
 
 @Composable
-private fun DownloadRow(
+private fun ShowPage(
+    show: DownloadedShow?,
+    uiState: DownloadsUiState,
+    onBack: () -> Unit,
+    onOpenDownload: (DownloadItem) -> Unit,
+    onDownloadAgain: (DownloadItem) -> Unit,
+    onDeleteDownload: (String) -> Unit,
+) {
+    OpenPage(
+        artwork = show?.let { it.episodes.first().background ?: it.poster },
+        listState = rememberLazyListState(),
+        header = { OpenPageHeader(title = "", onBack = onBack) },
+    ) {
+        if (show == null) {
+            item(key = "empty") {
+                DownloadEmptyState(
+                    title = stringResource(Res.string.downloads_empty_episodes),
+                    subtitle = stringResource(Res.string.downloads_empty_hint),
+                )
+            }
+            return@OpenPage
+        }
+        item(key = "header") {
+            val available = show.episodes.filterNot(uiState::isMissing)
+            val next = remember(available) {
+                available.nextAfterLast { episode ->
+                    WatchedRepository.isWatched(
+                        id = episode.parentMetaId,
+                        type = episode.parentMetaType,
+                        season = episode.seasonNumber,
+                        episode = episode.episodeNumber,
+                    )
+                }
+            }
+            DownloadedTitleHeader(
+                title = show.title,
+                detail = show.detail(uiState),
+                artwork = show.poster,
+                manga = false,
+                openLabel = next?.episodeCode()?.let { stringResource(Res.string.downloads_play_item, it) },
+                onOpen = { next?.let(onOpenDownload) },
+            )
+        }
+        val seasons = show.episodes.groupBy { it.seasonNumber ?: 0 }
+        seasons.forEach { (season, episodes) ->
+            if (seasons.size > 1 || season == 0) {
+                item(key = "season-$season") {
+                    DownloadsSectionTitle(
+                        if (season == 0) {
+                            stringResource(Res.string.episodes_specials)
+                        } else {
+                            stringResource(Res.string.episodes_season, season)
+                        },
+                    )
+                }
+            }
+            items(episodes, key = { it.id }) { episode ->
+                val missing = uiState.isMissing(episode)
+                val name = episode.episodeTitle?.trim()?.takeIf(String::isNotBlank)
+                VideoRow(
+                    item = episode,
+                    title = name?.let { "${episode.episodeNumber}. $it" } ?: episode.episodeCode().orEmpty(),
+                    detail = if (missing) {
+                        stringResource(Res.string.downloads_missing)
+                    } else {
+                        formatBytes(episode.totalBytes ?: episode.downloadedBytes)
+                    },
+                    missing = missing,
+                    onOpen = { onOpenDownload(episode) },
+                    onRetry = { onDownloadAgain(episode) },
+                    onDelete = { onDeleteDownload(episode.id) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MangaPage(
+    manga: DownloadedManga,
+    onBack: () -> Unit,
+    onOpenChapter: (MangaDownloadItem) -> Unit,
+    onDeleteChapter: (String) -> Unit,
+) {
+    OpenPage(
+        artwork = manga.poster,
+        listState = rememberLazyListState(),
+        header = { OpenPageHeader(title = "", onBack = onBack, alwaysShowBack = true) },
+    ) {
+        item(key = "header") {
+            val next = manga.rememberNextChapter()
+            DownloadedTitleHeader(
+                title = manga.title,
+                detail = manga.detail(),
+                artwork = manga.poster,
+                manga = true,
+                openLabel = next?.let { stringResource(Res.string.downloads_read_item, it.chapterNumber) },
+                onOpen = { next?.let(onOpenChapter) },
+            )
+        }
+        items(manga.chapters, key = { it.id }) { chapter ->
+            val completed = chapter.status == DownloadStatus.Completed
+            DownloadItemRow(
+                title = stringResource(Res.string.downloads_chapter, chapter.chapterNumber),
+                detail = if (completed) mangaChapterName(chapter.chapterNumber, chapter.chapterTitle) else chapter.unfinishedText(),
+                status = chapter.status,
+                playable = chapter.isPlayable,
+                progress = chapter.progressFraction.takeIf { chapter.totalPages > 0 },
+                trailing = if (completed) {
+                    pluralStringResource(Res.plurals.downloads_pages, chapter.pages.size, chapter.pages.size)
+                } else {
+                    null
+                },
+                onOpen = { onOpenChapter(chapter) },
+                onPause = { MangaDownloadsRepository.pauseDownload(chapter.id) },
+                onResume = { MangaDownloadsRepository.resumeDownload(chapter.id) },
+                onRetry = { MangaDownloadsRepository.retryDownload(chapter.id) },
+                onDelete = { onDeleteChapter(chapter.id) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun VideoRow(
     item: DownloadItem,
+    title: String,
+    detail: String,
+    missing: Boolean = false,
     onOpen: () -> Unit,
-    onPause: () -> Unit,
-    onResume: () -> Unit,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val title = item.displayTitle()
-    DownloadMediaCard(
+    DownloadItemRow(
         title = title,
-        subtitle = downloadDisplaySubtitle(item, title),
-        artwork = item.episodeThumbnail ?: item.background ?: item.poster,
-        portrait = false,
-        status = item.status,
-        statusText = statusText(item),
-        progress = item.progressFraction,
-        knownProgress = (item.totalBytes ?: 0L) > 0L,
-        playable = item.isPlayable,
+        detail = detail,
+        // Shown like a failed download: the retry button gets the file back.
+        status = if (missing) DownloadStatus.Failed else item.status,
+        playable = item.isPlayable && !missing,
+        progress = item.progressFraction.takeIf { (item.totalBytes ?: 0L) > 0L },
         onOpen = onOpen,
-        onPause = onPause,
-        onResume = onResume,
+        onPause = { DownloadsRepository.pauseDownload(item.id) },
+        onResume = { DownloadsRepository.resumeDownload(item.id) },
         onRetry = onRetry,
         onDelete = onDelete,
+        artwork = { DownloadArtwork(item.episodeThumbnail ?: item.background ?: item.poster, width = 104.dp, height = 62.dp) },
     )
 }
 
-private fun DownloadItem.displayTitle(): String =
-    if (isEpisode) {
-        episodeTitle?.trim()?.takeIf { it.isNotBlank() } ?: title
-    } else {
-        title
-    }
-
-@Composable
-private fun downloadDisplaySubtitle(
-    item: DownloadItem,
-    displayTitle: String,
-): String {
-    val seasonNumber = item.seasonNumber
-    val episodeNumber = item.episodeNumber
-    if (seasonNumber == null || episodeNumber == null) {
-        return item.displaySubtitle
-    }
-
-    val episodeCode = stringResource(
-        Res.string.compose_player_episode_code_full,
-        seasonNumber,
-        episodeNumber,
-    )
-    return listOf(
-        episodeCode,
-        item.episodeTitle?.trim().orEmpty().takeIf { it.isNotBlank() && it != displayTitle },
-        item.title.trim().takeIf { it.isNotBlank() && it != displayTitle },
-    ).filterNotNull().joinToString(" • ")
-}
-
-@Composable
-private fun statusText(item: DownloadItem): String {
-    val size = if (item.totalBytes != null && item.totalBytes > 0L) {
-        "${formatBytes(item.downloadedBytes)} / ${formatBytes(item.totalBytes)}"
-    } else {
-        formatBytes(item.downloadedBytes)
-    }
-
-    return when (item.status) {
-        DownloadStatus.Downloading -> if (item.bytesPerSecond > 0) {
-            stringResource(Res.string.downloads_status_with_speed, size, formatBytes(item.bytesPerSecond))
+/** Shows the first few items, and the rest once asked, so a whole queued season doesn't fill the page. */
+private fun <T> LazyListScope.foldedItems(items: List<T>, key: (T) -> Any, row: @Composable (T) -> Unit) {
+    items(items.take(UNFINISHED_SHOWN), key = key) { row(it) }
+    val rest = items.drop(UNFINISHED_SHOWN)
+    if (rest.isEmpty()) return
+    item(key = "folded") {
+        var open by rememberSaveable { mutableStateOf(false) }
+        if (open) {
+            Column(Modifier.fillMaxWidth()) {
+                rest.forEach { key(key(it)) { row(it) } }
+            }
         } else {
-            stringResource(Res.string.downloads_status_downloading, size)
+            OpenPagePill(
+                label = stringResource(Res.string.downloads_show_more, rest.size),
+                onClick = { open = true },
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+            )
         }
-        DownloadStatus.Paused -> stringResource(Res.string.downloads_status_paused, size)
-        DownloadStatus.Completed -> stringResource(
-            Res.string.downloads_status_completed,
-            formatBytes(item.totalBytes ?: item.downloadedBytes),
-        )
-        DownloadStatus.Failed -> item.errorMessage ?: stringResource(Res.string.downloads_status_failed)
     }
+}
+
+@Composable
+private fun DownloadsStorageSummary.unfinishedTitle(): String =
+    stringResource(if (activeCount + queuedCount > 0) Res.string.downloads_downloading else Res.string.downloads_unfinished)
+
+@Composable
+private fun DownloadedShow.detail(uiState: DownloadsUiState): String {
+    val available = episodes.filterNot(uiState::isMissing)
+    val missingCount = episodes.size - available.size
+    return listOfNotNull(
+        pluralStringResource(Res.plurals.downloads_episodes, available.size, available.size),
+        if (missingCount > 0) stringResource(Res.string.downloads_missing_count, missingCount) else null,
+        formatBytes(available.sumOf { it.totalBytes ?: it.downloadedBytes }),
+    ).joinToString(" • ")
+}
+
+@Composable
+private fun DownloadedManga.detail(): String {
+    val saved = chapters.count { it.status == DownloadStatus.Completed }
+    val size = formatBytes(chapters.sumOf { chapter -> chapter.pages.sumOf { it.sizeBytes } })
+    return "${pluralStringResource(Res.plurals.downloads_chapters, saved, saved)} • $size"
+}
+
+/** What is happening with the chapters that aren't finished, or null when they all are. */
+@Composable
+private fun DownloadedManga.activityText(): String? {
+    val active = activeChapter
+    val unfinished = chapters.count { it.status != DownloadStatus.Completed }
+    return when {
+        active != null -> "${stringResource(Res.string.downloads_chapter, active.chapterNumber)} • ${active.unfinishedText()}"
+        failedCount > 0 -> pluralStringResource(Res.plurals.downloads_chapters_failed, failedCount, failedCount)
+        unfinished > 0 -> pluralStringResource(Res.plurals.downloads_chapters_waiting, unfinished, unfinished)
+        else -> null
+    }
+}
+
+@Composable
+private fun DownloadedManga.rememberNextChapter(): MangaDownloadItem? {
+    val changes by MangaReaderProgressRepository.changes.collectAsStateWithLifecycle()
+    return remember(this, changes) {
+        chapters.filter(MangaDownloadItem::isPlayable).nextAfterLast { chapter ->
+            MangaReaderProgressRepository.progressFor(
+                mangaReaderProgressKey(chapter.parentMetaId, chapter.providerId, chapter.chapterId),
+            )?.completed == true
+        }
+    }
+}
+
+@Composable
+private fun DownloadItem.episodeCode(): String? {
+    val season = seasonNumber ?: return null
+    val episode = episodeNumber ?: return null
+    return stringResource(Res.string.compose_player_episode_code_full, season, episode)
+}
+
+@Composable
+private fun DownloadItem.unfinishedText(): String = when (status) {
+    DownloadStatus.Queued -> stringResource(Res.string.downloads_queued)
+    DownloadStatus.Paused -> stringResource(Res.string.downloads_status_paused, formatBytes(downloadedBytes))
+    DownloadStatus.Failed -> errorMessage ?: stringResource(Res.string.downloads_status_failed)
+    else -> if (bytesPerSecond > 0) {
+        "${formatBytes(downloadedBytes)} • ${formatBytes(bytesPerSecond)}/s"
+    } else {
+        formatBytes(downloadedBytes)
+    }
+}
+
+@Composable
+private fun MangaDownloadItem.unfinishedText(): String = when {
+    status == DownloadStatus.Failed -> errorMessage ?: stringResource(Res.string.downloads_status_failed)
+    status == DownloadStatus.Queued -> stringResource(Res.string.downloads_queued)
+    status == DownloadStatus.Paused -> stringResource(Res.string.downloads_paused)
+    totalPages > 0 -> stringResource(Res.string.downloads_pages_progress, downloadedPages, totalPages)
+    else -> stringResource(Res.string.downloads_downloading)
 }
 
 private fun formatBytes(bytes: Long): String {

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.profiles
 
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -23,10 +24,10 @@ import nuvio.composeapp.generated.resources.community_membership_tier_supporter_
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun Modifier.supporterAvatarRing(compact: Boolean = false, insetAvatar: Boolean = false): Modifier {
+internal fun supporterRingBrush(): Brush? {
     val access by MemberAccessRepository.access.collectAsStateWithLifecycle()
-    val brush = when (access.tier) {
-        null -> return this
+    return when (access.tier) {
+        null -> null
         MemberTier.SUPPORTER -> SolidColor(Color(0xFFD6AB62))
         MemberTier.SUPPORTER_PLUS -> {
             val palette = LocalThemePalette.current
@@ -35,8 +36,30 @@ internal fun Modifier.supporterAvatarRing(compact: Boolean = false, insetAvatar:
             Brush.linearGradient(colors)
         }
     }
+}
+
+@Composable
+internal fun Modifier.supporterAvatarRing(compact: Boolean = false, insetAvatar: Boolean = false): Modifier {
+    val brush = supporterRingBrush() ?: return this
     val ring = border(if (compact) 1.dp else 1.5.dp, brush, CircleShape)
     return if (insetAvatar) ring.padding(if (compact) 2.dp else 3.dp) else ring
+}
+
+/**
+ * The ring around a profile in a list of profiles: whole for supporters, and cut into the lock's four
+ * pieces when the profile has a PIN. Put it under the picture, so badges sit on top of it.
+ */
+@Composable
+internal fun ProfileListRing(locked: Boolean, modifier: Modifier = Modifier, compact: Boolean = false) {
+    if (locked) {
+        ProfileLockRing(
+            brush = supporterRingBrush() ?: SolidColor(Color.White),
+            stroke = if (compact) 1.75.dp else 3.dp,
+            modifier = modifier,
+        )
+    } else {
+        Box(modifier.supporterAvatarRing(compact = compact))
+    }
 }
 
 @Composable

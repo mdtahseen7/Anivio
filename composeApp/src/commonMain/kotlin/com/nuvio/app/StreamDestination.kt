@@ -1,5 +1,9 @@
 package com.nuvio.app
 
+import nuvio.composeapp.generated.resources.party_source
+import nuvio.composeapp.generated.resources.Res
+import com.nuvio.app.features.streams.LocalStreamHighlight
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +28,7 @@ import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.debrid.toastMessage
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.NotOutYet
 import com.nuvio.app.features.p2p.P2pConsentDialog
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.party.PartyMemberStatus
@@ -36,6 +41,7 @@ import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.resolveContentLanguage
 import com.nuvio.app.features.player.sanitizePlaybackHeaders
 import com.nuvio.app.features.player.sanitizePlaybackResponseHeaders
+import com.nuvio.app.features.streams.ReleaseGate
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamLaunchStore
@@ -105,6 +111,19 @@ internal fun StreamDestination(
         mutableStateOf(!shouldResolveEpisodeVideoId)
     }
 
+    // Known at once when the title is in memory, and checked again below once it has been loaded.
+    fun currentNotOutYet(): NotOutYet? {
+        if (launch.skipReleaseCheck) return null
+        return ReleaseGate.notOutYet(
+            metaType = launch.parentMetaType ?: launch.type,
+            metaId = launch.parentMetaId ?: launch.videoId,
+            videoId = launch.videoId,
+            season = launch.seasonNumber,
+            episode = launch.episodeNumber,
+        )
+    }
+    var notOutYet by remember(route.launchId) { mutableStateOf(currentNotOutYet()) }
+
     LaunchedEffect(
         launch.videoId,
         launch.parentMetaId,
@@ -134,6 +153,7 @@ internal fun StreamDestination(
             ?.takeIf { it.isNotBlank() }
 
         effectiveVideoId = resolvedVideoId ?: launch.videoId
+        notOutYet = currentNotOutYet()
         hasResolvedVideoId = true
     }
 
@@ -217,6 +237,7 @@ internal fun StreamDestination(
             initialPositionMs = resolvedResumePositionMs ?: 0L,
             initialProgressFraction = resolvedResumeProgressFraction,
             contentLanguage = resolveLaunchContentLanguage(),
+            sourceAutoSelected = replaceStreamRoute,
         )
 
         autoPlayNavigationStarted = replaceStreamRoute
@@ -267,7 +288,7 @@ internal fun StreamDestination(
     var reuseHandled by rememberSaveable(launch.videoId, effectiveVideoId) { mutableStateOf(false) }
     var reuseNavigated by remember { mutableStateOf(false) }
     LaunchedEffect(effectiveVideoId, hasResolvedVideoId, playerSettings.streamReuseLastLinkEnabled, launch.manualSelection) {
-        if (!hasResolvedVideoId) return@LaunchedEffect
+        if (!hasResolvedVideoId || notOutYet != null) return@LaunchedEffect
         if (reuseHandled) return@LaunchedEffect
         reuseHandled = true
         if (launch.manualSelection) return@LaunchedEffect
@@ -336,6 +357,7 @@ internal fun StreamDestination(
                 initialPositionMs = launch.resumePositionMs ?: 0L,
                 initialProgressFraction = launch.resumeProgressFraction,
                 contentLanguage = resolveLaunchContentLanguage(cached.contentLanguage),
+                sourceAutoSelected = true,
             )
             if (externalPlayerSupported && playerSettings.externalPlayerEnabled) {
                 openExternalPlayback(playerLaunch)
@@ -381,7 +403,7 @@ internal fun StreamDestination(
         reuseHandled,
         launch.manualSelection,
     ) {
-        if (!reuseHandled) return@LaunchedEffect
+        if (!reuseHandled || notOutYet != null) return@LaunchedEffect
         if (launch.manualSelection) return@LaunchedEffect
         if (reuseNavigated) return@LaunchedEffect
         if (autoPlayHandled) return@LaunchedEffect
@@ -488,6 +510,7 @@ internal fun StreamDestination(
             initialPositionMs = launch.resumePositionMs ?: 0L,
             initialProgressFraction = launch.resumeProgressFraction,
             contentLanguage = resolveLaunchContentLanguage(),
+            sourceAutoSelected = true,
         )
         if (externalPlayerSupported && playerSettings.externalPlayerEnabled) {
             openExternalPlayback(playerLaunch)
@@ -679,6 +702,10 @@ internal fun StreamDestination(
             streamsUiState.filteredGroups.asSequence().flatMap { it.streams.asSequence() }.firstOrNull(partySource::matches)
         }
     }
+    val partySourceLabel = stringResource(Res.string.party_source)
+    val streamHighlight: (StreamItem) -> String? = remember(partySource, partySourceLabel) {
+        { stream -> if (partySource?.matches(stream) == true) partySourceLabel else null }
+    }
     var partyStreamOpened by rememberSaveable(route.launchId) { mutableStateOf(false) }
     LaunchedEffect(preferredPartyStream) {
         val stream = preferredPartyStream ?: return@LaunchedEffect
@@ -688,49 +715,52 @@ internal fun StreamDestination(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        StreamsScreen(
-            showLoadingScreen = showLoadingScreen,
-            type = launch.type,
-            videoId = effectiveVideoId,
-            parentMetaId = launch.parentMetaId ?: effectiveVideoId,
-            parentMetaType = launch.parentMetaType ?: launch.type,
-            title = launch.title,
-            logo = launch.logo,
-            poster = launch.poster,
-            background = launch.background,
-            seasonNumber = launch.seasonNumber,
-            episodeNumber = launch.episodeNumber,
-            episodeTitle = launch.episodeTitle,
-            episodeThumbnail = launch.episodeThumbnail,
-            resumePositionMs = launch.resumePositionMs,
-            resumeProgressFraction = launch.resumeProgressFraction,
-            manualSelection = launch.manualSelection,
-            startFromBeginning = launch.startFromBeginning,
-            onStreamSelected = { stream, resolvedResumePositionMs, resolvedResumeProgressFraction ->
-                openSelectedStream(
-                    stream = stream,
-                    resolvedResumePositionMs = resolvedResumePositionMs,
-                    resolvedResumeProgressFraction = resolvedResumeProgressFraction,
-                    forceExternal = false,
-                    forceInternal = false,
-                )
-            },
-            onStreamActionOpen = { stream, openExternally, resolvedResumePositionMs, resolvedResumeProgressFraction ->
-                openSelectedStream(
-                    stream = stream,
-                    resolvedResumePositionMs = resolvedResumePositionMs,
-                    resolvedResumeProgressFraction = resolvedResumeProgressFraction,
-                    forceExternal = openExternally,
-                    forceInternal = !openExternally,
-                )
-            },
-            onBack = onBack,
-            modifier = Modifier.fillMaxSize(),
-            onSetupSources = {
-                val sourcesRoute = if (AppFeaturePolicy.pluginsEnabled) PluginsSettingsRoute() else AddonsSettingsRoute()
-                navController.navigate(sourcesRoute)
-            },
-        )
+        CompositionLocalProvider(LocalStreamHighlight provides streamHighlight) {
+            StreamsScreen(
+                showLoadingScreen = showLoadingScreen,
+                type = launch.type,
+                videoId = effectiveVideoId,
+                parentMetaId = launch.parentMetaId ?: effectiveVideoId,
+                parentMetaType = launch.parentMetaType ?: launch.type,
+                title = launch.title,
+                logo = launch.logo,
+                poster = launch.poster,
+                background = launch.background,
+                seasonNumber = launch.seasonNumber,
+                episodeNumber = launch.episodeNumber,
+                episodeTitle = launch.episodeTitle,
+                episodeThumbnail = launch.episodeThumbnail,
+                resumePositionMs = launch.resumePositionMs,
+                resumeProgressFraction = launch.resumeProgressFraction,
+                manualSelection = launch.manualSelection,
+                startFromBeginning = launch.startFromBeginning,
+                notOutYet = notOutYet,
+                onStreamSelected = { stream, resolvedResumePositionMs, resolvedResumeProgressFraction ->
+                    openSelectedStream(
+                        stream = stream,
+                        resolvedResumePositionMs = resolvedResumePositionMs,
+                        resolvedResumeProgressFraction = resolvedResumeProgressFraction,
+                        forceExternal = false,
+                        forceInternal = false,
+                    )
+                },
+                onStreamActionOpen = { stream, openExternally, resolvedResumePositionMs, resolvedResumeProgressFraction ->
+                    openSelectedStream(
+                        stream = stream,
+                        resolvedResumePositionMs = resolvedResumePositionMs,
+                        resolvedResumeProgressFraction = resolvedResumeProgressFraction,
+                        forceExternal = openExternally,
+                        forceInternal = !openExternally,
+                    )
+                },
+                onBack = onBack,
+                modifier = Modifier.fillMaxSize(),
+                onSetupSources = {
+                    val sourcesRoute = if (AppFeaturePolicy.pluginsEnabled) PluginsSettingsRoute() else AddonsSettingsRoute()
+                    navController.navigate(sourcesRoute)
+                },
+            )
+        }
         pendingP2pStreamOpen?.let { pending ->
             P2pConsentDialog(
                 onEnableP2p = {

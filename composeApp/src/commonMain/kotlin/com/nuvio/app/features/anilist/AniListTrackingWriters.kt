@@ -11,6 +11,8 @@ import com.nuvio.app.features.tracking.TrackingProviderId
 import com.nuvio.app.features.tracking.TrackingScrobbleAction
 import com.nuvio.app.features.tracking.TrackingScrobbleEvent
 import com.nuvio.app.features.tracking.TrackingScrobbler
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Playback past this point counts the episode as watched, matching the app's own threshold. */
 private const val ANILIST_SCROBBLE_COMPLETION_PERCENT = 90.0
@@ -41,7 +43,7 @@ object AniListListWriter : TrackingListWriter {
             }
         }
 
-        if (resolutions.isNotEmpty()) AniListListRepository.refresh(forceRefresh = true)
+        AniListListRepository.refresh()
         return TrackingMutationResult(
             attemptedCount = items.size,
             notFoundCount = notFound,
@@ -54,7 +56,6 @@ object AniListListWriter : TrackingListWriter {
         items: Collection<TrackingMediaReference>,
     ): TrackingMutationResult {
         var notFound = 0
-        var removed = 0
 
         items.forEach { item ->
             val mediaId = item.aniListMediaId()
@@ -66,16 +67,12 @@ object AniListListWriter : TrackingListWriter {
                         ?.id
                 }
             }
-            if (entryId == null) {
-                notFound++
-            } else if (AniListMutations.deleteEntry(entryId)) {
-                removed++
-            } else {
+            if (entryId == null || !AniListMutations.deleteEntry(entryId)) {
                 notFound++
             }
         }
 
-        if (removed > 0) AniListListRepository.refresh(forceRefresh = true)
+        AniListListRepository.refresh()
         return TrackingMutationResult(attemptedCount = items.size, notFoundCount = notFound)
     }
 }
@@ -115,9 +112,7 @@ object AniListHistoryWriter : TrackingHistoryWriter {
             if (!advanceAniListProgress(mediaId, episode)) notFound++
         }
 
-        if (highestByMedia.isNotEmpty() || items.size > notFound) {
-            AniListListRepository.refresh(forceRefresh = true)
-        }
+        AniListListRepository.refresh()
         return TrackingMutationResult(attemptedCount = items.size, notFoundCount = notFound)
     }
 
@@ -126,7 +121,6 @@ object AniListHistoryWriter : TrackingHistoryWriter {
         items: Collection<TrackingMediaReference>,
     ): TrackingMutationResult {
         var notFound = 0
-        var changed = false
 
         items.forEach { item ->
             val mediaId = item.aniListMediaId()
@@ -136,10 +130,10 @@ object AniListHistoryWriter : TrackingHistoryWriter {
             }
             val episode = item.episode?.number
             val target = if (episode != null) (episode - 1).coerceAtLeast(0) else 0
-            if (AniListMutations.setProgress(mediaId, target)) changed = true else notFound++
+            if (!AniListMutations.setProgress(mediaId, target)) notFound++
         }
 
-        if (changed) AniListListRepository.refresh(forceRefresh = true)
+        AniListListRepository.refresh()
         return TrackingMutationResult(attemptedCount = items.size, notFoundCount = notFound)
     }
 }
@@ -151,6 +145,7 @@ object AniListHistoryWriter : TrackingHistoryWriter {
  */
 object AniListScrobbler : TrackingScrobbler {
     override val providerId: TrackingProviderId = TrackingProviderId.ANILIST
+    private val stopMutex = Mutex()
 
     override suspend fun scrobble(
         profileId: Int,
@@ -163,12 +158,18 @@ object AniListScrobbler : TrackingScrobbler {
         val mediaId = event.media.aniListMediaId() ?: return
         val episode = event.media.episode?.number
 
-        if (episode == null) {
-            AniListMutations.setStatus(mediaId, AniListListStatus.COMPLETED)
-        } else {
-            advanceAniListProgress(mediaId, episode)
+        stopMutex.withLock {
+            if (episode != null) {
+                advanceAniListProgress(mediaId, episode)
+            } else {
+                AniListListRepository.ensureLoaded()
+                val completed = AniListListRepository.snapshot().anime.any {
+                    it.media?.id == mediaId && it.status == AniListListStatus.COMPLETED
+                }
+                if (!completed) AniListMutations.setStatus(mediaId, AniListListStatus.COMPLETED)
+            }
+            AniListListRepository.refresh()
         }
-        AniListListRepository.refresh(forceRefresh = true)
     }
 }
 

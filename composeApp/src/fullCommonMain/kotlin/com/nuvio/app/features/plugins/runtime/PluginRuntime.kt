@@ -1,25 +1,28 @@
 package com.nuvio.app.features.plugins.runtime
 
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.async
+import co.touchlab.kermit.Logger
+import com.dokar.quickjs.QuickJs
 import com.nuvio.app.features.plugins.PluginRuntimeResult
+import com.nuvio.app.features.plugins.MangaPluginChapter
+import com.nuvio.app.features.plugins.MangaPluginPage
 import com.nuvio.app.features.plugins.PluginStorage
 import com.nuvio.app.features.plugins.prepareProviderCode
 import com.nuvio.app.features.plugins.runtime.crypto.CryptoBridge
 import com.nuvio.app.features.plugins.runtime.dom.DomBridge
 import com.nuvio.app.features.plugins.runtime.host.HostApiRegistry
 import com.nuvio.app.features.plugins.runtime.host.HostFunctions
-import com.nuvio.app.features.plugins.runtime.js.JsBindings
+import com.nuvio.app.features.plugins.runtime.host.PluginEventLoop
 import com.nuvio.app.features.plugins.runtime.js.JsRuntime
 import com.nuvio.app.features.plugins.runtime.network.FetchBridge
 import com.nuvio.app.features.plugins.runtime.network.UrlBridge
 import com.nuvio.app.features.plugins.runtime.wasm.WasmBridge
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -31,24 +34,24 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.generic_unknown
 import org.jetbrains.compose.resources.getString
 
+/** Plugins that may run at once. A plugin waiting on the network still counts, but holds no thread. */
 internal const val MAX_CONCURRENT_PLUGINS = 10
 internal const val PLUGIN_TIMEOUT_MS = 60_000L
 
 internal object PluginRuntime {
+    private val log = Logger.withTag("PluginRuntime")
     private val json = Json { ignoreUnknownKeys = true }
-    private val scraperSemaphore = Semaphore(MAX_CONCURRENT_PLUGINS)
+    private val pluginSlots = Semaphore(MAX_CONCURRENT_PLUGINS)
     private val searchPaused = MutableStateFlow(false)
-
-    fun setSearchPaused(paused: Boolean) {
-        searchPaused.value = paused
-    }
 
     suspend fun executePlugin(
         code: String,
@@ -59,142 +62,164 @@ internal object PluginRuntime {
         scraperId: String,
         respectSearchPause: Boolean = true,
     ): List<PluginRuntimeResult> {
-        suspend fun run(): List<PluginRuntimeResult> {
-            val scraperSettingsJson = PluginStorage.loadScraperSettings(scraperId) ?: "{}"
-            val scraperSettingsMap = runCatching {
-                json.decodeFromString<Map<String, JsonElement>>(scraperSettingsJson)
-            }.getOrElse { emptyMap() }
+        suspend fun search() = parseJsonResults(
+            callPlugin(
+                code = code,
+                scraperId = scraperId,
+                functionName = "getStreams",
+                JsonPrimitive(tmdbId),
+                JsonPrimitive(mediaType),
+                JsonPrimitive(season),
+                JsonPrimitive(episode),
+            ),
+        )
+        return if (respectSearchPause) runWhenSearchActive { search() } else search()
+    }
 
-            return scraperSemaphore.withPermit {
-                withContext(pluginDispatcher) {
-                    withTimeout(PLUGIN_TIMEOUT_MS) {
-                        executePluginInternal(
-                            code = code,
-                            tmdbId = tmdbId,
-                            mediaType = mediaType,
-                            season = season,
-                            episode = episode,
-                            scraperId = scraperId,
-                            scraperSettings = scraperSettingsMap,
-                        )
-                    }
+    fun setSearchPaused(paused: Boolean) {
+        searchPaused.value = paused
+    }
+
+    /** Waits while searches are paused. A search that is cut off by a pause starts again afterwards. */
+    private suspend fun <T : Any> runWhenSearchActive(block: suspend () -> T): T {
+        while (true) {
+            searchPaused.first { paused -> !paused }
+            coroutineScope {
+                val search = async { block() }
+                val pause = async { searchPaused.first { paused -> paused } }
+                select<T?> {
+                    search.onAwait { it }
+                    pause.onAwait { null }
+                }.also {
+                    search.cancel()
+                    pause.cancel()
                 }
-            }
+            }?.let { return it }
         }
+    }
 
-        return if (respectSearchPause) {
-            runWhenSearchActive { run() }
-        } else {
-            run()
+    suspend fun getMangaChapters(code: String, scraperId: String, mangaId: String, title: String): List<MangaPluginChapter> {
+        val raw = callPlugin(code, scraperId, "getChapters", JsonPrimitive(mangaId), JsonPrimitive(title))
+        val array = json.parseToJsonElement(raw) as? JsonArray ?: return emptyList()
+        return array.mapNotNull { element ->
+            val item = element as? JsonObject ?: return@mapNotNull null
+            val id = item["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val number = item["number"]?.jsonPrimitive?.contentOrNull ?: item["chapter"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            MangaPluginChapter(id, number, item["title"]?.jsonPrimitive?.contentOrNull)
+        }
+    }
+
+    suspend fun getMangaChapterPages(code: String, scraperId: String, chapterId: String): List<MangaPluginPage> {
+        val raw = callPlugin(code, scraperId, "getChapterImages", JsonPrimitive(chapterId), JsonNull)
+        val array = json.parseToJsonElement(raw) as? JsonArray ?: return emptyList()
+        return array.mapNotNull { element ->
+            val item = element as? JsonObject ?: return@mapNotNull null
+            val url = item["url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            val headers = (item["headers"] as? JsonObject)
+                ?.mapNotNull { (name, value) -> value.jsonPrimitive.contentOrNull?.let { name to it } }
+                ?.toMap()
+                .orEmpty()
+            MangaPluginPage(url, headers)
         }
     }
 
     suspend fun getPluginSettingsLayout(
         code: String,
         scraperId: String,
-    ): String? = scraperSemaphore.withPermit {
+    ): String? = try {
+        callPlugin(code, scraperId, "onSettings", useSavedSettings = false)
+    } catch (_: Exception) {
+        currentCoroutineContext().ensureActive()
+        null
+    }
+
+    /**
+     * Loads [code] into a fresh engine, calls its exported [functionName] and returns the JSON it
+     * produced. Engines are never reused, so nothing one plugin leaves behind can reach another.
+     */
+    private suspend fun callPlugin(
+        code: String,
+        scraperId: String,
+        functionName: String,
+        vararg args: JsonElement,
+        useSavedSettings: Boolean = true,
+    ): String = pluginSlots.withPermit {
         withContext(pluginDispatcher) {
             withTimeout(PLUGIN_TIMEOUT_MS) {
-                val jsRuntime = JsRuntime()
-                val deferred = CompletableDeferred<String?>()
-                try {
-                    jsRuntime.use {
-                        val prepared = prepareProviderCode(code)
+                val prepared = prepareProviderCode(code)
+                var result: String? = null
+                val eventLoop = PluginEventLoop()
+                val domBridge = DomBridge()
+                val hostRegistry = HostApiRegistry().apply {
+                    addModule(
                         HostFunctions(
                             scraperId = scraperId,
-                            scraperSettingsJson = "{}",
-                            onResult = { deferred.complete(it) },
-                        ).register(this)
-                        FetchBridge().register(this)
-                        UrlBridge().register(this)
-                        CryptoBridge(allowProviderUnseal = prepared.authenticated).register(this)
-
-                        evaluateCached({ JsRuntime.polyfillBytecode(this) }, JsBindings.staticPolyfillCode)
+                            scraperSettingsJson = if (useSavedSettings) savedSettingsJson(scraperId) else "{}",
+                            callArgsJson = buildJsonObject {
+                                put("name", functionName)
+                                put("args", JsonArray(args.asList()))
+                                put("required", functionName != "onSettings")
+                            }.toString(),
+                            onResult = { result = it },
+                        ),
+                    )
+                    addModule(eventLoop)
+                    addModule(FetchBridge(eventLoop))
+                    addModule(UrlBridge())
+                    addModule(CryptoBridge(allowProviderUnseal = prepared.authenticated))
+                    addModule(WasmBridge())
+                    addModule(domBridge)
+                }
+                try {
+                    JsRuntime.use {
+                        hostRegistry.registerAll(this)
+                        JsRuntime.evaluatePolyfills(this)
                         evaluate<Any?>(wrapPluginModule(prepared.source))
-                        evaluateCached({ JsRuntime.settingsCallBytecode(this) }, JsBindings.staticSettingsCallCode)
-                        deferred.await()
+                        // Requests made while loading are part of loading. Timers are not: a file may
+                        // well start an interval that never ends.
+                        while (eventLoop.hasRequests) handleNextEvent(eventLoop, scraperId)
+                        runScript(scraperId) { JsRuntime.evaluateCall(this) }
+                        while (result == null) {
+                            check(!eventLoop.isIdle) { "Plugin finished without returning a result" }
+                            handleNextEvent(eventLoop, scraperId)
+                        }
                     }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
+                    checkNotNull(result)
+                } finally {
+                    eventLoop.close()
+                    domBridge.clear()
                 }
             }
         }
     }
 
-    private suspend fun executePluginInternal(
-        code: String,
-        tmdbId: String,
-        mediaType: String,
-        season: Int?,
-        episode: Int?,
-        scraperId: String,
-        scraperSettings: Map<String, JsonElement>,
-    ): List<PluginRuntimeResult> {
-        val prepared = prepareProviderCode(code)
-        val jsRuntime = JsRuntime()
-        val deferred = CompletableDeferred<String>()
-        val settingsJson = JsonObject(scraperSettings).toString()
-        val callArgsJson = JsonObject(
-            mapOf(
-                "tmdbId" to JsonPrimitive(tmdbId),
-                "mediaType" to JsonPrimitive(mediaType),
-                "season" to (season?.let(::JsonPrimitive) ?: JsonNull),
-                "episode" to (episode?.let(::JsonPrimitive) ?: JsonNull),
-            ),
-        ).toString()
+    private suspend fun QuickJs.handleNextEvent(eventLoop: PluginEventLoop, scraperId: String) {
+        eventLoop.awaitEvent()
+        runScript(scraperId) { JsRuntime.evaluatePump(this) }
+    }
 
-        val domBridge = DomBridge()
-        val hostRegistry = HostApiRegistry().apply {
-            addModule(
-                HostFunctions(
-                    scraperId = scraperId,
-                    scraperSettingsJson = settingsJson,
-                    callArgsJson = callArgsJson,
-                    onResult = { deferred.complete(it) },
-                ),
-            )
-            addModule(FetchBridge())
-            addModule(UrlBridge())
-            addModule(CryptoBridge(allowProviderUnseal = prepared.authenticated))
-            addModule(WasmBridge())
-            addModule(domBridge)
-        }
-
+    /**
+     * An error here comes from a timer callback or a promise nobody has handled so far. Neither means
+     * the call has failed, which its own script reports.
+     */
+    private suspend fun QuickJs.runScript(scraperId: String, evaluate: suspend QuickJs.() -> Unit) {
         try {
-            jsRuntime.use {
-                hostRegistry.registerAll(this)
-                evaluateCached({ JsRuntime.polyfillBytecode(this) }, JsBindings.staticPolyfillCode)
-                evaluate<Any?>(wrapPluginModule(prepared.source))
-                evaluateCached({ JsRuntime.callBytecode(this) }, JsBindings.staticCallCode)
-                deferred.await()
-            }
-            return parseJsonResults(deferred.await())
-        } finally {
-            domBridge.clear()
+            evaluate()
+        } catch (error: Exception) {
+            currentCoroutineContext().ensureActive()
+            log.w { "Plugin:$scraperId uncaught error: ${error.message}" }
         }
     }
 
-    private fun wrapPluginModule(code: String): String = """
-        var module = { exports: {} };
-        var exports = module.exports;
-        (function() {
-            $code
-        })();
-    """.trimIndent()
+    private fun wrapPluginModule(source: String): String =
+        "var module = { exports: {} }; var exports = module.exports; (function() {\n$source\n})();"
 
-    private suspend fun com.dokar.quickjs.QuickJs.evaluateCached(
-        bytecode: com.dokar.quickjs.QuickJs.() -> ByteArray,
-        source: String,
-    ) {
-        val compiled = runCatching { bytecode() }.getOrNull()
-        if (compiled != null) {
-            evaluate<Any?>(compiled)
-        } else {
-            evaluate<Any?>(source)
-        }
-    }
+    private fun savedSettingsJson(scraperId: String): String =
+        PluginStorage.loadScraperSettings(scraperId)
+            ?.let { saved -> runCatching { json.parseToJsonElement(saved) as? JsonObject }.getOrNull() }
+            ?.toString()
+            ?: "{}"
 
     private fun parseJsonResults(rawJson: String): List<PluginRuntimeResult> {
         return runCatching {
@@ -255,30 +280,22 @@ internal object PluginRuntime {
     private fun JsonObject.stringOrNull(key: String): String? =
         this[key]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() && !it.contains("[object") }
 
-    private suspend fun <T> runWhenSearchActive(block: suspend () -> T): T {
-        while (true) {
-            searchPaused.first { !it }
-            try {
-                return coroutineScope {
-                    val watcher = launch {
-                        searchPaused.first { it }
-                        throw CancellationException(PAUSED_MESSAGE)
-                    }
-                    try {
-                        block()
-                    } finally {
-                        watcher.cancel()
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                currentCoroutineContext().ensureActive()
-                if (searchPaused.value || cancelled.message == PAUSED_MESSAGE) {
-                    continue
-                }
-                throw cancelled
-            }
-        }
+    private fun toJsonElement(value: Any?): JsonElement = when (value) {
+        null -> JsonNull
+        is JsonElement -> value
+        is String -> JsonPrimitive(value)
+        is Boolean -> JsonPrimitive(value)
+        is Int -> JsonPrimitive(value)
+        is Long -> JsonPrimitive(value)
+        is Float -> JsonPrimitive(value)
+        is Double -> JsonPrimitive(value)
+        is Number -> JsonPrimitive(value.toDouble())
+        is Map<*, *> -> JsonObject(
+            value.entries
+                .filter { it.key is String }
+                .associate { (it.key as String) to toJsonElement(it.value) },
+        )
+        is Iterable<*> -> JsonArray(value.map(::toJsonElement))
+        else -> JsonPrimitive(value.toString())
     }
-
-    private const val PAUSED_MESSAGE = "plugin-search-paused"
 }

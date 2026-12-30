@@ -6,6 +6,7 @@ import com.nuvio.app.core.anilist.AniListPage
 import com.nuvio.app.core.anilist.toMetaPreview
 import com.nuvio.app.features.catalog.CatalogPage
 import com.nuvio.app.features.catalog.dedupeCatalogItems
+import com.nuvio.app.features.anivio.enrichPreviewPostersWithAnivio
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -16,6 +17,7 @@ import kotlinx.serialization.json.put
 internal const val ANILIST_SEARCH_MOVIE_TYPE = "movie"
 
 internal const val ANILIST_SEARCH_SERIES_TYPE = "series"
+internal const val ANILIST_SEARCH_MANGA_TYPE = "manga"
 
 /**
  * Title search against AniList.
@@ -31,8 +33,12 @@ internal object AniListSearchSource {
         page: Int,
         perPage: Int,
         forceRefresh: Boolean,
-    ): CatalogPage = searchPages(query, listOf(contentType), page, perPage, forceRefresh)
-        .getValue(contentType)
+        genre: String? = null,
+        sort: String = "relevance",
+    ): CatalogPage {
+        val result = searchPages(query, listOf(contentType), page, perPage, forceRefresh, genre, sort).getValue(contentType)
+        return result.copy(items = enrichPreviewPostersWithAnivio(result.items))
+    }
 
     suspend fun searchPages(
         query: String,
@@ -40,16 +46,22 @@ internal object AniListSearchSource {
         page: Int,
         perPage: Int,
         forceRefresh: Boolean,
+        genre: String? = null,
+        sort: String = "relevance",
     ): Map<String, CatalogPage> = withContext(Dispatchers.Default) {
         val boundedPerPage = perPage.coerceIn(1, ANILIST_MAX_PER_PAGE)
         val adultFilter = aniListAdultFilter(AniListCatalogSource.adultContentEnabled())
         val selections = contentTypes.mapIndexed { index, type ->
-            searchSelection(index, type, page, boundedPerPage, adultFilter)
+            searchSelection(index, type, page, boundedPerPage, adultFilter, sort)
         }
         val data = AniListClient.query(
-            query = "query (${'$'}search: String) {\n" + selections.joinToString("\n") + "\n}",
-            variables = buildJsonObject { put("search", query) },
+            query = "query (${'$'}search: String, ${'$'}genre: String) {\n" + selections.joinToString("\n") + "\n}",
+            variables = buildJsonObject {
+                put("search", query.trim().lowercase())
+                genre?.let { put("genre", it) }
+            },
             forceRefresh = forceRefresh,
+            cacheTtlMs = 60 * 60_000L,
         )
 
         contentTypes.mapIndexed { index, type ->
@@ -65,16 +77,24 @@ internal object AniListSearchSource {
         }.toMap()
     }
 
-    private fun searchSelection(index: Int, type: String, page: Int, perPage: Int, adultFilter: String): String {
-        val formatFilter = if (type.equals(ANILIST_SEARCH_MOVIE_TYPE, ignoreCase = true)) {
-            ", format_in: [MOVIE]"
-        } else {
-            ", format_not_in: [MOVIE]"
+    private fun searchSelection(index: Int, type: String, page: Int, perPage: Int, adultFilter: String, sort: String): String {
+        val mediaType = if (type.equals(ANILIST_SEARCH_MANGA_TYPE, ignoreCase = true)) "MANGA" else "ANIME"
+        val sortValue = when (sort) {
+            "trending" -> "TRENDING_DESC"
+            "popular" -> "POPULARITY_DESC"
+            "top-rated" -> "SCORE_DESC"
+            "newest" -> "START_DATE_DESC"
+            else -> "SEARCH_MATCH"
+        }
+        val formatFilter = when (type.lowercase()) {
+            ANILIST_SEARCH_MANGA_TYPE -> ""
+            ANILIST_SEARCH_MOVIE_TYPE -> ", format_in: [MOVIE]"
+            else -> ", format_not_in: [MOVIE]"
         }
         return """
             result$index: Page(page: $page, perPage: $perPage) {
                 pageInfo { currentPage hasNextPage }
-                media(type: ANIME, search: ${'$'}search, sort: SEARCH_MATCH$formatFilter$adultFilter) {
+                media(type: $mediaType, search: ${'$'}search, genre: ${'$'}genre, sort: $sortValue$formatFilter$adultFilter) {
                     $ANILIST_MEDIA_FIELDS
                 }
             }

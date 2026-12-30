@@ -87,12 +87,7 @@ export default function CommunityCollections({
   }
   return (
     <section className="shell section">
-      <div className="eyebrow">Curated by the community</div>
-      <h1 className="page-title">
-        Good stories.
-        <br />
-        Better together.
-      </h1>
+      <h1 className="page-title">Community collections</h1>
       <div className="surface-heading">
         <p>
           Discover collections shared by Anivio’s community, then make a copy

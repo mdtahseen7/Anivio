@@ -160,6 +160,7 @@ internal object NativePlayerBridge {
 
     external fun setSubtitleDelayMs(handle: Long, delayMs: Int)
     external fun setAudioTuning(handle: Long, delayMs: Int, gainDb: Float)
+    external fun setNightMode(handle: Long, level: Int)
     external fun chaptersJson(handle: Long): String
     external fun setVideoShaders(handle: Long, files: String): Boolean
     external fun setSubtitleFontFamily(handle: Long, family: Int, preserveEmbeddedStyles: Boolean, bold: Boolean)

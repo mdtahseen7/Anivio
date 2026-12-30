@@ -40,12 +40,12 @@ object AniListTrackingProgressProvider : TrackingProgressProvider {
 
     override fun ensureLoaded() = Unit
 
-    override fun onProfileChanged() = AniListListRepository.clearLocalState()
+    override fun onProfileChanged() = AniListListRepository.onProfileChanged()
 
     override fun clearLocalState() = AniListListRepository.clearLocalState()
 
     override suspend fun refresh(force: Boolean, sourceChanged: Boolean) =
-        AniListListRepository.refresh(forceRefresh = force || sourceChanged)
+        AniListListRepository.refresh(forceRefresh = force)
 
     override fun snapshot(): TrackingProgressSnapshot {
         val state = AniListListRepository.uiState.value
@@ -76,7 +76,7 @@ object AniListTrackingProgressProvider : TrackingProgressProvider {
                     ?: return@forEach
                 AniListMutations.setProgress(mediaId = mediaId, progress = (watched - 1).coerceAtLeast(0))
             }
-        AniListListRepository.refresh(forceRefresh = true)
+        AniListListRepository.refresh()
     }
 }
 

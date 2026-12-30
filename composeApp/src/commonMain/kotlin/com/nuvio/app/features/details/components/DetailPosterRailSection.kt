@@ -48,6 +48,7 @@ fun DetailPosterRailSection(
     sourceLabel: String? = null,
     onPosterClick: ((MetaPreview) -> Unit)? = null,
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
+    posterDetailLine: (@Composable (MetaPreview) -> String?)? = null,
 ) {
     if (items.isEmpty()) return
     val posterCardStyle = rememberPosterCardStyleUiState()
@@ -97,6 +98,7 @@ fun DetailPosterRailSection(
                     item = cardItem,
                     useLandscapeBackdropMode = landscape,
                     showLandscapeOverlay = false,
+                    detailLineOverride = posterDetailLine?.invoke(item),
                     isWatched = WatchingState.isPosterWatched(
                         watchedKeys = watchedKeys,
                         item = item,

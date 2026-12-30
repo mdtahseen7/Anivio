@@ -4,6 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 
 interface PlayerEngineController {
+    val rendersAssNatively: Boolean get() = false
+    fun configureAudio(settings: PlayerSettingsUiState) {}
+    val playbackEngine: AndroidPlaybackEngine? get() = null
     fun play()
     fun pause()
     fun seekTo(positionMs: Long)
@@ -23,6 +26,10 @@ interface PlayerEngineController {
     fun setSubtitleUri(url: String)
     fun clearExternalSubtitle()
     fun clearExternalSubtitleAndSelect(trackIndex: Int)
+    /** Fixed qualities of an adaptive stream; engines that can't switch keep this empty, which hides the picker. */
+    fun getVideoQualities(): List<VideoQuality> = emptyList()
+    /** Pins the quality with [id] from [getVideoQualities]; null returns to adaptive (Auto) selection. */
+    fun selectVideoQuality(id: String?) {}
     fun applySubtitleStyle(style: SubtitleStyleState, useLibass: Boolean = false) {}
     fun applySubtitlePreferences(
         preferredLanguage: String,
@@ -34,6 +41,7 @@ interface PlayerEngineController {
     ) {}
     fun setSubtitleDelayMs(delayMs: Int) {}
     suspend fun configureAudioTuning(delayMs: Int, gainDb: Float) {}
+    suspend fun configureNightMode(mode: NightMode) {}
     suspend fun getChapters(): List<PlayerChapter> = emptyList()
     suspend fun configureVideoEnhancement(
         mode: VideoEnhancement,
@@ -51,6 +59,10 @@ interface PlayerEngineController {
         onReleased()
     }
 }
+
+/** Names the headset or speaker in use, or null where there is only one saved delay for all of them. */
+@Composable
+internal expect fun rememberAudioOutputKey(enabled: Boolean): String?
 
 enum class PlayerControlsAction {
     ToggleChrome,
@@ -115,6 +127,16 @@ data class PlayerControlsState(
     val playbackErrorTitle: String = "Playback error",
     val playbackErrorMessage: String = "",
     val playbackErrorActionLabel: String = "Go back",
+    /** What is being done about the error, or why nothing more can be. */
+    val playbackErrorStatus: String = "",
+    val playbackErrorRetryLabel: String = "",
+    val playbackErrorNextServerLabel: String = "",
+    val playbackErrorBusy: Boolean = false,
+    val stillWatchingVisible: Boolean = false,
+    val stillWatchingTitle: String = "",
+    val stillWatchingMessage: String = "",
+    val stillWatchingContinueLabel: String = "",
+    val stillWatchingExitLabel: String = "",
     val sourcesPanelTitle: String = "Sources",
     val episodesPanelTitle: String = "Episodes",
     val streamsPanelTitle: String = "Streams",
@@ -239,6 +261,9 @@ data class PlayerControlsState(
     val sourceItems: List<PlayerControlSourceItem> = emptyList(),
     val episodeItems: List<PlayerControlEpisodeItem> = emptyList(),
     val episodeSeasons: List<PlayerControlSeasonItem> = emptyList(),
+    val episodeSeasonIsLoading: Boolean = false,
+    /** What the video shows at the spot being scrubbed to, as a data URL. Empty when there is none. */
+    val seekPreviewImage: String = "",
     val episodeStreamsVisible: Boolean = false,
     val episodeStreamsIsLoading: Boolean = false,
     val selectedEpisodeLabel: String = "",
@@ -289,6 +314,8 @@ data class PlayerControlSeasonItem(
     val season: Int = 0,
     val label: String = "",
     val isSelected: Boolean = false,
+    /** Its episodes are another title's and have to be asked for. */
+    val isAnimeSeason: Boolean = false,
 )
 
 data class PlayerControlSourceBadgeItem(
@@ -404,6 +431,7 @@ expect fun PlatformPlayerSurface(
     modifier: Modifier = Modifier,
     playWhenReady: Boolean = true,
     initialPositionMs: Long? = null,
+    initialProgressFraction: Float? = null,
     initialPositionRequestKey: String? = null,
     resizeMode: PlayerResizeMode = PlayerResizeMode.Fit,
     useNativeController: Boolean = false,
@@ -415,6 +443,7 @@ expect fun PlatformPlayerSurface(
     onInitialPositionHandled: (key: String, handled: Boolean) -> Unit = { _, _ -> },
     onControllerReady: (PlayerEngineController) -> Unit,
     onSnapshot: (PlayerPlaybackSnapshot) -> Unit,
+    onConnectionLost: ((String) -> Unit)? = null,
     onError: (String?) -> Unit,
     sourceAvailable: Boolean = true,
 )

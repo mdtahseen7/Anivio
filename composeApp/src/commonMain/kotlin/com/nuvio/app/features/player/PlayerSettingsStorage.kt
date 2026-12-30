@@ -7,28 +7,66 @@ internal expect object PlayerSettingsStorage {
     fun savePendingExternalPlayback(value: String?)
     fun loadPlaybackBrightness(): Float?
     fun savePlaybackBrightness(level: Float)
-    fun loadUseLegacyPlayerLayout(): Boolean?
-    fun saveUseLegacyPlayerLayout(enabled: Boolean)
-    fun loadAudioDelayMs(): Int?
-    fun saveAudioDelayMs(value: Int)
-
-    fun loadAudioAmplificationDb(): Float?
-    fun saveAudioAmplificationDb(value: Float)
-
-    fun loadVideoEnhancement(): String?
-    fun saveVideoEnhancement(value: String)
-
+    fun loadStillWatchingEnabled(): Boolean?
+    fun saveStillWatchingEnabled(value: Boolean)
+    fun loadStillWatchingEpisodeThreshold(): Int?
+    fun saveStillWatchingEpisodeThreshold(value: Int)
+    fun loadNightMode(): String?
+    fun saveNightMode(value: String)
+    fun loadAssSubtitleStyle(): String?
+    fun saveAssSubtitleStyle(value: String)
+    fun loadAudioDelayForDevice(key: String): Int?
+    fun saveAudioDelayForDevice(key: String, value: Int)
+    fun loadAutoSwitchPlaybackEngineOnError(): Boolean?
+    fun saveAutoSwitchPlaybackEngineOnError(value: Boolean)
+    fun loadAutoFallbackToNextSource(): Boolean?
+    fun saveAutoFallbackToNextSource(value: Boolean)
+    fun loadShowDetailedLoadingStatus(): Boolean?
+    fun saveShowDetailedLoadingStatus(value: Boolean)
+    fun loadShowPauseOverlay(): Boolean?
+    fun saveShowPauseOverlay(value: Boolean)
     fun loadEnhancementResolution(): String?
     fun saveEnhancementResolution(value: String)
-
+    fun loadVideoEnhancement(): String?
+    fun saveVideoEnhancement(value: String)
+    fun loadExoChaptersEnabled(): Boolean?
+    fun saveExoChaptersEnabled(value: Boolean)
+    fun loadSkipFillerEpisodes(): Boolean?
+    fun saveSkipFillerEpisodes(value: Boolean)
     fun loadPreloadNextEpisode(): Boolean?
     fun savePreloadNextEpisode(value: Boolean)
-
+    fun loadDataSaverEnabled(): Boolean?
+    fun saveDataSaverEnabled(value: Boolean)
     fun loadPreferSameServer(): Boolean?
     fun savePreferSameServer(value: Boolean)
-
+    fun loadDefaultServerKey(): String?
+    fun saveDefaultServerKey(value: String)
+    fun loadRememberAudioDelay(): Boolean?
+    fun saveRememberAudioDelay(value: Boolean)
+    fun loadAudioDelayMs(): Int?
+    fun saveAudioDelayMs(value: Int)
+    fun loadPersistAudioAmplification(): Boolean?
+    fun savePersistAudioAmplification(value: Boolean)
+    fun loadAudioAmplificationDb(): Float?
+    fun saveAudioAmplificationDb(value: Float)
+    fun loadAudioDownmix(): Boolean?
+    fun saveAudioDownmix(value: Boolean)
+    fun loadAudioChannels(): String?
+    fun saveAudioChannels(value: String)
+    fun loadAudioMaintainVolume(): Boolean?
+    fun saveAudioMaintainVolume(value: Boolean)
+    fun loadAudioCenterMixLevel(): Float?
+    fun saveAudioCenterMixLevel(value: Float)
     fun loadShowLoadingOverlay(): Boolean?
     fun saveShowLoadingOverlay(enabled: Boolean)
+    fun loadUseLegacyPlayerLayout(): Boolean?
+    fun saveUseLegacyPlayerLayout(enabled: Boolean)
+
+
+
+
+
+
     fun loadShowPlayerLoadingStatus(): Boolean?
     fun saveShowPlayerLoadingStatus(enabled: Boolean)
     fun loadPauseOverlayEnabled(): Boolean?
@@ -105,6 +143,28 @@ internal expect object PlayerSettingsStorage {
     fun saveMapDV7ToHevc(enabled: Boolean)
     fun loadTunnelingEnabled(): Boolean?
     fun saveTunnelingEnabled(enabled: Boolean)
+    fun loadExoNativeMemoryEnabled(): Boolean?
+    fun saveExoNativeMemoryEnabled(enabled: Boolean)
+    fun loadVodCacheEnabled(): Boolean?
+    fun saveVodCacheEnabled(enabled: Boolean)
+    fun loadVodCacheSizeMode(): String?
+    fun saveVodCacheSizeMode(mode: String)
+    fun loadVodCacheSizeMb(): Int?
+    fun saveVodCacheSizeMb(sizeMb: Int)
+    fun loadBufferEngineEnabled(): Boolean?
+    fun saveBufferEngineEnabled(enabled: Boolean)
+    fun loadMinBufferMs(): Int?
+    fun saveMinBufferMs(value: Int)
+    fun loadMaxBufferMs(): Int?
+    fun saveMaxBufferMs(value: Int)
+    fun loadBufferForPlaybackMs(): Int?
+    fun saveBufferForPlaybackMs(value: Int)
+    fun loadBufferForPlaybackAfterRebufferMs(): Int?
+    fun saveBufferForPlaybackAfterRebufferMs(value: Int)
+    fun loadBackBufferDurationMs(): Int?
+    fun saveBackBufferDurationMs(value: Int)
+    fun loadTargetBufferSizeMb(): Int?
+    fun saveTargetBufferSizeMb(value: Int)
     fun loadStreamAutoPlayMode(): String?
     fun saveStreamAutoPlayMode(mode: String)
     fun loadStreamAutoPlaySource(): String?
@@ -156,8 +216,8 @@ internal expect object PlayerSettingsStorage {
     fun saveNextEpisodeThresholdMinutesBeforeEnd(minutes: Float)
     fun loadUseLibass(): Boolean?
     fun saveUseLibass(enabled: Boolean)
-    fun loadLibassRenderType(): String?
-    fun saveLibassRenderType(renderType: String)
+    fun loadLibassRenderScale(): String?
+    fun saveLibassRenderScale(scale: String)
     fun loadIosVideoOutputPreset(): String?
     fun saveIosVideoOutputPreset(preset: String)
     fun loadIosToneMappingMode(): String?

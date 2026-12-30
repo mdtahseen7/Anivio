@@ -17,6 +17,7 @@ import com.nuvio.app.features.player.ParentalWarning
 import com.nuvio.app.features.player.PlayerControlsAction
 import com.nuvio.app.features.player.PlayerControlsState
 import com.nuvio.app.features.player.PlayerEngineController
+import com.nuvio.app.features.player.NightMode
 import com.nuvio.app.features.player.PlayerChapter
 import com.nuvio.app.features.player.EnhancementResolution
 import com.nuvio.app.features.player.EnhancementResult
@@ -1114,6 +1115,13 @@ internal class NativePlayerController(
         }
     }
 
+    override suspend fun configureNightMode(mode: NightMode) {
+        withContext(Dispatchers.IO) {
+            val current = handle.takeIf { it != 0L } ?: return@withContext
+            runCatching { NativePlayerBridge.setNightMode(current, mode.ordinal) }
+        }
+    }
+
     override suspend fun getChapters(): List<PlayerChapter> = withContext(Dispatchers.IO) {
         val current = handle.takeIf { it != 0L } ?: return@withContext emptyList()
         runCatching {
@@ -1383,6 +1391,24 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean): String =
         append(',')
         appendJsonField("playbackErrorActionLabel", playbackErrorActionLabel)
         append(',')
+        appendJsonField("playbackErrorStatus", playbackErrorStatus)
+        append(',')
+        appendJsonField("playbackErrorRetryLabel", playbackErrorRetryLabel)
+        append(',')
+        appendJsonField("playbackErrorNextServerLabel", playbackErrorNextServerLabel)
+        append(',')
+        appendJsonField("playbackErrorBusy", playbackErrorBusy)
+        append(',')
+        appendJsonField("stillWatchingVisible", stillWatchingVisible)
+        append(',')
+        appendJsonField("stillWatchingTitle", stillWatchingTitle)
+        append(',')
+        appendJsonField("stillWatchingMessage", stillWatchingMessage)
+        append(',')
+        appendJsonField("stillWatchingContinueLabel", stillWatchingContinueLabel)
+        append(',')
+        appendJsonField("stillWatchingExitLabel", stillWatchingExitLabel)
+        append(',')
         appendJsonField("sourcesPanelTitle", sourcesPanelTitle)
         append(',')
         appendJsonField("episodesPanelTitle", episodesPanelTitle)
@@ -1650,6 +1676,10 @@ internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean): String =
         append(',')
         appendJsonArrayField("episodeSeasons", episodeSeasons) { appendSeasonItemJson(it) }
         append(',')
+        appendJsonField("episodeSeasonIsLoading", episodeSeasonIsLoading)
+        append(',')
+        appendJsonField("seekPreviewImage", seekPreviewImage)
+        append(',')
         appendJsonField("episodeStreamsVisible", episodeStreamsVisible)
         append(',')
         appendJsonField("episodeStreamsIsLoading", episodeStreamsIsLoading)
@@ -1807,6 +1837,8 @@ private fun StringBuilder.appendSeasonItemJson(item: PlayerControlSeasonItem) {
     appendJsonField("label", item.label)
     append(',')
     appendJsonField("isSelected", item.isSelected)
+    append(',')
+    appendJsonField("isAnimeSeason", item.isAnimeSeason)
     append('}')
 }
 

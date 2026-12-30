@@ -13,13 +13,13 @@ internal actual object AniListCacheStorage {
         store.putString(cooldownKey, untilEpochMs.toString())
     }
 
-    actual fun loadPayload(key: String): String? = store.getString(ProfileScopedKey.of(key))
+    actual fun loadPayload(key: String, profileId: Int): String? = store.getString(ProfileScopedKey.of(key, profileId))
 
-    actual fun savePayload(key: String, payload: String) {
-        store.putString(ProfileScopedKey.of(key), payload)
+    actual fun savePayload(key: String, payload: String, profileId: Int) {
+        store.putString(ProfileScopedKey.of(key, profileId), payload)
     }
 
-    actual fun removePayload(key: String) {
-        store.remove(ProfileScopedKey.of(key))
+    actual fun removePayload(key: String, profileId: Int) {
+        store.remove(ProfileScopedKey.of(key, profileId))
     }
 }

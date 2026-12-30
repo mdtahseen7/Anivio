@@ -120,3 +120,23 @@ const val ANILIST_MEDIA_FIELDS: String = """
     description(asHtml: false)
 """
 
+/** [ANILIST_MEDIA_FIELDS] without the synopsis, for schedules and posters that never show one. */
+const val ANILIST_MEDIA_CARD_FIELDS: String = """
+    id
+    idMal
+    format
+    status
+    episodes
+    duration
+    countryOfOrigin
+    averageScore
+    popularity
+    isAdult
+    genres
+    season
+    seasonYear
+    title { romaji english native }
+    coverImage { extraLarge large color }
+    bannerImage
+    startDate { year month day }
+"""

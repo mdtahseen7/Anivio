@@ -1,6 +1,7 @@
 package com.nuvio.app.features.settings
 
 import com.nuvio.app.AppScreenTab
+import androidx.compose.runtime.DisposableEffect
 import com.nuvio.app.core.build.AppFeaturePolicy
 
 import androidx.compose.foundation.background
@@ -54,9 +55,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.LocalNuvioNavBarScrollState
+import com.nuvio.app.features.party.PartyRepository
 import com.nuvio.app.core.ui.AppTheme
 import com.nuvio.app.core.ui.LocalNuvioBottomNavigationOverlayPadding
-import com.nuvio.app.core.ui.LocalNuvioNavBarScrollState
 import com.nuvio.app.core.ui.NuvioDesktopVerticalScrollbar
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
@@ -281,7 +283,11 @@ fun SettingsScreen(
         }
 
         fun navigateBack() {
-            val parentPage = previousPage ?: return
+            val parentPage = previousPage ?: run {
+                // The main page has no page above it: go back to whoever opened it, such as Profile.
+                onExternalBack?.invoke()
+                return
+            }
             if (onNavigatePage != null && onExternalBack != null) {
                 onExternalBack()
             } else {
@@ -356,7 +362,7 @@ fun SettingsScreen(
         }
 
         PlatformBackHandler(
-            enabled = screenActive && previousPage != null && (rootActionsEnabled || onExternalBack != null),
+            enabled = screenActive && if (previousPage != null) rootActionsEnabled || onExternalBack != null else onExternalBack != null,
             onBack = ::navigateBack,
         )
 
@@ -388,7 +394,9 @@ fun SettingsScreen(
                 mapDV7ToHevc = playerSettingsUiState.mapDV7ToHevc,
                 tunnelingEnabled = playerSettingsUiState.tunnelingEnabled,
                 useLibass = playerSettingsUiState.useLibass,
-                libassRenderType = playerSettingsUiState.libassRenderType,
+                libassRenderScale = playerSettingsUiState.libassRenderScale,
+                dataSaverEnabled = playerSettingsUiState.dataSaverEnabled,
+                canExitToParent = onExternalBack != null,
                 rememberLastProfileEnabled = profileSettingsState.rememberLastProfileEnabled,
                 selectedTheme = selectedTheme,
                 onThemeSelected = ThemeSettingsRepository::setTheme,
@@ -428,7 +436,6 @@ fun SettingsScreen(
                 onTestUpdateBannerClick = onTestUpdateBannerClick,
                 onCollectionsClick = onCollectionsClick,
                 onDownloadsClick = onDownloadsClick,
-                onWatchPartyClick = onWatchPartyClick,
             )
         } else {
             MobileSettingsScreen(
@@ -457,7 +464,9 @@ fun SettingsScreen(
                 mapDV7ToHevc = playerSettingsUiState.mapDV7ToHevc,
                 tunnelingEnabled = playerSettingsUiState.tunnelingEnabled,
                 useLibass = playerSettingsUiState.useLibass,
-                libassRenderType = playerSettingsUiState.libassRenderType,
+                libassRenderScale = playerSettingsUiState.libassRenderScale,
+                dataSaverEnabled = playerSettingsUiState.dataSaverEnabled,
+                canExitToParent = onExternalBack != null,
                 rememberLastProfileEnabled = profileSettingsState.rememberLastProfileEnabled,
                 selectedTheme = selectedTheme,
                 onThemeSelected = ThemeSettingsRepository::setTheme,
@@ -503,7 +512,6 @@ fun SettingsScreen(
                 onTestUpdateBannerClick = onTestUpdateBannerClick,
                 onCollectionsClick = onCollectionsClick,
                 onDownloadsClick = onDownloadsClick,
-                onWatchPartyClick = onWatchPartyClick,
             )
         }
             }
@@ -538,7 +546,9 @@ private fun MobileSettingsScreen(
     mapDV7ToHevc: Boolean,
     tunnelingEnabled: Boolean,
     useLibass: Boolean,
-    libassRenderType: String,
+    libassRenderScale: String,
+    dataSaverEnabled: Boolean,
+    canExitToParent: Boolean,
     rememberLastProfileEnabled: Boolean,
     selectedTheme: AppTheme,
     onThemeSelected: (AppTheme) -> Unit,
@@ -588,8 +598,13 @@ private fun MobileSettingsScreen(
 ) {
     val saveableStateHolder = rememberSaveableStateHolder()
     saveableStateHolder.SaveableStateProvider(page.name) {
+        if (page == SettingsPage.Community) {
+            SupportersContributorsPage(onBack = onNavigateBack, isTablet = isTabletLayout, topPadding = topChromePadding)
+            return@SaveableStateProvider
+        }
         var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
         var rootSearchVisible by rememberSaveable { mutableStateOf(false) }
+        var rootSearchFromIcon by remember { mutableStateOf(false) }
         var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
         val listState = rememberLazyListState()
         ScreenActivityEffect(listState) { active ->
@@ -638,6 +653,15 @@ private fun MobileSettingsScreen(
             }
         }
 
+        fun toggleSearch() {
+            settingsSearchQuery = ""
+            rootSearchFromIcon = !rootSearchVisible
+            rootSearchVisible = !rootSearchVisible
+            if (rootSearchVisible) hapticScope.launch { listState.scrollToItem(0) }
+        }
+
+        PlatformBackHandler(enabled = page == SettingsPage.Root && rootSearchVisible, onBack = ::toggleSearch)
+
         LaunchedEffect(rootSearchRevealAnimating) {
             if (rootSearchRevealAnimating) {
                 delay(SettingsSearchRevealAnimationMillis)
@@ -668,7 +692,8 @@ private fun MobileSettingsScreen(
                     NuvioScreenHeader(
                         title = stringResource(page.titleRes),
                         topPadding = topChromePadding,
-                        onBack = previousPage?.let { { onNavigateBack() } },
+                        onBack = if (previousPage != null || canExitToParent) ({ onNavigateBack() }) else null,
+                        actions = { if (page == SettingsPage.Root) SettingsTopActions(watchPartyAction(onWatchPartyClick), ::toggleSearch) },
                     )
                 }
             }
@@ -693,17 +718,18 @@ private fun MobileSettingsScreen(
                         isTablet = false,
                         showSearchField = rootSearchVisible,
                         animateSearchField = rootSearchRevealAnimating,
+                        focusSearchField = rootSearchFromIcon,
                         onQueryChange = { settingsSearchQuery = it },
                         onTargetClick = { openSearchTarget(it) },
                     )
                     if (settingsSearchQuery.isBlank()) {
+                        item(key = "settings-profile") { SettingsProfileHeader(onSwitchProfile, Modifier.padding(vertical = 8.dp)) }
                         settingsRootContent(
                             isTablet = false,
                             onPlaybackClick = { onPageChange(SettingsPage.Playback) },
                             onAppearanceClick = { onPageChange(SettingsPage.Appearance) },
                             onLayoutClick = { onPageChange(SettingsPage.Layout) },
                             onDownloadsClick = onDownloadsClick,
-                            onWatchPartyClick = onWatchPartyClick,
                             onAdvancedClick = { onPageChange(SettingsPage.Advanced) },
                             onNotificationsClick = { onPageChange(SettingsPage.Notifications) },
                             onContentDiscoveryClick = { onPageChange(SettingsPage.ContentDiscovery) },
@@ -715,7 +741,8 @@ private fun MobileSettingsScreen(
                             onCheckForUpdatesClick = onCheckForUpdatesClick,
                             onTestUpdateBannerClick = onTestUpdateBannerClick,
                             onAccountClick = onAccountClick,
-                            onSwitchProfileClick = onSwitchProfile,
+                            dataSaverEnabled = dataSaverEnabled,
+                            onDataSaverChanged = PlayerSettingsRepository::setDataSaverEnabled,
                             showNotificationsEntry = AppFeaturePolicy.notificationsEnabled,
                             showAboutPage = AppFeaturePolicy.aboutPageEnabled,
                         )
@@ -729,7 +756,7 @@ private fun MobileSettingsScreen(
                         aboutContent(isTablet = false, onCommunityClick = { onPageChange(SettingsPage.Community) })
                     }
                 }
-                SettingsPage.Community -> communityContent(isTablet = false)
+                SettingsPage.Community -> Unit
                 SettingsPage.PrivacyPolicy -> privacyPolicyContent(
                     isTablet = false,
                 )
@@ -766,7 +793,7 @@ private fun MobileSettingsScreen(
                     mapDV7ToHevc = mapDV7ToHevc,
                     tunnelingEnabled = tunnelingEnabled,
                     useLibass = useLibass,
-                    libassRenderType = libassRenderType,
+                    libassRenderScale = libassRenderScale,
                 )
                 SettingsPage.Streams -> streamsSettingsContent(
                     isTablet = false,
@@ -820,6 +847,8 @@ private fun MobileSettingsScreen(
                     blurNextUp = continueWatchingPreferencesUiState.blurNextUp,
                     showResumePromptOnLaunch = continueWatchingPreferencesUiState.showResumePromptOnLaunch,
                     sortMode = continueWatchingPreferencesUiState.sortMode,
+                    clickAction = continueWatchingPreferencesUiState.clickAction,
+                    showPremieres = continueWatchingPreferencesUiState.showPremieres,
                 )
                 SettingsPage.PosterCustomization -> posterCustomizationSettingsContent(
                     isTablet = false,
@@ -943,7 +972,9 @@ private fun TabletSettingsScreen(
     mapDV7ToHevc: Boolean,
     tunnelingEnabled: Boolean,
     useLibass: Boolean,
-    libassRenderType: String,
+    libassRenderScale: String,
+    dataSaverEnabled: Boolean,
+    canExitToParent: Boolean,
     rememberLastProfileEnabled: Boolean,
     selectedTheme: AppTheme,
     onThemeSelected: (AppTheme) -> Unit,
@@ -1030,6 +1061,7 @@ private fun TabletSettingsScreen(
                     maxLines = 1,
                     softWrap = false,
                 )
+                SettingsProfileHeader(onSwitchProfile, Modifier.padding(bottom = 20.dp))
                 SettingsCategory.entries.forEach { category ->
                     SettingsSidebarItem(
                         label = stringResource(category.labelRes),
@@ -1052,7 +1084,12 @@ private fun TabletSettingsScreen(
         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
             saveableStateHolder.SaveableStateProvider(page.name) {
                 var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
+                if (page == SettingsPage.Community) {
+                    SupportersContributorsPage(onBack = onNavigateBack, isTablet = true, topPadding = effectiveTopOffset)
+                    return@SaveableStateProvider
+                }
                 var rootSearchVisible by rememberSaveable { mutableStateOf(false) }
+                var rootSearchFromIcon by remember { mutableStateOf(false) }
                 var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
                 val hapticFeedback = LocalHapticFeedback.current
                 val hapticScope = rememberCoroutineScope()
@@ -1106,6 +1143,15 @@ private fun TabletSettingsScreen(
                         rootSearchRevealAnimating = false
                     }
                 }
+                fun toggleSearch() {
+                    settingsSearchQuery = ""
+                    rootSearchFromIcon = !rootSearchVisible
+                    rootSearchVisible = !rootSearchVisible
+                    if (rootSearchVisible) hapticScope.launch { listState.scrollToItem(0) }
+                }
+
+                PlatformBackHandler(enabled = page == SettingsPage.Root && rootSearchVisible, onBack = ::toggleSearch)
+
                 LaunchedEffect(scrollToTopRequests) {
                     scrollToTopRequests.collect {
                         listState.animateScrollToItem(0)
@@ -1148,8 +1194,9 @@ private fun TabletSettingsScreen(
                                     } else {
                                         stringResource(page.titleRes)
                                     },
-                                    showBack = previousPage != null,
-                                    onBack = { if (previousPage != null) onNavigateBack() },
+                                    showBack = previousPage != null || canExitToParent,
+                                    onBack = { onNavigateBack() },
+                                    actions = { if (page == SettingsPage.Root) SettingsTopActions(watchPartyAction(onWatchPartyClick), ::toggleSearch) },
                                 )
                             }
                         }
@@ -1161,6 +1208,7 @@ private fun TabletSettingsScreen(
                                     isTablet = true,
                                     showSearchField = rootSearchVisible,
                                     animateSearchField = rootSearchRevealAnimating,
+                                    focusSearchField = rootSearchFromIcon,
                                     onQueryChange = { settingsSearchQuery = it },
                                     onTargetClick = { openSearchTarget(it) },
                                 )
@@ -1171,7 +1219,6 @@ private fun TabletSettingsScreen(
                                         onAppearanceClick = { openInlinePage(SettingsPage.Appearance) },
                                         onLayoutClick = { openInlinePage(SettingsPage.Layout) },
                                         onDownloadsClick = onDownloadsClick,
-                                        onWatchPartyClick = onWatchPartyClick,
                                         onAdvancedClick = { openInlinePage(SettingsPage.Advanced) },
                                         onNotificationsClick = { openInlinePage(SettingsPage.Notifications) },
                                         onContentDiscoveryClick = { openInlinePage(SettingsPage.ContentDiscovery) },
@@ -1183,7 +1230,8 @@ private fun TabletSettingsScreen(
                                         onCheckForUpdatesClick = onCheckForUpdatesClick,
                                         onTestUpdateBannerClick = onTestUpdateBannerClick,
                                         onAccountClick = { openInlinePage(SettingsPage.Account) },
-                                        onSwitchProfileClick = onSwitchProfile,
+                                        dataSaverEnabled = dataSaverEnabled,
+                                        onDataSaverChanged = PlayerSettingsRepository::setDataSaverEnabled,
                                         showNotificationsEntry = AppFeaturePolicy.notificationsEnabled,
                                         showAccountSection = activeCategory == SettingsCategory.Account,
                                         showGeneralSection = activeCategory == SettingsCategory.General,
@@ -1201,7 +1249,7 @@ private fun TabletSettingsScreen(
                                     aboutContent(isTablet = true, onCommunityClick = { openInlinePage(SettingsPage.Community) })
                                 }
                             }
-                            SettingsPage.Community -> communityContent(isTablet = true)
+                            SettingsPage.Community -> Unit
                             SettingsPage.PrivacyPolicy -> privacyPolicyContent(
                                 isTablet = true,
                             )
@@ -1238,7 +1286,7 @@ private fun TabletSettingsScreen(
                                 mapDV7ToHevc = mapDV7ToHevc,
                                 tunnelingEnabled = tunnelingEnabled,
                                 useLibass = useLibass,
-                                libassRenderType = libassRenderType,
+                                libassRenderScale = libassRenderScale,
                             )
                             SettingsPage.Streams -> streamsSettingsContent(
                                 isTablet = true,
@@ -1292,6 +1340,8 @@ private fun TabletSettingsScreen(
                                 blurNextUp = continueWatchingPreferencesUiState.blurNextUp,
                                 showResumePromptOnLaunch = continueWatchingPreferencesUiState.showResumePromptOnLaunch,
                                 sortMode = continueWatchingPreferencesUiState.sortMode,
+                                clickAction = continueWatchingPreferencesUiState.clickAction,
+                                showPremieres = continueWatchingPreferencesUiState.showPremieres,
                             )
                             SettingsPage.PosterCustomization -> posterCustomizationSettingsContent(
                                 isTablet = true,
@@ -1361,4 +1411,11 @@ private fun TabletSettingsScreen(
             }
         }
     }
+}
+
+/** Null while Watch parties aren't available, which hides the button. */
+@Composable
+private fun watchPartyAction(onClick: (() -> Unit)?): (() -> Unit)? {
+    val available by PartyRepository.available.collectAsStateWithLifecycle()
+    return onClick?.takeIf { available }
 }

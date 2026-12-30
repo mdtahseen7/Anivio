@@ -11,6 +11,20 @@ internal fun isPluginRepositoryRefreshDue(
 ): Boolean = lastUpdatedEpochMs <= 0L ||
     nowEpochMs - lastUpdatedEpochMs >= PLUGIN_REPOSITORY_REFRESH_INTERVAL_MS
 
+/** Keep the user's positions while replacing provider metadata from a refreshed manifest. */
+internal fun mergeRefreshedScrapers(
+    existing: List<PluginScraper>,
+    repositoryUrl: String,
+    refreshed: List<PluginScraper>,
+): List<PluginScraper> {
+    val refreshedById = refreshed.associateBy(PluginScraper::id)
+    val previousIds = existing.filter { it.repositoryUrl == repositoryUrl }.mapTo(mutableSetOf(), PluginScraper::id)
+    val ordered = existing.mapNotNull { scraper ->
+        if (scraper.repositoryUrl == repositoryUrl) refreshedById[scraper.id] else scraper
+    }
+    return ordered + refreshed.filterNot { it.id in previousIds }
+}
+
 @Serializable
 data class PluginManifest(
     val name: String,
@@ -29,6 +43,7 @@ data class PluginManifestScraper(
     val filename: String,
     @SerialName("supportedTypes") val supportedTypes: List<String> = listOf("movie", "tv"),
     val enabled: Boolean = true,
+    /** Opt-in reader contract: getChapters(mangaId, title), getChapterImages(chapterId). */
     val manga: Boolean = false,
     val hasSettings: Boolean = false,
     val logo: String? = null,
@@ -39,6 +54,10 @@ data class PluginManifestScraper(
     @SerialName("supportedFormats") val supportedFormats: List<String>? = null,
     @SerialName("supportsExternalPlayer") val supportsExternalPlayer: Boolean? = null,
     val limited: Boolean? = null,
+    /** When true, this provider's site is behind a Cloudflare challenge the user must pre-solve. */
+    @SerialName("needsCaptcha") val needsCaptcha: Boolean? = null,
+    /** Host(s) to open in the challenge solver for this provider (e.g. ["animepahe.pw"]). */
+    @SerialName("domains") val domains: List<String>? = null,
 )
 
 data class PluginRepositoryItem(
@@ -67,14 +86,20 @@ data class PluginScraper(
     val logo: String? = null,
     val contentLanguage: List<String> = emptyList(),
     val formats: List<String>? = null,
+    val needsCaptcha: Boolean = false,
+    val domains: List<String> = emptyList(),
     val code: String,
+    val isInstalling: Boolean = false,
+    val downloadErrorMessage: String? = null,
 ) {
     fun supportsType(type: String): Boolean {
-        if (manga) return false
         val normalizedType = normalizePluginType(type)
         return supportedTypes.map { normalizePluginType(it) }.contains(normalizedType)
     }
 }
+
+data class MangaPluginChapter(val id: String, val number: String, val title: String? = null)
+data class MangaPluginPage(val url: String, val headers: Map<String, String> = emptyMap())
 
 data class PluginRuntimeResult(
     val title: String,
@@ -105,6 +130,30 @@ data class PluginsUiState(
     val groupStreamsByRepository: Boolean = false,
     val repositories: List<PluginRepositoryItem> = emptyList(),
     val scrapers: List<PluginScraper> = emptyList(),
+)
+
+@Serializable
+data class PluginSetupBackup(
+    val version: Int = 1,
+    val pluginsEnabled: Boolean = true,
+    val groupStreamsByRepository: Boolean = false,
+    val repositories: List<PluginRepositoryBackup> = emptyList(),
+    val scrapers: List<PluginScraperBackup> = emptyList(),
+)
+
+@Serializable
+data class PluginRepositoryBackup(
+    val manifestUrl: String,
+    val name: String = "",
+    val version: String? = null,
+)
+
+@Serializable
+data class PluginScraperBackup(
+    val id: String,
+    val repositoryUrl: String,
+    val enabled: Boolean,
+    val order: Int,
 )
 
 sealed interface AddPluginRepositoryResult {
@@ -146,6 +195,8 @@ internal data class StoredPluginScraper(
     val logo: String? = null,
     val contentLanguage: List<String> = emptyList(),
     val formats: List<String>? = null,
+    val needsCaptcha: Boolean = false,
+    val domains: List<String> = emptyList(),
     val code: String? = null,
 )
 
@@ -187,6 +238,8 @@ internal fun PluginScraper.toStoredPluginScraper(): StoredPluginScraper =
         logo = logo,
         contentLanguage = contentLanguage,
         formats = formats,
+        needsCaptcha = needsCaptcha,
+        domains = domains,
         code = null,
     )
 
@@ -206,15 +259,32 @@ internal fun StoredPluginScraper.restorePluginScraper(
             supportedTypes = supportedTypes,
             enabled = enabled,
             manifestEnabled = manifestEnabled,
-            manga = manga || officialPluginRepositoryFor(repositoryUrl) == OfficialPluginRepository.Manga,
+            manga = manga,
             hasSettings = hasSettings,
             logo = logo,
             contentLanguage = contentLanguage,
             formats = formats,
+            needsCaptcha = needsCaptcha,
+            domains = domains,
             code = resolvedCode,
         ),
         requiresMigration = code != null,
     )
+}
+
+/**
+ * The `mediaType` argument for a plugin's `getStreams`. Episodes are "tv", except for plugins written
+ * against the Stremio names, which declare "series" and expect to receive it.
+ */
+internal fun pluginCallMediaType(
+    mediaType: String,
+    supportedTypes: List<String>,
+    season: Int?,
+    episode: Int?,
+): String {
+    val normalized = normalizePluginType(mediaType)
+    val declaresSeries = supportedTypes.any { it.equals("series", ignoreCase = true) }
+    return if (normalized == "tv" && season != null && episode != null && declaresSeries) "series" else normalized
 }
 
 internal fun normalizePluginType(value: String): String =

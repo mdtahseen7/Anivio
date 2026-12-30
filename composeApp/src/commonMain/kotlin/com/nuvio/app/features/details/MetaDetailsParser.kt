@@ -43,6 +43,7 @@ internal object MetaDetailsParser {
             lastAirDate = meta.string("lastAirDate"),
             status = meta.string("status"),
             imdbRating = meta.string("imdbRating"),
+            ratingSource = addonRatingSource(meta.requiredString("id")),
             ageRating = meta.ageRating(),
             runtime = meta.string("runtime"),
             genres = meta.stringList("genres"),
@@ -252,6 +253,8 @@ internal object MetaDetailsParser {
                 runtime = parseRuntimeMinutes((video["runtime"] as? JsonPrimitive)?.contentOrNull),
                 rating = video.string("rating")?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 },
                 streams = video.embeddedStreams(),
+                hasDub = video.boolean("hasDub") ?: video.boolean("isDub"),
+                hasSub = video.boolean("hasSub") ?: video.boolean("isSub"),
             )
         }
 

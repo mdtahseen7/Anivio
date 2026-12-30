@@ -15,18 +15,20 @@ actual object ThemeSettingsStorage {
     private const val customThemeColorsKey = "custom_theme_colors"
     private const val amoledEnabledKey = "amoled_enabled"
     private const val liquidGlassNativeTabBarEnabledKey = "liquid_glass_native_tab_bar_enabled"
-    private const val desktopNavigationLayoutKey = "desktop_navigation_layout"
     private const val selectedAppLanguageKey = "selected_app_language"
     private const val navBarStyleKey = "nav_bar_style"
     private const val navBarGlowEnabledKey = "nav_bar_glow_enabled"
+    private const val incognitoModeEnabledKey = "incognito_mode_enabled"
+    private const val homeTopBarEnabledKey = "home_top_bar_enabled"
+    private const val homeTopBarStyleKey = "home_top_bar_style"
     private val profileScopedSyncKeys = listOf(
         selectedThemeKey,
         customThemeColorsKey,
         amoledEnabledKey,
         navBarGlowEnabledKey,
         liquidGlassNativeTabBarEnabledKey,
-        desktopNavigationLayoutKey,
         navBarStyleKey,
+        homeTopBarStyleKey,
     )
 
     actual fun loadSelectedTheme(): String? =
@@ -71,6 +73,32 @@ actual object ThemeSettingsStorage {
         NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = ProfileScopedKey.of(navBarGlowEnabledKey))
     }
 
+    actual fun loadIncognitoModeEnabled(): Boolean? {
+        val defaults = NSUserDefaults.standardUserDefaults
+        return if (defaults.objectForKey(incognitoModeEnabledKey) != null) {
+            defaults.boolForKey(incognitoModeEnabledKey)
+        } else {
+            null
+        }
+    }
+
+    actual fun saveIncognitoModeEnabled(enabled: Boolean) {
+        NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = incognitoModeEnabledKey)
+    }
+
+    actual fun loadHomeTopBarEnabled(): Boolean? {
+        val defaults = NSUserDefaults.standardUserDefaults
+        return if (defaults.objectForKey(homeTopBarEnabledKey) != null) {
+            defaults.boolForKey(homeTopBarEnabledKey)
+        } else {
+            null
+        }
+    }
+
+    actual fun saveHomeTopBarEnabled(enabled: Boolean) {
+        NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = homeTopBarEnabledKey)
+    }
+
     actual fun loadLiquidGlassNativeTabBarEnabled(): Boolean? {
         val defaults = NSUserDefaults.standardUserDefaults
         val key = ProfileScopedKey.of(liquidGlassNativeTabBarEnabledKey)
@@ -85,16 +113,6 @@ actual object ThemeSettingsStorage {
         NSUserDefaults.standardUserDefaults.setBool(
             enabled,
             forKey = ProfileScopedKey.of(liquidGlassNativeTabBarEnabledKey),
-        )
-    }
-
-    actual fun loadDesktopNavigationLayout(): String? =
-        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(desktopNavigationLayoutKey))
-
-    actual fun saveDesktopNavigationLayout(layoutName: String) {
-        NSUserDefaults.standardUserDefaults.setObject(
-            layoutName,
-            forKey = ProfileScopedKey.of(desktopNavigationLayoutKey),
         )
     }
 
@@ -127,21 +145,18 @@ actual object ThemeSettingsStorage {
         NSUserDefaults.standardUserDefaults.synchronize()
     }
 
-    actual fun loadIncognitoModeEnabled(): Boolean? {
-        val key = ProfileScopedKey.of("incognito_mode_enabled")
-        val defaults = NSUserDefaults.standardUserDefaults
-        return if (defaults.objectForKey(key) == null) null else defaults.boolForKey(key)
-    }
-
-    actual fun saveIncognitoModeEnabled(enabled: Boolean) {
-        NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = ProfileScopedKey.of("incognito_mode_enabled"))
-    }
-
     actual fun loadNavBarStyle(): String? =
         NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(navBarStyleKey))
 
     actual fun saveNavBarStyle(styleKey: String) {
         NSUserDefaults.standardUserDefaults.setObject(styleKey, forKey = ProfileScopedKey.of(navBarStyleKey))
+    }
+
+    actual fun loadHomeTopBarStyle(): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(homeTopBarStyleKey))
+
+    actual fun saveHomeTopBarStyle(styleKey: String) {
+        NSUserDefaults.standardUserDefaults.setObject(styleKey, forKey = ProfileScopedKey.of(homeTopBarStyleKey))
     }
 
     actual fun exportToSyncPayload(): JsonObject = buildJsonObject {
@@ -150,8 +165,8 @@ actual object ThemeSettingsStorage {
         loadNavBarGlowEnabled()?.let { put(navBarGlowEnabledKey, encodeSyncBoolean(it)) }
         loadAmoledEnabled()?.let { put(amoledEnabledKey, encodeSyncBoolean(it)) }
         loadLiquidGlassNativeTabBarEnabled()?.let { put(liquidGlassNativeTabBarEnabledKey, encodeSyncBoolean(it)) }
-        loadDesktopNavigationLayout()?.let { put(desktopNavigationLayoutKey, encodeSyncString(it)) }
         loadNavBarStyle()?.let { put(navBarStyleKey, encodeSyncString(it)) }
+        loadHomeTopBarStyle()?.let { put(homeTopBarStyleKey, encodeSyncString(it)) }
     }
 
     actual fun replaceFromSyncPayload(payload: JsonObject) {
@@ -164,8 +179,8 @@ actual object ThemeSettingsStorage {
         payload.decodeSyncBoolean(navBarGlowEnabledKey)?.let(::saveNavBarGlowEnabled)
         payload.decodeSyncBoolean(amoledEnabledKey)?.let(::saveAmoledEnabled)
         payload.decodeSyncBoolean(liquidGlassNativeTabBarEnabledKey)?.let(::saveLiquidGlassNativeTabBarEnabled)
-        payload.decodeSyncString(desktopNavigationLayoutKey)?.let(::saveDesktopNavigationLayout)
         payload.decodeSyncString(navBarStyleKey)?.let(::saveNavBarStyle)
+        payload.decodeSyncString(homeTopBarStyleKey)?.let(::saveHomeTopBarStyle)
         applySelectedAppLanguage(loadSelectedAppLanguage() ?: AppLanguage.DEVICE.code)
     }
 }

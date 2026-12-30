@@ -58,6 +58,7 @@ import nuvio.composeapp.generated.resources.compose_player_subtitles
 import nuvio.composeapp.generated.resources.settings_playback_option_forced
 import nuvio.composeapp.generated.resources.subtitle_language_unknown
 import org.jetbrains.compose.resources.stringResource
+import nuvio.composeapp.generated.resources.subtitle_customize_ass
 
 @Composable
 fun SubtitleModal(
@@ -67,6 +68,7 @@ fun SubtitleModal(
     addonSubtitles: List<AddonSubtitle>,
     selectedAddonSubtitleId: String?,
     isLoadingAddonSubtitles: Boolean,
+    addonSubtitleSearchError: String?,
     preferredSubtitleLanguage: String,
     secondaryPreferredSubtitleLanguage: String?,
     subtitleStyle: SubtitleStyleState,
@@ -84,6 +86,7 @@ fun SubtitleModal(
     onAutoSyncReload: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    supportsAssStyleCustomization: Boolean = false,
 ) {
     val effectiveSelectedAddonSubtitle = selectedAddonSubtitle
         ?: addonSubtitles.findSelectedAddon(selectedAddonSubtitleId)
@@ -99,6 +102,8 @@ fun SubtitleModal(
     )
     val subtitleStructureKey = subtitleTracksStructureKey(subtitleTracks)
     val addonStructureKey = addonSubtitlesStructureKey(addonSubtitles)
+    var manualSearch by remember(visible) { mutableStateOf(false) }
+    var showSearchResults by remember(visible) { mutableStateOf(false) }
     val languageItems = remember(
         subtitleStructureKey,
         addonStructureKey,
@@ -106,13 +111,14 @@ fun SubtitleModal(
         secondaryPreferredSubtitleLanguage,
         subtitleStyle.showOnlyPreferredLanguages,
         playbackLanguageKey,
+        manualSearch,
     ) {
         buildSubtitleLanguageItems(
             subtitleTracks = subtitleTracks,
             addonSubtitles = addonSubtitles,
             preferredLanguage = preferredSubtitleLanguage,
             secondaryPreferredLanguage = secondaryPreferredSubtitleLanguage,
-            showOnlyPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages,
+            showOnlyPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages && !manualSearch,
             selectedLanguageKey = playbackLanguageKey,
         )
     }
@@ -162,6 +168,20 @@ fun SubtitleModal(
         }
     }
 
+    LaunchedEffect(showSearchResults, isLoadingAddonSubtitles, addonSubtitles, languageItems) {
+        if (!showSearchResults || isLoadingAddonSubtitles) return@LaunchedEffect
+        showSearchResults = false
+        val resultLanguages = addonSubtitles.mapTo(mutableSetOf()) { subtitleLanguageKey(it.language) }
+        if (activeLanguageKey !in resultLanguages) {
+            val resultLanguageIndex = languageItems.indexOfFirst { it.key in resultLanguages }
+            if (resultLanguageIndex >= 0) {
+                activeLanguageKey = languageItems[resultLanguageIndex].key
+                pendingOptionId = null
+                languageListState.scrollItemIntoViewIfNeeded(resultLanguageIndex)
+            }
+        }
+    }
+
     PlayerOverlayScaffold(
         visible = visible,
         onDismiss = onDismiss,
@@ -201,6 +221,7 @@ fun SubtitleModal(
                                     item = item,
                                     selected = item.key == activeLanguageKey,
                                     onClick = {
+                                        showSearchResults = false
                                         activeLanguageKey = item.key
                                         val availableOptions = buildSubtitleSelectionOptions(
                                             item.key,
@@ -223,38 +244,32 @@ fun SubtitleModal(
                         title = stringResource(Res.string.compose_player_subtitles),
                         width = 300.dp,
                     ) {
+                        if (isLoadingAddonSubtitles) {
+                            PlayerModalLoading(modifier = Modifier.padding(vertical = 8.dp))
+                        } else {
+                            SubtitleRailEmptyState(
+                                text = stringResource(Res.string.compose_player_fetch_subtitles),
+                                onClick = {
+                                    manualSearch = true
+                                    showSearchResults = true
+                                    onFetchAddonSubtitles()
+                                },
+                            )
+                        }
+                        if (manualSearch && addonSubtitleSearchError != null && !isLoadingAddonSubtitles) {
+                            SubtitleRailEmptyState(text = addonSubtitleSearchError)
+                        }
                         when {
                             options.isEmpty() -> {
-                                when (
-                                    subtitleOptionsRailEmptyContent(
-                                        selectedLanguageKey = activeLanguageKey,
-                                        hasAvailableLanguages = languageItems.size > 1,
-                                        isLoadingAddonSubtitles = isLoadingAddonSubtitles,
-                                    )
-                                ) {
-                                    SubtitleOptionsRailEmptyContent.NONE -> {
-                                        SubtitleRailEmptyState(
-                                            text = stringResource(Res.string.compose_player_none),
-                                        )
-                                    }
-
-                                    SubtitleOptionsRailEmptyContent.LOADING -> {
-                                        PlayerModalLoading(modifier = Modifier.padding(vertical = 24.dp))
-                                    }
-
-                                    SubtitleOptionsRailEmptyContent.FETCH -> {
-                                        SubtitleRailEmptyState(
-                                            text = stringResource(Res.string.compose_player_fetch_subtitles),
-                                            onClick = onFetchAddonSubtitles,
-                                        )
-                                    }
+                                if (activeLanguageKey == SubtitleOffLanguageKey && languageItems.size > 1) {
+                                    SubtitleRailEmptyState(text = stringResource(Res.string.compose_player_none))
                                 }
                             }
 
                             else -> {
                                 LazyColumn(
                                     state = optionsListState,
-                                    modifier = Modifier.heightIn(max = railMaxHeight),
+                                    modifier = Modifier.heightIn(max = (railMaxHeight - 54.dp).coerceAtLeast(60.dp)),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                     contentPadding = PaddingValues(vertical = 8.dp),
                                 ) {
@@ -264,6 +279,7 @@ fun SubtitleModal(
                                             option = option,
                                             selected = option.id == selectedOptionId,
                                             onClick = {
+                                                showSearchResults = false
                                                 pendingOptionId = option.id
                                                 when (option) {
                                                     is SubtitleSelectionOption.BuiltIn -> {
@@ -296,6 +312,13 @@ fun SubtitleModal(
                                     .heightIn(max = railMaxHeight)
                                     .verticalScroll(rememberScrollState()),
                             ) {
+                                if (supportsAssStyleCustomization) {
+                                    Text(
+                                        text = stringResource(Res.string.subtitle_customize_ass),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.nuvio.colors.textPrimary,
+                                    )
+                                }
                                 SubtitleStylePanel(
                                     style = subtitleStyle,
                                     subtitleDelayMs = subtitleDelayMs,
@@ -398,6 +421,10 @@ private fun SubtitleOptionRow(
     onClick: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
+    val formatBadge = when (option) {
+        is SubtitleSelectionOption.BuiltIn -> option.track.formatBadge
+        is SubtitleSelectionOption.Addon -> option.subtitle.formatBadge
+    }
     val sourceLabel: String
     val title: String
     val metadata: String?
@@ -438,7 +465,10 @@ private fun SubtitleOptionRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            SubtitleSourceChip(label = sourceLabel, selected = selected)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SubtitleSourceChip(label = sourceLabel, selected = selected)
+                formatBadge?.let { SubtitleSourceChip(label = it.label, selected = selected) }
+            }
             Text(
                 text = title,
                 color = if (selected) tokens.colors.onAccent else Color.White,

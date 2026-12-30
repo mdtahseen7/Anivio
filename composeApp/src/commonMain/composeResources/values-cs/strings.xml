@@ -307,7 +307,7 @@
     <string name="collections_pinned">Připnuté</string>
     <string name="collections_tab_all">Vše</string>
     <string name="collections_your_collections">Vaše sbírky</string>
-    <string name="compose_about_made_with">Made with ❤️ by Md Tahseen Hussain</string>
+    <string name="compose_about_made_with">Made with ❤️ by Stella</string>
     <string name="compose_about_version_format">Verze %1$s (%2$s)</string>
     <string name="compose_action_off">Vyp</string>
     <string name="compose_action_on">Zap</string>
@@ -909,12 +909,6 @@
     <string name="settings_playback_regex_preset_quality_4k_remux">4K / Remux</string>
     <string name="settings_playback_regex_preset_quality_720p_smaller">720p / Menší</string>
     <string name="settings_playback_regex_preset_web_sources">WEB Zdroje</string>
-    <string name="settings_playback_render_type">Režim vykreslování Libass</string>
-    <string name="settings_playback_render_type_cues">Standardní ukazatele</string>
-    <string name="settings_playback_render_type_effects_canvas">Efektové plátno (Canvas)</string>
-    <string name="settings_playback_render_type_effects_opengl">Efektové OpenGL</string>
-    <string name="settings_playback_render_type_overlay_canvas">Překryvné plátno (Canvas)</string>
-    <string name="settings_playback_render_type_overlay_opengl">Překryvné OpenGL (Doporučeno)</string>
     <string name="settings_playback_reuse_last_link">Použít poslední odkaz znovu</string>
     <string name="settings_playback_reuse_last_link_description">Automaticky přehrát váš poslední funkční stream pro tento stejný film/epizodu, pokud je mezipaměť stále platná.</string>
     <string name="settings_playback_secondary_audio_language">Sekundární jazyk zvuku</string>
@@ -1650,7 +1644,6 @@
     <string name="settings_debrid_size_range">Rozsah velikosti</string>
     <string name="settings_debrid_size_range_desc">Filtrovat výsledky podle velikosti souboru.</string>
     <!-- Debrid misc -->
-    <string name="settings_debrid_learn_more">Zjistit více</string>
     <string name="settings_debrid_template_default_format">Výchozí formát</string>
     <string name="settings_debrid_template_original_format">Původní formát</string>
     <string name="settings_debrid_release_groups_hint">Zadejte jednu skupinu na každý řádek.</string>

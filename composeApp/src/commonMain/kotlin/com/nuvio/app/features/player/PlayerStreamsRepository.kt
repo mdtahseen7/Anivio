@@ -37,6 +37,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
@@ -147,6 +148,61 @@ object PlayerStreamsRepository {
         }
     }
 
+    /** Asks one provider for its links, without touching what the player shows. */
+    suspend fun findStreamsOf(
+        providerId: String,
+        type: String,
+        videoId: String,
+        season: Int?,
+        episode: Int?,
+    ): List<StreamItem> {
+        if (providerId.startsWith("addon:")) {
+            AddonRepository.initialize()
+            // Right after a start in the background, the add-ons are still loading.
+            AddonRepository.uiState.first { state ->
+                state.addons.none { it.isRefreshing } ||
+                    state.addons.any { it.manifest != null && providerId.endsWith(":${it.manifestUrl}") }
+            }
+        }
+        val state = MutableStateFlow(StreamsUiState())
+        var job: Job? = null
+        try {
+            fetchStreams(
+                type = type,
+                videoId = videoId,
+                season = season,
+                episode = episode,
+                forceRefresh = true,
+                stateFlow = state,
+                requestKeyHolder = { null },
+                setRequestKey = {},
+                jobHolder = { null },
+                setJob = { job = it },
+                onlyProviderId = providerId,
+                panelName = "refresh",
+            )
+            return state.first { !it.isAnyLoading }.groups.flatMap { it.streams }
+        } finally {
+            job?.cancel()
+        }
+    }
+
+    /**
+     * Ends an unfinished source search but keeps what it found. The search starts over the next time
+     * it's asked for. A finished search is left alone, so its results can be reused.
+     */
+    fun stopSourceSearch() {
+        if (!_sourceState.value.isAnyLoading) return
+        sourceJob?.cancel()
+        sourceRequestKey = null
+        _sourceState.update { current ->
+            current.copy(
+                groups = current.groups.map { it.copy(isLoading = false) },
+                isAnyLoading = false,
+            )
+        }
+    }
+
     fun selectSourceFilter(addonId: String?) {
         _sourceState.update { it.copy(selectedFilter = addonId) }
     }
@@ -182,6 +238,7 @@ object PlayerStreamsRepository {
         setRequestKey: (String?) -> Unit,
         jobHolder: () -> Job?,
         setJob: (Job) -> Unit,
+        onlyProviderId: String? = null,
     ) {
         val pluginUiState = if (AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.initialize()
@@ -240,8 +297,9 @@ object PlayerStreamsRepository {
         }
         val pluginProviderGroups = pluginScrapers.toPluginProviderGroups(
             repositories = pluginUiState.repositories,
-            groupByRepository = pluginUiState.groupStreamsByRepository,
-        )
+            // A single provider is looked up by the id it had, whatever the setting is now.
+            groupByRepository = onlyProviderId?.startsWith("plugin-repo:") ?: pluginUiState.groupStreamsByRepository,
+        ).filter { onlyProviderId == null || it.addonId == onlyProviderId }
 
         if (installedAddons.isEmpty() && pluginProviderGroups.isEmpty()) {
             stateFlow.value = StreamsUiState(
@@ -269,6 +327,7 @@ object PlayerStreamsRepository {
                     manifest = manifest,
                 )
             }
+            .filter { onlyProviderId == null || it.addonId == onlyProviderId }
 
         if (streamAddons.isEmpty() && pluginProviderGroups.isEmpty()) {
             stateFlow.value = StreamsUiState(

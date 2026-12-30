@@ -1,8 +1,8 @@
 package com.nuvio.app.features.streams
 
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,12 +31,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -44,18 +44,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
+import coil3.compose.AsyncImage
+import com.kmpalette.extensions.painter.rememberPainterDominantColorState
 import com.nuvio.app.core.ui.DesktopBackdropVerticalBias
+import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.StandardDesktopViewportAspectRatio
 import com.nuvio.app.core.ui.StreamResultsWideArtworkAspectRatio
-import com.nuvio.app.core.ui.expandingWideArtworkWidthDp
 import com.nuvio.app.core.ui.dominantBackdropBlendColor
+import com.nuvio.app.core.ui.expandingWideArtworkWidthDp
 import com.nuvio.app.core.ui.nuvioDesktopDragScroll
-import com.kmpalette.extensions.painter.rememberPainterDominantColorState
 import com.nuvio.app.core.ui.platformPhysicalTopInset
 import com.nuvio.app.core.ui.shimmer
-import com.nuvio.app.isIos
 import com.nuvio.app.isDesktop
+import com.nuvio.app.isIos
 import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
@@ -70,21 +71,19 @@ internal fun TabletStreamsLayout(
     logo: String?,
     poster: String?,
     background: String?,
-    episodeThumbnail: String?,
     seasonNumber: Int?,
     episodeNumber: Int?,
     episodeTitle: String?,
     uiState: StreamsUiState,
-    debridEnabled: Boolean,
-    appendInstantServiceToDefaultName: Boolean,
+    badges: StreamBadgeSettingsUiState,
+    appendInstantService: Boolean,
+    shared: SharedStream?,
+    actions: StreamPickerActions,
     resumePositionMs: Long?,
     resumeProgressFraction: Float?,
-    dominantColorEnabled: Boolean,
-    onSetupSources: (() -> Unit)?,
-    onStreamSelected: (stream: StreamItem, resumePositionMs: Long?, resumeProgressFraction: Float?) -> Unit,
-    onStreamLongPress: (StreamItem) -> Unit,
-    onStreamSecondaryClick: (StreamItem, Offset) -> Unit,
     onRefresh: () -> Unit,
+    onSetupSources: (() -> Unit)?,
+    dominantColorEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
     if (!isDesktop) {
@@ -94,18 +93,16 @@ internal fun TabletStreamsLayout(
             logo = logo,
             poster = poster,
             background = background,
-            episodeThumbnail = episodeThumbnail,
             seasonNumber = seasonNumber,
             episodeNumber = episodeNumber,
             episodeTitle = episodeTitle,
             uiState = uiState,
-            debridEnabled = debridEnabled,
-            appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
+            badges = badges,
+            appendInstantService = appendInstantService,
+            shared = shared,
+            actions = actions,
             resumePositionMs = resumePositionMs,
             resumeProgressFraction = resumeProgressFraction,
-            onStreamSelected = onStreamSelected,
-            onStreamLongPress = onStreamLongPress,
-            onStreamSecondaryClick = onStreamSecondaryClick,
             onRefresh = onRefresh,
             onSetupSources = onSetupSources,
             modifier = modifier,
@@ -279,17 +276,14 @@ internal fun TabletStreamsLayout(
                         modifier = Modifier.padding(bottom = 4.dp),
                     )
 
-                    StreamList(
+                    StreamPickerList(
                         uiState = uiState,
-                        debridEnabled = debridEnabled,
-                        appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
-                        onStreamSelected = onStreamSelected,
-                        onStreamLongPress = onStreamLongPress,
-                        onStreamSecondaryClick = onStreamSecondaryClick,
-                        resumePositionMs = resumePositionMs,
-                        resumeProgressFraction = resumeProgressFraction,
-                        modifier = Modifier.weight(1f),
+                        badges = badges,
+                        appendInstantService = appendInstantService,
+                        shared = shared,
+                        actions = actions,
                         onSetupSources = onSetupSources,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -304,18 +298,16 @@ private fun LegacyTabletStreamsLayout(
     logo: String?,
     poster: String?,
     background: String?,
-    episodeThumbnail: String?,
     seasonNumber: Int?,
     episodeNumber: Int?,
     episodeTitle: String?,
     uiState: StreamsUiState,
-    debridEnabled: Boolean,
-    appendInstantServiceToDefaultName: Boolean,
+    badges: StreamBadgeSettingsUiState,
+    appendInstantService: Boolean,
+    shared: SharedStream?,
+    actions: StreamPickerActions,
     resumePositionMs: Long?,
     resumeProgressFraction: Float?,
-    onStreamSelected: (stream: StreamItem, resumePositionMs: Long?, resumeProgressFraction: Float?) -> Unit,
-    onStreamLongPress: (StreamItem) -> Unit,
-    onStreamSecondaryClick: (StreamItem, Offset) -> Unit,
     onRefresh: () -> Unit,
     onSetupSources: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -415,7 +407,7 @@ private fun LegacyTabletStreamsLayout(
                     .weight(0.6f)
                     .fillMaxHeight()
                     .padding(
-                        top = if (isIos) platformPhysicalTopInset() + 60.dp else 60.dp,
+                        top = if (isIos) 20.dp else 60.dp,
                         end = 12.dp,
                         bottom = 12.dp,
                     ),
@@ -439,7 +431,7 @@ private fun LegacyTabletStreamsLayout(
                             ResumeBanner(
                                 positionMs = resumePositionMs,
                                 progressFraction = resumeProgressFraction,
-                                modifier = Modifier.padding(bottom = 8.dp),
+                                modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp),
                             )
                         }
 
@@ -455,17 +447,14 @@ private fun LegacyTabletStreamsLayout(
                             modifier = Modifier.padding(bottom = 4.dp),
                         )
 
-                        StreamList(
+                        StreamPickerList(
                             uiState = uiState,
-                            debridEnabled = debridEnabled,
-                            appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
-                            onStreamSelected = onStreamSelected,
-                            onStreamLongPress = onStreamLongPress,
-                            onStreamSecondaryClick = onStreamSecondaryClick,
-                            resumePositionMs = resumePositionMs,
-                            resumeProgressFraction = resumeProgressFraction,
-                            modifier = Modifier.weight(1f),
+                            badges = badges,
+                            appendInstantService = appendInstantService,
+                            shared = shared,
+                            actions = actions,
                             onSetupSources = onSetupSources,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }

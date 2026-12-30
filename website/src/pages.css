@@ -1,0 +1,145 @@
+/* Shared interior pages. Keep the editorial type on headings only. */
+.topbar nav a[aria-current="page"] { color:var(--accent) }
+.inner-page > .section { padding-block:clamp(40px,6vw,88px) }
+.inner-page h1 {
+  font-size:clamp(36px,4.25vw,60px);
+  line-height:1.08;
+  margin:0 0 24px;
+  text-wrap:balance;
+  overflow-wrap:anywhere;
+}
+.inner-page .eyebrow,.inner-page .account-label {
+  font-size:14px;letter-spacing:0;text-transform:none;margin:0 0 12px;
+}
+.inner-page :is(.button,.field > span,.check-field,.text-link,.forgot,.message,.auth-switch,.danger-text) {
+  font-size:14px;
+}
+.inner-page .button { min-height:44px; padding:12px 20px; font-weight:600 }
+.inner-page .button.small { padding:8px 16px }
+.inner-page .button.danger {background:#ae3b2b}
+.inner-page input:not([type="checkbox"]):not([type="color"]),.inner-page select,.inner-page textarea {
+  font-size:16px; min-width:0; min-height:48px; padding:12px 16px;
+  border-color:color-mix(in srgb,var(--text) 20%,transparent);
+}
+.inner-page input::placeholder,.inner-page textarea::placeholder {color:var(--muted)}
+.inner-page .field {gap:8px;margin-bottom:20px}
+.inner-page :is(.surface-heading,.surface,.release-notes,.empty,.auth-card) p,
+.inner-page .faq-list p,.inner-page .prose :is(p,ol) {font-size:16px;line-height:1.65}
+.inner-page .surface {padding:clamp(16px,2.5vw,32px)}
+.inner-page .surface-heading {gap:16px;margin-bottom:24px}
+.inner-page .surface-heading p {margin:0}
+.inner-page .surface-heading .field {margin:0}
+.inner-page .surface-heading > div,.inner-page .card-actions {min-width:0}
+.inner-page .narrow > p {margin-bottom:24px}
+.inner-page .narrow > .surface {margin-top:32px}
+.inner-page .message:not(.error),.inner-page .connection.connected {
+  background:color-mix(in srgb,var(--accent) 7%,var(--surface));
+  border-color:color-mix(in srgb,var(--accent) 25%,transparent);
+}
+.inner-page .cover-search {align-items:stretch;margin:24px 0 32px}
+.cover-search .search-field {margin:0;min-width:0;background:var(--surface)}
+.cover-search .search-field:focus-within {outline:2px solid var(--accent)}
+.cover-search input:focus-visible {outline:none}
+.inner-page .cover-card h2,.inner-page .community-card h2 {font-size:22px;overflow-wrap:anywhere}
+.inner-page .release-notes {font-size:16px;overflow-wrap:anywhere}
+.inner-page .release-card .eyebrow {color:var(--accent)}
+.inner-page .release-card h2 {font-size:clamp(24px,2vw,32px)}
+
+/* Guides, questions and policies */
+.reference-page {
+  display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr);
+  gap:clamp(40px,6vw,96px);align-items:start;
+}
+.reference-page .page-heading {position:sticky;top:116px}
+.page-heading nav {display:flex;flex-wrap:wrap;gap:0 24px}
+.page-heading nav a {
+  display:inline-flex;align-items:center;gap:8px;min-height:44px;
+  color:var(--muted);font-size:15px;
+}
+.page-heading nav a:hover,.inner-page .prose a:not(.button) {color:var(--accent)}
+.reference-page .prose {min-width:0;overflow-wrap:anywhere}
+.reference-page .prose > :first-child {margin-top:0}
+.reference-page .prose > h2 {font-size:26px;margin:32px 0 12px}
+.reference-page .doc-step {
+  display:grid;grid-template-columns:40px 1fr;gap:16px;padding:24px 0;
+}
+.reference-page .doc-step:first-of-type,.reference-page .faq-list {border-top:1px solid var(--line)}
+.reference-page .doc-step > span {
+  padding:0;display:grid;place-items:center;align-self:start;
+  background:var(--raised);border-radius:50%;height:40px;
+  font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;
+}
+.reference-page .doc-step h2 {margin:4px 0 8px;font-size:24px;line-height:32px}
+.reference-page .doc-step p,.reference-page .doc-step:last-child {margin:0}
+.reference-page .faq-list details {padding:0}
+.reference-page summary {padding:24px 0;font-weight:500;line-height:1.45;list-style:none}
+.reference-page summary:focus-visible {outline:2px solid var(--accent)}
+.reference-page details[open] summary,.reference-page summary:hover {color:var(--accent)}
+.reference-page .faq-list p {margin:0;padding:0 32px 24px 0}
+
+/* Account and profile controls */
+.inner-page .auth-layout {padding-block:clamp(32px,6vw,88px);gap:clamp(32px,6vw,88px)}
+.inner-page .auth-story > p {font-size:17px;max-width:38ch;margin:24px 0 32px}
+.inner-page .auth-benefits {font-size:16px;gap:16px}
+.inner-page .auth-card {border-radius:24px;padding:clamp(20px,3vw,40px)}
+.inner-page .auth-card h2 {margin-top:24px;font-size:32px}
+.inner-page .auth-card .fine-print {font-size:13px}
+.inner-page .auth-card .auth-switch {font-size:14px}
+.inner-page .dashboard-heading {margin-bottom:32px}
+.inner-page .dashboard-heading h1 {font-size:clamp(32px,3.2vw,48px);margin-bottom:8px}
+.inner-page .dashboard-heading .eyebrow {margin-bottom:8px;color:var(--accent)}
+.inner-page .dashboard-heading p,.inner-page .welcome-card p {font-size:15px}
+.dashboard-sidebar nav a,.dashboard .sign-out {
+  font-size:14px;gap:12px;padding:12px;min-height:44px;
+}
+.dashboard-sidebar nav a:hover,.dashboard .sign-out:hover {background:var(--soft);color:var(--text)}
+.dashboard-sidebar nav a.active {background:var(--raised);color:var(--accent)}
+.dashboard .welcome-card {padding:clamp(20px,3vw,40px)}
+.dashboard .welcome-card > div:first-child {font-size:14px;min-width:0}
+.dashboard .welcome-card h2 {margin:12px 0 4px}
+.dashboard .welcome-backdrop {opacity:.65}
+.dashboard .welcome-profile {flex-shrink:0}
+.dashboard .welcome-profile small {font-size:13px}
+.dashboard :is(.setting-row b,.source-row b,.media-row b,.profile-switch-button) {font-size:15px}
+.dashboard :is(.quick-card p,.info-strip p,.setting-row small,.source-row small,.surface p,.pill-tabs button,.media-row small) {
+  font-size:14px;line-height:1.5
+}
+[data-theme="light"] .inner-page .danger-text {color:#a63e2b!important}
+@media(min-width:1100px) {
+  .dashboard {grid-template-columns:248px minmax(0,1fr);gap:40px;margin-top:48px}
+}
+@media(max-width:900px) {
+  .reference-page {grid-template-columns:minmax(0,1fr);gap:24px}
+  .reference-page .page-heading {position:static}
+  .reference-page .page-title {margin-bottom:12px}
+  .inner-page .page-heading nav {gap:0 16px}
+  .inner-page .surface-heading {flex-wrap:wrap}
+}
+@media(max-width:600px) {
+  .inner-page .cover-search {gap:8px}
+  .cover-search .button svg {display:none}
+  .inner-page .cover-search button {padding-inline:16px}
+  .inner-page .cover-search input {padding-inline:8px}
+  .reference-page .doc-step {gap:12px}
+  .reference-page .doc-step h2 {font-size:21px}
+  .reference-page .faq-list p {padding-right:0}
+  .inner-page .dashboard {margin-top:24px}
+  .dashboard .welcome-profile {max-width:84px}
+  .dashboard .welcome-card .button {padding-inline:12px}
+  .inner-page .surface-heading > .field {width:100%}
+}
+
+.inner-page .button {overflow-wrap:anywhere;max-width:100%}
+.inner-page .release-card :is(pre,table) {overflow:auto;max-width:100%;display:block}
+.inner-page .release-card img {max-width:100%;height:auto}
+.inner-page .surface-heading > .card-actions {flex-wrap:wrap}
+.inner-page .surface-heading > .card-actions select {width:auto;max-width:100%}
+.inner-page .dashboard-sidebar nav a {flex-shrink:0}
+.inner-page .dashboard .setting-row input[type="color"] {padding:0}
+@media(prefers-reduced-motion:no-preference) {
+  .reference-page summary svg {transition:transform 180ms var(--ease-enter)}
+}
+.inner-page .sync-summary b {font-size:15px}
+.inner-page .sync-summary p {font-size:14px;line-height:1.5}
+.inner-page .pill-tabs button {min-height:44px;border-radius:12px}
+.inner-page .pill-tabs button:hover:not(.selected) {background:var(--surface);color:var(--text)}

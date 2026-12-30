@@ -2,21 +2,20 @@ package com.nuvio.app.features.profiles
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,22 +26,25 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.request.crossfade
-import com.nuvio.app.core.ui.themePalette
-import com.nuvio.app.core.ui.accentBrush
+import com.nuvio.app.core.ui.OpenPagePadding
+import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.openPageFrosted
 import com.nuvio.app.features.membership.ProfileBackgroundCatalogItem
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.profile_background_custom
 import nuvio.composeapp.generated.resources.profile_background_normal
 import nuvio.composeapp.generated.resources.profile_banner_selected
+import nuvio.composeapp.generated.resources.profile_edit_no_banner
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -52,13 +54,13 @@ internal fun ProfileBackgroundPicker(
     selectedBackgroundUrl: String?,
     customBackgroundUrl: String?,
     standardBackgroundColor: Color,
-    imageOverlayAlpha: Float,
     onSelectionChange: (String?, String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyRow(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = OpenPagePadding),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         item(key = "normal") {
             ProfileBackgroundItem(
@@ -78,7 +80,15 @@ internal fun ProfileBackgroundPicker(
                                 ),
                             ),
                         ),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        stringResource(Res.string.profile_edit_no_banner),
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.nuvio.colors.textPrimary,
+                    )
+                }
             }
         }
         val customImageUrl = customBackgroundUrl?.trim()?.takeIf { it.isNotBlank() }
@@ -91,7 +101,6 @@ internal fun ProfileBackgroundPicker(
                     ),
                     isSelected = selectedBackgroundId == null && selectedBackgroundUrl == customImageUrl,
                     onClick = { onSelectionChange(null, customImageUrl) },
-                    imageOverlayAlpha = imageOverlayAlpha,
                 ) {
                     val context = LocalPlatformContext.current
                     AsyncImage(
@@ -121,11 +130,10 @@ internal fun ProfileBackgroundPicker(
                     if (background.landscapeImageUrl != null) onSelectionChange(null, background.landscapeImageUrl)
                     else onSelectionChange(background.id, null)
                 },
-                imageOverlayAlpha = imageOverlayAlpha,
             ) {
                 AsyncImage(
                     model = background.landscapeImageBytes ?: background.landscapeImageUrl,
-                    contentDescription = background.displayName,
+                    contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
                 )
@@ -139,63 +147,14 @@ private fun ProfileBackgroundItem(
     label: String,
     isSelected: Boolean,
     onClick: () -> Unit,
-    imageOverlayAlpha: Float = 0f,
-    content: @Composable () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
 ) {
-    val palette = MaterialTheme.themePalette
-    val shape = RoundedCornerShape(12.dp)
-    Column(
-        modifier = Modifier
-            .width(144.dp)
-            .clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(81.dp)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .border(
-                    width = if (isSelected) 3.dp else 1.dp,
-                    color = if (isSelected) palette.secondary else MaterialTheme.colorScheme.outline,
-                    shape = shape,
-                ),
-        ) {
-            content()
-            if (imageOverlayAlpha > 0f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black.copy(alpha = imageOverlayAlpha.coerceIn(0f, 1f))),
-                )
-            }
-            if (isSelected) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .width(24.dp)
-                        .height(24.dp)
-                        .clip(CircleShape)
-                        .background(palette.accentBrush()),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = palette.onSecondary,
-                    )
-                }
-            }
-        }
-        Text(
-            text = label,
-            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    Box(
+        Modifier.size(width = 140.dp, height = 82.dp)
+            .then(if (isSelected) Modifier.border(3.5.dp, MaterialTheme.nuvio.colors.textPrimary, RoundedCornerShape(18.dp)) else Modifier)
+            .padding(4.dp).clip(RoundedCornerShape(14.dp)).background(openPageFrosted)
+            .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
+            .semantics { contentDescription = label },
+        content = content,
+    )
 }

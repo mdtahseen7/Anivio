@@ -15,6 +15,7 @@ import com.nuvio.app.features.player.PlayerScreen
 import com.nuvio.app.features.watchprogress.ResumePromptRepository
 import com.nuvio.app.features.party.PartyMedia
 import com.nuvio.app.features.player.PlayerReleaseBeforeBack
+import com.nuvio.app.features.watchprogress.WatchProgressPlaybackSession
 import com.nuvio.app.navigation.NuvioNavigator
 import com.nuvio.app.navigation.PlayerRoute
 
@@ -99,6 +100,7 @@ internal fun PlayerDestination(
         initialProgressFraction = launch.initialProgressFraction,
         contentLanguage = launch.contentLanguage,
         launchId = route.launchId,
+        sourceAutoSelected = launch.sourceAutoSelected,
         onBack = onBack,
         onSystemBackHandlerChanged = registerSystemBack,
         onOpenPartyMedia = { media, release ->
@@ -137,7 +139,8 @@ internal fun PlayerDestination(
                 parentMetaType = launch.parentMetaType,
                 initialPositionMs = request.resumePositionMs,
             )
-            onExternalPlayerLaunch(playerLaunch)
+            // Another episode, or one of another season, may have been chosen in the player since.
+            onExternalPlayerLaunch(request.session?.let(playerLaunch::continuedFrom) ?: playerLaunch)
             val intentResult = ExternalPlayerPlatform.buildIntent(
                 request = request,
                 playerId = externalPlayerId,
@@ -165,3 +168,20 @@ internal fun PlayerDestination(
         modifier = Modifier.fillMaxSize(),
     )
 }
+
+private fun PlayerLaunch.continuedFrom(session: WatchProgressPlaybackSession): PlayerLaunch = copy(
+    title = session.title,
+    logo = session.logo,
+    poster = session.poster,
+    background = session.background,
+    seasonNumber = session.seasonNumber,
+    episodeNumber = session.episodeNumber,
+    episodeTitle = session.episodeTitle,
+    episodeThumbnail = session.episodeThumbnail,
+    streamSubtitle = session.lastStreamSubtitle,
+    pauseDescription = session.pauseDescription,
+    providerName = session.providerName ?: providerName,
+    providerAddonId = session.providerAddonId,
+    videoId = session.videoId,
+    parentMetaId = session.parentMetaId,
+)

@@ -48,4 +48,5 @@ internal data class PlayerScreenArgs(
     val contentLanguage: String? = null,
     val launchId: Long? = null,
     val onOpenPartyMedia: (com.nuvio.app.features.party.PartyMedia, PlayerReleaseBeforeBack) -> Unit = { _, _ -> },
+    val sourceAutoSelected: Boolean = false,
 )
