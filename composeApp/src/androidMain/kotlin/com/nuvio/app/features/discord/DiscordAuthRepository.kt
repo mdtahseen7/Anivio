@@ -301,6 +301,7 @@ internal object DiscordAuthRepository : DiscordAuthController {
             val largeImage = activity.imageUrl?.takeIf { it.isNotBlank() }?.let { url ->
                 registerExternalAsset(url)
             }
+            val badge = if (largeImage != null) registerExternalAsset(DISCORD_BADGE_URL) else null
             val presence = buildJsonObject {
                 put("since", 0)
                 put(
@@ -313,6 +314,7 @@ internal object DiscordAuthRepository : DiscordAuthController {
                                 largeImageKey = largeImage,
                                 startEpochMs = activity.positionMs.takeIf { it > 0L }
                                     ?.let { System.currentTimeMillis() - it },
+                                smallImageKey = badge,
                             ),
                         ),
                     ),
@@ -374,7 +376,7 @@ internal object DiscordAuthRepository : DiscordAuthController {
         )
     }
 
-    /** Register a remote image so it can be shown as the activity's large asset. */
+    /** Register a remote image so it can be shown as the activity's large or small image. */
     private suspend fun registerExternalAsset(url: String): String? {
         val appId = DiscordConfig.APP_ID
         val accountToken = token
