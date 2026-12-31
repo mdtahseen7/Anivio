@@ -303,9 +303,8 @@ private fun ExoPlayerSurface(
     var currentSubtitleStyle by remember { mutableStateOf(SubtitleStyleState.DEFAULT) }
     val isInPip = rememberIsInPictureInPicture()
     val pipSubtitleScale by rememberUpdatedState(if (isInPip) 0.4f else 1.0f)
-    val layoutCues: (List<Cue>) -> List<Cue> = { cues ->
-        playerViewRef?.subtitleView.layoutSubtitleCues(cues, currentSubtitleStyle, pipSubtitleScale)
-    }
+    val cueMetrics = { playerViewRef?.subtitleView.cueMetrics(currentSubtitleStyle, pipSubtitleScale) }
+    val liveCueLayout = remember(playerSourceKey) { LiveCueLayout() }
     var decoderPriorityOverride by remember(playerSourceKey) { mutableStateOf<Int?>(null) }
     var fallbackStartPositionMs by remember(playerSourceKey) { mutableStateOf<Long?>(null) }
     val effectiveDecoderPriority = decoderPriorityOverride ?: playerSettings.decoderPriority
@@ -430,9 +429,12 @@ private fun ExoPlayerSurface(
             context = context,
             subtitleDelayUsProvider = { latestSubtitleDelayMs.value.toLong() * 1_000L },
             layoutCues = { cues ->
-                layoutCues(if (latestExternalSubtitleMimeType.value == MimeTypes.TEXT_VTT) {
-                    cues.normalizeExternalVttPositions()
-                } else cues)
+                liveCueLayout.layout(
+                    if (latestExternalSubtitleMimeType.value == MimeTypes.TEXT_VTT) {
+                        cues.normalizeExternalVttPositions()
+                    } else cues,
+                    cueMetrics(),
+                )
             },
             shouldStripSdhProvider = { currentSubtitleStyle.stripSdh },
             shouldOverrideEmbeddedStylesProvider = { currentSubtitleStyle.overrideEmbeddedStyles },
@@ -615,7 +617,7 @@ private fun ExoPlayerSurface(
             scope = coroutineScope,
             getPlayer = { exoPlayer },
             getSubtitleDelayMs = { latestSubtitleDelayMs.value },
-            layoutCues = layoutCues,
+            cueMetrics = cueMetrics,
             styleAssCue = { cue ->
                 cue.withSubtitlePreferences(currentSubtitleStyle.overrideEmbeddedStyles, currentSubtitleStyle.stripSdh)
             },
@@ -624,6 +626,13 @@ private fun ExoPlayerSurface(
                 if (playerViewRef?.player === exoPlayer) libassOverlayRef?.sync(exoPlayer)
             },
         )
+    }
+
+    // A subtitle file lays itself out again on its own, cues read during playback only change with the track.
+    val latestRelayoutLiveCues = rememberUpdatedState {
+        if (!sidecarController.isSidecarActive()) {
+            liveCueLayout.relayout(cueMetrics())?.let { playerViewRef?.subtitleView?.setCues(it) }
+        }
     }
 
     fun syncPlayerViewKeepScreenOn() {
@@ -1233,6 +1242,9 @@ private fun ExoPlayerSurface(
                 setShutterBackgroundColor(android.graphics.Color.BLACK)
                 playerViewRef = this
                 sidecarController.bindSubtitleView(this.subtitleView)
+                subtitleView?.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                    view.post { latestRelayoutLiveCues.value() }
+                }
                 libassOverlayRef = LibassOverlay(this).also { it.sync(exoPlayer) }
                 applySubtitleStyle(currentSubtitleStyle, pipSubtitleScale)
             }
@@ -1246,6 +1258,7 @@ private fun ExoPlayerSurface(
             syncPlayerViewKeepScreenOn()
             libassOverlayRef?.sync(exoPlayer)
             playerView.applySubtitleStyle(currentSubtitleStyle, pipSubtitleScale)
+            latestRelayoutLiveCues.value()
         },
     )
 }
