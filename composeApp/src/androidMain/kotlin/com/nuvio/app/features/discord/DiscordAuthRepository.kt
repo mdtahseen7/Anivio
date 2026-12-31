@@ -444,8 +444,6 @@ internal object DiscordAuthRepository : DiscordAuthController {
                 activity = activity,
                 applicationId = DiscordConfig.APP_ID,
                 largeImageKey = largeImage,
-                startEpochMs = activity.positionMs.takeIf { it > 0L }
-                    ?.let { System.currentTimeMillis() - it },
                 smallImageKey = badge,
                 platform = "android".takeIf { isSignIn },
             )

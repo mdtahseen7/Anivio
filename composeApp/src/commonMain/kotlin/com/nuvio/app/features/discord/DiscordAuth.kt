@@ -2,7 +2,9 @@ package com.nuvio.app.features.discord
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -55,7 +57,7 @@ data class DiscordWatchingActivity(
     val episodeTitle: String? = null,
     val imageUrl: String? = null,
     val isPlaying: Boolean,
-    val positionMs: Long = 0L,
+    val moment: DiscordMoment = DiscordMoment(),
 )
 
 /** Common settings/player-facing surface implemented by the Android Discord repository. */
@@ -82,38 +84,41 @@ interface DiscordAuthController {
  * @param smallImageKey the round badge on the corner of the large image; left out when there is no
  *   large image, because Discord has nothing to put it on.
  * @param platform where the activity comes from; Discord requires it for a signed-in app's activity.
- * @param startEpochMs playback start anchored to [DiscordWatchingActivity.positionMs], or null
- *   when the position is unknown (elapsed time is omitted from the activity).
  */
 fun buildDiscordWatchingActivity(
     activity: DiscordWatchingActivity,
     applicationId: String,
     largeImageKey: String?,
-    startEpochMs: Long?,
     smallImageKey: String? = null,
     platform: String? = null,
 ): JsonObject {
     val appName = activity.contentTitle.ifBlank { DEFAULT_ACTIVITY_NAME }
     val details = buildList {
-        add(
-            if (activity.seasonNumber != null && activity.episodeNumber != null) {
-                "Episode S${activity.seasonNumber}E${activity.episodeNumber}"
-            } else {
-                "Episode ${activity.episodeNumber ?: ""}".trim()
-            },
-        )
+        if (activity.episodeNumber != null) {
+            add("Episode " + (activity.seasonNumber?.let { "S${it}E" } ?: "") + activity.episodeNumber)
+        }
         activity.episodeTitle?.takeIf { it.isNotBlank() }?.let(::add)
     }.filter { it.isNotBlank() }.joinToString(separator = " — ")
 
     return buildJsonObject {
         put("name", appName)
         put("type", ACTIVITY_TYPE_WATCHING)
-        put("details", details)
-        put("state", if (activity.isPlaying) PLAYING_STATE else PAUSED_STATE)
+        if (details.isNotEmpty()) put("details", details)
+        put("state", if (activity.isPlaying) activity.moment.line ?: PLAYING_STATE else PAUSED_STATE)
         put("application_id", applicationId)
         platform?.let { put("platform", it) }
-        startEpochMs?.let { start ->
-            put("timestamps", buildJsonObject { put("start", start) })
+        activity.moment.times?.takeIf { activity.isPlaying }?.let { times ->
+            put(
+                "timestamps",
+                buildJsonObject {
+                    put("start", times.startEpochMs)
+                    times.endEpochMs?.let { put("end", it) }
+                },
+            )
+        }
+        activity.moment.inviteUrl?.let { url ->
+            put("buttons", JsonArray(listOf(JsonPrimitive(INVITE_BUTTON))))
+            put("metadata", buildJsonObject { put("button_urls", JsonArray(listOf(JsonPrimitive(url)))) })
         }
         if (largeImageKey != null) {
             put(
@@ -142,6 +147,7 @@ private const val ACTIVITY_TYPE_WATCHING = 3
 private const val DEFAULT_ACTIVITY_NAME = "Anivio"
 private const val PLAYING_STATE = "Watching on Anivio"
 private const val PAUSED_STATE = "Paused"
+private const val INVITE_BUTTON = "Watch with me"
 
 /** Installed by Android startup; a no-op elsewhere so common code can call it freely. */
 object DiscordAuth {

@@ -129,4 +129,22 @@ class DiscordActivitySessionTest {
         assertEquals("h:old", tokenOf(0))
         assertNull(saved)
     }
+
+    @Test
+    fun `a button Discord refuses is left out before the picture is`() = runTest {
+        val session = session { _, body ->
+            if ("buttons" in body["activities"]!!.jsonArray[0].jsonObject) DiscordReply(400) else ok
+        }
+        session.show(
+            buildJsonObject {
+                activity("one", withPicture = true).forEach { (key, value) -> put(key, value) }
+                put("buttons", "x")
+                put("metadata", "x")
+            },
+        )
+        runCurrent()
+
+        assertEquals(setOf("name", "assets"), sent[1].second["activities"]!!.jsonArray[0].jsonObject.keys)
+        assertEquals(listOf(200), replies)
+    }
 }

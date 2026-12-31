@@ -732,48 +732,29 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
     }
 }
 
-/**
- * Pushes Discord Rich Presence (when connected + enabled) from the playback snapshot. Presence
- * mirrors the player: watching/paused while open, cleared on dispose.
- */
+/** Shows on Discord (when connected and switched on) what plays, and clears it when the player closes. */
 @Composable
 private fun PlayerScreenRuntime.BindDiscordRichPresenceEffects() {
     DisposableEffect(Unit) {
         onDispose { DiscordAuth.clearWatching() }
     }
-
-    // Episode identity: re-push (and re-anchor the elapsed timer) only when it changes.
-    LaunchedEffect(title, activeSeasonNumber, activeEpisodeNumber, activeEpisodeTitle, poster, background) {
-        if (!playbackSnapshot.isEnded && (playbackSnapshot.isPlaying || !playbackSnapshot.isLoading)) {
-            pushDiscordPresence()
-        }
+    LaunchedEffect(playbackSnapshot.isEnded) {
+        if (playbackSnapshot.isEnded) DiscordAuth.clearWatching()
     }
-
-    LaunchedEffect(
-        playbackSnapshot.isPlaying,
-        playbackSnapshot.isLoading,
-        playbackSnapshot.isEnded,
-    ) {
-        if (playbackSnapshot.isEnded || playbackSnapshot.isLoading) {
-            if (playbackSnapshot.isEnded) DiscordAuth.clearWatching()
-            return@LaunchedEffect
-        }
-        pushDiscordPresence()
+    val imageUrl = firstNonBlankUrl(poster, background, activeEpisodeThumbnail)
+    FollowForDiscord(listOf(title, activeEpisodeTitle, imageUrl)) { moment ->
+        DiscordAuth.updateWatching(
+            DiscordWatchingActivity(
+                contentTitle = title.ifBlank { activeStreamTitle },
+                seasonNumber = activeSeasonNumber,
+                episodeNumber = activeEpisodeNumber,
+                episodeTitle = activeEpisodeTitle,
+                imageUrl = imageUrl,
+                isPlaying = playbackSnapshot.isPlaying,
+                moment = moment,
+            ),
+        )
     }
-}
-
-private fun PlayerScreenRuntime.pushDiscordPresence() {
-    DiscordAuth.updateWatching(
-        DiscordWatchingActivity(
-            contentTitle = title.ifBlank { activeStreamTitle },
-            seasonNumber = activeSeasonNumber,
-            episodeNumber = activeEpisodeNumber,
-            episodeTitle = activeEpisodeTitle,
-            imageUrl = firstNonBlankUrl(poster, background, activeEpisodeThumbnail),
-            isPlaying = playbackSnapshot.isPlaying,
-            positionMs = playbackSnapshot.positionMs,
-        ),
-    )
 }
 
 private fun PlayerScreenRuntime.buildNowPlayingInfo(): PlayerNowPlayingInfo {

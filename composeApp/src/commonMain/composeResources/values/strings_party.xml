@@ -80,6 +80,8 @@
     <string name="party_share_title">Share my stream</string>
     <string name="party_share_description">Friends automatically use your selected stream. It can include your debrid key.</string>
     <string name="party_share_unavailable">This stream can't be shared.</string>
+    <string name="party_discord_title">Join button on Discord</string>
+    <string name="party_discord_description">Adds a Watch with me button to your Discord profile. Anyone who sees it can take a free seat. Your stream isn't shared while this is on.</string>
     <string name="party_shared_by">Shared by %1$s</string>
     <string name="party_tab_party">Party</string>
     <string name="party_tab_chat">Chat</string>
