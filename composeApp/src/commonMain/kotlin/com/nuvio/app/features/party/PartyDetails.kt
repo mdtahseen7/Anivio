@@ -82,7 +82,6 @@ import nuvio.composeapp.generated.resources.party_behind
 import nuvio.composeapp.generated.resources.party_code_label
 import nuvio.composeapp.generated.resources.party_copy_invite
 import nuvio.composeapp.generated.resources.party_discord_description
-import nuvio.composeapp.generated.resources.party_discord_description_sharing
 import nuvio.composeapp.generated.resources.party_discord_title
 import nuvio.composeapp.generated.resources.party_end
 import nuvio.composeapp.generated.resources.party_end_message
@@ -576,9 +575,7 @@ internal fun HostSettings(
         if (discord.mode == DiscordConnectionMode.CONNECTED && discord.rpcEnabled) {
             PartySwitch(
                 title = stringResource(Res.string.party_discord_title),
-                description = stringResource(
-                    if (party.sharing) Res.string.party_discord_description_sharing else Res.string.party_discord_description,
-                ),
+                description = stringResource(Res.string.party_discord_description),
                 checked = party.discordInvite,
                 onCheckedChange = PartyRepository::setDiscordInvite,
             )
