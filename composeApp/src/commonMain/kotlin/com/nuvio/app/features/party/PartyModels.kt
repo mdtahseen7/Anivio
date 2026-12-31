@@ -210,7 +210,10 @@ data class ActiveParty(
     val connected: Boolean,
     val hostOnly: Boolean = false,
     val sharing: Boolean = false,
-    /** The host lets people join from their Discord profile. Off for every new party. */
+    /**
+     * The host lets people join from their Discord profile. Off for every new party, and never on
+     * together with [sharing]: a stream can hold the host's debrid key, and anyone may join this way.
+     */
     val discordInvite: Boolean = false,
 ) {
     val isHost: Boolean
@@ -222,6 +225,12 @@ data class ActiveParty(
 
     val canControl: Boolean
         get() = !hostOnly || isHost
+
+    fun withDiscordInvite(enabled: Boolean): ActiveParty =
+        copy(discordInvite = enabled, sharing = sharing && !enabled)
+
+    fun withSharing(enabled: Boolean): ActiveParty =
+        copy(sharing = enabled, discordInvite = discordInvite && !enabled)
 
     fun member(id: String?): PartyMember? = members.firstOrNull { it.id == id }
 }
