@@ -31,12 +31,11 @@ private const val SIDECAR_TAG = "NuvioSidecar"
 private val sidecarParserFactory = DefaultSubtitleParserFactory()
 private val mainHandler = Handler(Looper.getMainLooper())
 private const val SIDECAR_RENDER_INTERVAL_MS = 100L
-private const val EMPTY_CUE_SIGNATURE = 0x4E5556494FL // "NUVIO"
 
 internal class SidecarSubtitleController(
     private val scope: CoroutineScope,
     private val getPlayer: () -> ExoPlayer?,
-    private val layoutCues: (List<Cue>) -> List<Cue>,
+    private val cueMetrics: () -> CueMetrics,
     private val getSubtitleDelayMs: () -> Int = { 0 },
     /** Applies the ASS/SSA style override to cues when libass isn't drawing them. */
     private val styleAssCue: (Cue) -> Cue? = { it },
@@ -50,10 +49,10 @@ internal class SidecarSubtitleController(
         private set
     /** The file libass is drawing, kept because a new media item makes libass drop its tracks. */
     private var assSubtitle: ByteArray? = null
-    var sidecarTimedCues: List<CuesWithTiming> = emptyList()
-        private set
+    private var timeline: SubtitleTimeline? = null
     private var sidecarMime: String? = null
-    private var lastSidecarCueSignature: Long? = null
+    /** The cues on screen and the metrics they were laid out for. */
+    private var lastRendered: Pair<List<Int>, Any>? = null
     private var exoSubtitleViewRef: WeakReference<SubtitleView>? = null
 
     fun isSidecarActive(): Boolean = activeSidecarSubtitleKey != null
@@ -68,7 +67,7 @@ internal class SidecarSubtitleController(
         if (subtitleView == null && activeSidecarSubtitleKey != null) {
             return
         }
-        if (activeSidecarSubtitleKey != null && sidecarTimedCues.isNotEmpty()) {
+        if (activeSidecarSubtitleKey != null && timeline != null) {
             renderSidecarCuesAtCurrentPosition()
         }
     }
@@ -77,8 +76,8 @@ internal class SidecarSubtitleController(
         sidecarSubtitleJob?.cancel()
         sidecarSubtitleJob = null
         activeSidecarSubtitleKey = null
-        sidecarTimedCues = emptyList()
-        lastSidecarCueSignature = null
+        timeline = null
+        lastRendered = null
         clearAssTrack()
         if (clearView) {
             postToSubtitleView { view ->
@@ -101,8 +100,8 @@ internal class SidecarSubtitleController(
         activeSidecarSubtitleKey = null
         clearAssTrack()
         activeSidecarSubtitleKey = subtitleKey
-        lastSidecarCueSignature = null
-        sidecarTimedCues = emptyList()
+        lastRendered = null
+        timeline = null
         postToSubtitleView { view ->
             view.setTag(R.id.player_view_sidecar_generation_tag, subtitleKey)
             view.setCues(emptyList())
@@ -129,8 +128,9 @@ internal class SidecarSubtitleController(
                 }
 
                 val resolvedMime = PlayerSubtitleUtils.sniffSubtitleMimeType(rawBody, url)
-                val parseResult = withContext(Dispatchers.Default) {
-                    parseSidecarTimedCuesRobust(rawBody, url)
+                val (parseResult, timedCues) = withContext(Dispatchers.Default) {
+                    val result = parseSidecarTimedCuesRobust(rawBody, url)
+                    result to result.cues.toTimedCues(automaticVttRows = result.effectiveMime == MimeTypes.TEXT_VTT)
                 }
                 if (activeSidecarSubtitleKey != subtitleKey) return@launch
 
@@ -140,7 +140,7 @@ internal class SidecarSubtitleController(
                         "Sidecar subtitle parse empty for url=$url urlMime=$urlMimeHint sniffed=$resolvedMime (buffer preserved; no media reload)"
                     )
                     activeSidecarSubtitleKey = null
-                    sidecarTimedCues = emptyList()
+                    timeline = null
                     postToSubtitleView { view ->
                         view.setTag(R.id.player_view_sidecar_generation_tag, null)
                         view.setCues(emptyList())
@@ -149,7 +149,7 @@ internal class SidecarSubtitleController(
                 }
 
                 sidecarMime = parseResult.effectiveMime
-                sidecarTimedCues = parseResult.cues
+                timeline = SubtitleTimeline(timedCues)
                 Log.d(
                     SIDECAR_TAG,
                     "Sidecar subtitle ready url=$url cues=${parseResult.cues.size} mime=${parseResult.effectiveMime} source=${parseResult.source} (buffer preserved)"
@@ -168,7 +168,7 @@ internal class SidecarSubtitleController(
                     "Sidecar subtitle failed url=$url: ${e.message} (buffer preserved; no media reload)"
                 )
                 activeSidecarSubtitleKey = null
-                sidecarTimedCues = emptyList()
+                timeline = null
                 postToSubtitleView { view ->
                     view.setTag(R.id.player_view_sidecar_generation_tag, null)
                     view.setCues(emptyList())
@@ -209,27 +209,20 @@ internal class SidecarSubtitleController(
     }
 
     fun renderSidecarCuesAtCurrentPosition() {
-        val cues = sidecarTimedCues
-        if (cues.isEmpty() || activeSidecarSubtitleKey == null) return
+        val timeline = timeline ?: return
+        val currentKey = activeSidecarSubtitleKey ?: return
         val player = getPlayer() ?: return
         val delayUs = getSubtitleDelayMs().toLong() * 1_000L
         val positionUs = (player.currentPosition.coerceAtLeast(0L) * 1_000L - delayUs).coerceAtLeast(0L)
-        val active = collectActiveSidecarCues(cues, positionUs)
-        val signature = activeCueSignature(active)
-        if (signature == lastSidecarCueSignature) return
-        lastSidecarCueSignature = signature
-        val currentKey = activeSidecarSubtitleKey ?: return
+        val active = timeline.activeAt(positionUs)
+        val metrics = cueMetrics()
+        val rendered = active to metrics.key
+        if (rendered == lastRendered) return
+        lastRendered = rendered
+        val style: (Cue) -> Cue? = if (sidecarMime == MimeTypes.TEXT_SSA) styleAssCue else { cue -> cue }
         postToSubtitleView { view ->
             if (view.getTag(R.id.player_view_sidecar_generation_tag) == currentKey) {
-                view.setCues(
-                    layoutCues(
-                        when (sidecarMime) {
-                            MimeTypes.TEXT_VTT -> active.normalizeExternalVttPositions()
-                            MimeTypes.TEXT_SSA -> active.mapNotNull(styleAssCue)
-                            else -> active
-                        }
-                    )
-                )
+                view.setCues(timeline.layout(active, metrics, style))
             }
         }
     }
@@ -330,39 +323,4 @@ internal fun parseSidecarTimedCuesLenient(rawText: String, sourceUrl: String): L
         out.add(CuesWithTiming(listOf(cue), startUs, durationUs))
     }
     return out
-}
-
-private fun collectActiveSidecarCues(
-    cues: List<CuesWithTiming>,
-    positionUs: Long
-): List<Cue> {
-    if (cues.isEmpty()) return emptyList()
-    val active = ArrayList<Cue>(4)
-    for (entry in cues) {
-        if (entry.startTimeUs > positionUs) break
-        val end = when {
-            entry.endTimeUs != C.TIME_UNSET -> entry.endTimeUs
-            entry.durationUs != C.TIME_UNSET -> entry.startTimeUs + entry.durationUs
-            else -> Long.MAX_VALUE
-        }
-        if (positionUs < end) {
-            active.addAll(entry.cues)
-        }
-    }
-    return active
-}
-
-private fun activeCueSignature(cues: List<Cue>): Long {
-    if (cues.isEmpty()) return EMPTY_CUE_SIGNATURE
-    var hash = cues.size.toLong()
-    for (cue in cues) {
-        hash = 31L * hash + (cue.text?.hashCode()?.toLong() ?: 0L)
-        hash = 31L * hash + cue.line.toBits().toLong()
-        hash = 31L * hash + cue.position.toBits().toLong()
-        hash = 31L * hash + cue.lineType.toLong()
-        hash = 31L * hash + cue.lineAnchor.toLong()
-        hash = 31L * hash + cue.positionAnchor.toLong()
-        hash = 31L * hash + cue.size.toBits().toLong()
-    }
-    return hash
 }
