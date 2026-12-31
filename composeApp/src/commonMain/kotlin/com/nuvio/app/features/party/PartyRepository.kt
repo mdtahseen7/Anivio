@@ -189,8 +189,17 @@ object PartyRepository {
         scope.launch {
             val party = _state.value.party ?: return@launch
             if (!party.isHost || party.sharing == enabled) return@launch
-            updateParty { it.copy(sharing = enabled) }
+            updateParty { it.withSharing(enabled) }
             if (!enabled) sendStream(null)
+        }
+    }
+
+    fun setDiscordInvite(enabled: Boolean) {
+        scope.launch {
+            val party = _state.value.party ?: return@launch
+            if (!party.isHost || party.discordInvite == enabled) return@launch
+            updateParty { it.withDiscordInvite(enabled) }
+            if (party.sharing && enabled) sendStream(null)
         }
     }
 
@@ -259,7 +268,10 @@ object PartyRepository {
                     stopSession()
                     clock.reset()
                     snapshot.serverTimeMs?.let { clock.addSample(it, sentAt) }
-                    startSession(party, snapshot.party?.playback, snapshot.serverTimeMs ?: nowMs())
+                    // Coming back to a room with people in it: they may have joined from Discord, so
+                    // the host decides again whether to share.
+                    val sharing = party.isHost && party.members.size <= 1
+                    startSession(party.copy(sharing = sharing), snapshot.party?.playback, snapshot.serverTimeMs ?: nowMs())
                     null
                 } catch (error: CancellationException) {
                     throw error
@@ -279,7 +291,7 @@ object PartyRepository {
         val members = party.members.map { member ->
             if (member.id == party.memberId) member.copy(displayName = profile.displayName, avatarUrl = profile.avatarUrl, avatarColor = profile.avatarColor) else member
         }
-        val activeParty = party.copy(members = members, sharing = if (party.isHost) true else party.sharing)
+        val activeParty = party.copy(members = members)
         val job = SupervisorJob(scope.coroutineContext[Job])
         val session = CoroutineScope(dispatcher + job)
         val partyChannel = PartyChannel(activeParty.id, activeParty.memberId)
@@ -657,7 +669,11 @@ object PartyRepository {
                     }
                     val playback = _playback.value
                     stopSession()
-                    startSession(rejoined, playback, snapshot?.serverTimeMs ?: nowMs())
+                    val current = rejoined.copy(
+                        sharing = rejoined.isHost && party.isHost && party.sharing,
+                        discordInvite = party.discordInvite,
+                    )
+                    startSession(current, playback, snapshot?.serverTimeMs ?: nowMs())
                 }
             } finally {
                 rejoining = false

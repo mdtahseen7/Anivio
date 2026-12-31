@@ -17,7 +17,12 @@ internal data class DiscordActivity(
     val state: String? = null,
     val timestamps: DiscordActivityTimestamps? = null,
     val assets: DiscordActivityAssets? = null,
+    // At most two. Discord shows them to everyone but the person themselves.
+    val buttons: List<DiscordActivityButton>? = null,
 )
+
+@Serializable
+internal data class DiscordActivityButton(val label: String, val url: String)
 
 @Serializable
 internal data class DiscordActivityTimestamps(
