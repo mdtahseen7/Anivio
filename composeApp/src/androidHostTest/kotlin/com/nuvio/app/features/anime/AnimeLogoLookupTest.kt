@@ -169,7 +169,7 @@ class AnimeLogoLookupTest {
     }
 
     @Test
-    fun `the banner takes the whole show's sharpest untitled poster for a long show`(): Unit = runBlocking {
+    fun `the banner takes the whole show's untitled poster from the first source with one for a long show`(): Unit = runBlocking {
         val seasons = (1..8).map { 1 to it } + (1..30).map { 21 to it }
         val episodes = seasons.withIndex().joinToString(",", "{", "}") { (index, episode) ->
             """"${index + 1}":{"seasonNumber":${episode.first},"episodeNumber":${episode.second}}"""
@@ -186,7 +186,7 @@ class AnimeLogoLookupTest {
 
         AniListHeroArtwork.resolve(listOf(item))
         val found = assertNotNull(AniListHeroArtwork.snapshot()[item.stableKey()])
-        assertEquals("https://fanart-clean", found.heroPoster)
+        assertEquals("https://tvdb-clean", found.heroPoster)
         assertEquals("https://tvdb-titled", found.poster, "not season 21's")
         assertEquals("https://wide", found.banner)
     }
