@@ -78,7 +78,6 @@ internal enum class SettingsPage(
         category = SettingsCategory.About,
         parentPage = AboutSettings,
     ),
-    SupportersContributors(Res.string.settings_community_title, SettingsCategory.About, AboutSettings),
     PrivacyPolicy(
         titleRes = Res.string.compose_settings_page_privacy_policy,
         category = SettingsCategory.About,
