@@ -23,6 +23,7 @@ import com.nuvio.app.core.anivio.fullPosterUrl
 import com.nuvio.app.core.anivio.logoUrl
 import com.nuvio.app.core.anivio.posterUrl
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
+import com.nuvio.app.features.anime.AnimeLogo
 import com.nuvio.app.features.anime.AnimeTitleLogos
 import com.nuvio.app.features.anime.LogoAnswer
 import com.nuvio.app.features.anime.artworkSettingsKey
@@ -67,6 +68,9 @@ object AniListHeroArtwork {
 
     /** A source that did not answer is asked again much sooner than one that had nothing. */
     private const val RETRY_AFTER_FAILURE_MS = 60L * 1000
+
+    /** A title with everything but a poster of its own. Many never get one, so they are asked about daily. */
+    private const val POSTER_RETRY_AFTER_MS = 24L * 60 * 60 * 1000
     private const val MAX_ATTEMPT_ENTRIES = 320
 
     /** With Data saver on, a poster this wide is enough and nothing is gained by a bigger file. */
@@ -125,7 +129,9 @@ object AniListHeroArtwork {
         val key = item.stableKey()
         val cached = cacheRef.value[key]
         if (item.type.equals("manga", ignoreCase = true) || !isAniListId(item.id)) return false
-        if (cached != null && !needsArtworkRefresh(cached) && key !in failuresRef.value) return false
+        if (cached != null && !needsArtworkRefresh(cached) && key !in failuresRef.value) {
+            return lacksOwnPoster(cached) && now - (attemptsRef.value[key] ?: 0L) > POSTER_RETRY_AFTER_MS
+        }
         if (now - (failuresRef.value[key] ?: 0L) <= RETRY_AFTER_FAILURE_MS) return false
         // The details page has found the logo this title was left without.
         val logoTurnedUp = (cached?.logo ?: item.logo).isNullOrBlank() &&
@@ -170,12 +176,13 @@ object AniListHeroArtwork {
                     AnimeTitleLogos.remember(parseAniListMediaId(item.id), enriched.item.logo)
                 }
             }
-            // A partial success still needs a retry delay when no logo/backdrop exists, and so does a
-            // lookup that changed nothing. A complete one needs none: it is in the cache.
+            // A partial success still needs a retry delay when a logo, backdrop or poster is missing, and so
+            // does a lookup that changed nothing. A complete one needs none: it is in the cache.
             val (failed, missed) = results
                 .filter { (item, enriched) ->
                     // With a source down the banner may have got a lesser poster than there is.
-                    enriched.sourceFailed || enriched.item == item || needsArtworkRefresh(enriched.item)
+                    enriched.sourceFailed || enriched.item == item || needsArtworkRefresh(enriched.item) ||
+                        lacksOwnPoster(enriched.item)
                 }
                 .partition { (_, enriched) -> enriched.sourceFailed }
             val keys = pending.mapTo(mutableSetOf()) { it.stableKey() }
@@ -251,18 +258,25 @@ object AniListHeroArtwork {
             val fanartArtwork = fanartAnswer.artwork
             val tvdbArtwork = tvdbAnswer ?: TvdbArtwork()
 
-            val logo = AnimeTitleLogos.known(mediaId) ?: chooseAnimeLogo(
+            val knownLogo = AnimeTitleLogos.known(mediaId)
+            val chosenLogo = if (knownLogo != null) AnimeLogo(knownLogo, complete = true) else chooseAnimeLogo(
                 tvdb = { LogoAnswer(tvdbAnswer?.clearLogoUrl, failed = tvdbAnswer == null) },
                 fanart = { LogoAnswer(fanartAnswer.artwork?.logoUrl, fanartAnswer.failed) },
                 aniZip = aniZip?.logoUrl(),
-                tmdb = { tmdbLogo(tmdbAnswer) },
+                tmdb = {
+                    if (tmdbId == null || TmdbArtworkSource.hasUserKey()) {
+                        tmdbLogo(tmdbAnswer)
+                    } else {
+                        tmdbLogo(TmdbArtworkSource.logoArtwork(tmdbId, item.type, tmdbLogoLanguage()))
+                    }
+                },
                 anivio = item.logo ?: anivioMedia?.logoUrl,
                 parentShow = {
                     tvdbTitle.parentSeriesId?.let { id ->
                         TvdbClient.seriesArtwork(id).let { LogoAnswer(it?.clearLogoUrl, failed = it == null) }
                     } ?: LogoAnswer(null)
                 },
-            ).url
+            )
 
             // A sequel's season poster is season-specific; TVDB's series poster is the show's, so it
             // only applies to a first season or a film.
@@ -346,12 +360,13 @@ object AniListHeroArtwork {
                 banner = wideArtwork
                     ?: item.banner
                     ?: anivioMedia?.backgroundUrl,
-                logo = logo,
+                logo = chosenLogo.url,
             )
             Enriched(
                 enriched,
                 sourceFailed = tmdbAnswer == null || fanartAnswer.failed || tvdbAnswer == null ||
-                    tmdbPosters == null || tvdbPosters == null || tvMazePosters == null,
+                    tmdbPosters == null || tvdbPosters == null || tvMazePosters == null ||
+                    (chosenLogo.url == null && !chosenLogo.complete),
             )
         } catch (error: CancellationException) {
             throw error
@@ -364,6 +379,10 @@ object AniListHeroArtwork {
     /** Cached hero entries created before an artwork source was available must be retried. */
     private fun needsArtworkRefresh(item: MetaPreview): Boolean =
         item.banner.isNullOrBlank() || item.logo.isNullOrBlank()
+
+    /** The banner is still filled by the wide picture or AniList's cover, as [pickHeroPoster] leaves it. */
+    private fun lacksOwnPoster(item: MetaPreview): Boolean =
+        item.heroPoster.isNullOrBlank() || item.heroPoster == item.banner
 }
 
 /** Keep exact-title artwork when a later or unmapped season has no matching season poster. */
