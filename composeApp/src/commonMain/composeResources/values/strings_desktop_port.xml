@@ -1,6 +1,4 @@
 <resources>
-    <string name="settings_page_community">Supporters and contributors</string>
-    <string name="settings_community_description">Community contributions, credits and acknowledgements</string>
     <string name="discord_desktop_presence_description">Show what you’re watching in the Discord desktop app.</string>
     <string name="discord_desktop_presence_connected">Connected to Discord</string>
     <string name="discord_desktop_presence_waiting">Waiting for Discord to open</string>

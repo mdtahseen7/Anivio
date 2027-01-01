@@ -56,17 +56,15 @@ fun AboutSettingsScreen(
 
 internal fun LazyListScope.aboutContent(
     isTablet: Boolean,
-    onCommunityClick: (() -> Unit)? = null,
 ) {
     item {
-        AboutBody(isTablet = isTablet, onCommunityClick = onCommunityClick)
+        AboutBody(isTablet = isTablet)
     }
 }
 
 @Composable
 private fun AboutBody(
     isTablet: Boolean,
-    onCommunityClick: (() -> Unit)?,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -102,16 +100,6 @@ private fun AboutBody(
         }
 
         CreatorSpotlight()
-        if (onCommunityClick != null) {
-            SettingsGroup(isTablet = isTablet) {
-                SettingsNavigationRow(
-                    title = stringResource(Res.string.settings_page_community),
-                    description = stringResource(Res.string.settings_community_description),
-                    isTablet = isTablet,
-                    onClick = onCommunityClick,
-                )
-            }
-        }
     }
 }
 
