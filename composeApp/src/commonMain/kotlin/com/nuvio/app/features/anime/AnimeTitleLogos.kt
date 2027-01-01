@@ -202,7 +202,7 @@ internal object AnimeTitleLogos {
                 if (tmdbId == null || !askTmdb) {
                     LogoAnswer(null)
                 } else {
-                    tmdbLogo(TmdbArtworkSource.artwork(tmdbId, if (isMovie) "movie" else "series", tmdbLogoLanguage()))
+                    tmdbLogo(TmdbArtworkSource.logoArtwork(tmdbId, if (isMovie) "movie" else "series", tmdbLogoLanguage()))
                 }
             },
             anivio = anivioLogo,

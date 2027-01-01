@@ -293,14 +293,16 @@ private data class StoredArtworkCache(
 /**
  * Poster, background and clear logo per TVDB series id.
  *
- * A show's artwork is effectively immutable once published, so this gets a long TTL — this is the
- * cache that stops logos being re-fetched on every launch. [TvdbArtwork] itself is not serializable,
- * hence the flat mirror.
+ * A show's artwork is effectively immutable once published, so a full set gets a long TTL — this is
+ * the cache that stops logos being re-fetched on every launch. A set with a piece missing is asked for
+ * again the next day: a new show's page often has one picture weeks before its poster and logo arrive.
+ * [TvdbArtwork] itself is not serializable, hence the flat mirror.
  */
 internal object TvdbArtworkDiskCache {
     /** 2: keeps the posters for the home banner. */
     private const val VERSION = 2
     private const val MAX_AGE_MS = 30L * 24 * 60 * 60 * 1000
+    private const val INCOMPLETE_MAX_AGE_MS = 24L * 60 * 60 * 1000
     private const val MAX_ENTRIES = 300
 
     private var loaded = false
@@ -318,7 +320,15 @@ internal object TvdbArtworkDiskCache {
         entries = LinkedHashMap(stored.entries)
     }
 
+    /** The stored artwork, or null when TVDB should be asked (again). */
     fun get(seriesId: String, nowMs: Long): TvdbArtwork? {
+        val artwork = getStale(seriesId, nowMs) ?: return null
+        val age = nowMs - (entries[seriesId]?.storedAtEpochMs ?: return null)
+        return artwork.takeIf { it.isComplete() || age <= INCOMPLETE_MAX_AGE_MS }
+    }
+
+    /** As [get], but also an incomplete set that is due for another look, for when TVDB does not answer. */
+    fun getStale(seriesId: String, nowMs: Long): TvdbArtwork? {
         ensureLoaded()
         val entry = entries[seriesId] ?: return null
         if (nowMs - entry.storedAtEpochMs > MAX_AGE_MS) {
@@ -332,6 +342,9 @@ internal object TvdbArtworkDiskCache {
             posters = entry.posters,
         )
     }
+
+    private fun TvdbArtwork.isComplete(): Boolean =
+        posterUrl != null && backgroundUrl != null && clearLogoUrl != null
 
     fun put(seriesId: String, artwork: TvdbArtwork, nowMs: Long) {
         ensureLoaded()

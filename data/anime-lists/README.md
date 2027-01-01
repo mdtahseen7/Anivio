@@ -45,6 +45,7 @@ If the file has a mistake, the workflow stops, says which entry and which field 
 
 - It never replaces anything Fribb states. If the two disagree about an anime, AniBridge is not used for it.
 - A show gets a TheTVDB or TMDB id only together with its season and episode offset. A film gets its TMDB movie id.
+- A link AniBridge has only under the AniDB id is used when that is the same anime, episode for episode. New shows often get their TMDB page there first.
 - Specials, and entries spread over several seasons, are skipped.
 - If another anime in the list already holds the same season and starting episode, it is skipped, so a sequel can't end up with season 1's artwork.
 
