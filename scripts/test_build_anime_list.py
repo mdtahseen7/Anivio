@@ -235,6 +235,25 @@ class AniBridgeTest(unittest.TestCase):
             self.assertEqual(self.EMPTY, fill(self.EMPTY, targets, overrides=[fix]), fix)
         self.assertEqual(7, fill(self.EMPTY, targets, overrides=[{"anilist_id": 10, "kitsu_id": 5}])["tvdb_id"])
 
+    def test_a_site_known_only_by_anidb_id_is_used_for_the_same_anime(self):
+        run = {"1-18": "1-18"}
+        show = {"tvdb_show:7:s1": run}
+        anidb = {"anilist:10": run, "tvdb_show:7:s1": run, "tmdb_show:8:s1": {"1-8": "1-8"}}
+
+        def links(own=show, **entries):
+            document = {"anilist:10": own, **{key.replace("_", ":"): value for key, value in entries.items()}}
+            return anime_list.read_anibridge(anibridge(document)).get(("anilist_id", 10))
+
+        self.assertEqual({"tvdb": (7, 1, 0), "tmdb": (8, 1, 0)}, links(anidb_3_R=anidb))
+        only = {"tvdb": (7, 1, 0)}
+        self.assertEqual(only, links(anidb_3_S=anidb), "specials")
+        self.assertEqual(only, links(anidb_3_R={**anidb, "anilist:11": run}), "two seasons in one AniDB entry")
+        self.assertEqual(only, links(anidb_3_R={**anidb, "anilist:10": {"13-24": "1-12"}}), "part of an entry")
+        self.assertEqual(only, links(anidb_3_R=anidb, anidb_4_R=anidb), "two AniDB entries")
+        # What AniBridge says about the AniList entry itself stands, also when it can't be used.
+        split = {**show, "tmdb_show:9:s1": {"1-9": "1-9"}, "tmdb_show:9:s2": {"10-18": "1-9"}}
+        self.assertEqual(only, links(own=split, anidb_3_R=anidb))
+
     def test_build_adds_gaps_and_fixes_still_win(self):
         gap = {"type": "TV", "anilist_id": 10, "mal_id": 20, "kitsu_id": 30}
         document = anibridge({

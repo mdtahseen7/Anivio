@@ -215,6 +215,34 @@ def anibridge_links(targets):
     return {name: values[0] for name, values in found.items() if len(values) == 1 and values[0] is not None}
 
 
+def add_links_by_anidb(document, index):
+    """Adds the series links AniBridge has only under an anime's AniDB entry to its AniList entry.
+
+    A new show's TMDB page is often known there first. Only used when the AniDB entry is that one
+    AniList entry, episode for episode, and the AniList entry says nothing about the site itself.
+    """
+    partners = {}
+    for source, targets in document.items():
+        if not re.fullmatch(r"anidb:[1-9]\d*:R", source) or not isinstance(targets, dict):
+            continue
+        same = [(target, episodes) for target, episodes in targets.items() if target.startswith("anilist:")]
+        for target, _ in same:
+            exact = len(same) == 1 and episode_shift(same[0][1]) == 0
+            partners.setdefault(target, []).append(targets if exact else None)
+    for target, entries in partners.items():
+        own = document.get(target) or {}
+        if len(entries) != 1 or entries[0] is None or not isinstance(own, dict):
+            continue
+        links = anibridge_links(entries[0])
+        missing = {
+            site: links[site] for site in SITES
+            if site in links and not any(name.startswith((f"{site}_show:", f"{site}_movie:")) for name in own)
+        }
+        number = target.partition(":")[2]
+        if missing and number.isdecimal():
+            index[("anilist_id", int(number))] = {**missing, **index.get(("anilist_id", int(number)), {})}
+
+
 def read_anibridge(document):
     """AniBridge's file as {("anilist_id" or "mal_id", id): links}, keeping only entries that link."""
     if not isinstance(document, dict):
@@ -227,6 +255,7 @@ def read_anibridge(document):
         links = anibridge_links(targets)
         if set(links) - {"mal"}:
             index[(f"{provider}_id", int(number))] = links
+    add_links_by_anidb(document, index)
     count = sum(1 for field, _ in index if field == "anilist_id")
     if count < MIN_ANIBRIDGE_ENTRIES:
         raise SanityError(f"AniBridge's file links only {count} entries (expected at least {MIN_ANIBRIDGE_ENTRIES})")
