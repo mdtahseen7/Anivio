@@ -39,6 +39,8 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
+private const val AnivioSourceUrl = "https://github.com/mdtahseen7/Anivio"
+private const val NuvioSourceUrl = "https://github.com/NuvioMedia/NuvioMobile"
 private const val TmdbUrl = "https://www.themoviedb.org"
 private const val AniListUrl = "https://anilist.co"
 private const val AniZipUrl = "https://ani.zip"
@@ -530,6 +532,12 @@ private fun appLicenseItems(): List<LicenseItem> = listOf(
     LicenseItem(
         titleRes = Res.string.settings_licenses_attributions_anivio_title,
         bodyRes = Res.string.settings_licenses_attributions_anivio_body,
+        link = AnivioSourceUrl,
+    ),
+    LicenseItem(
+        titleRes = Res.string.about_origin_title,
+        bodyRes = Res.string.about_origin_body,
+        link = NuvioSourceUrl,
     ),
 )
 
