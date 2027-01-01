@@ -40,6 +40,8 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
+private const val AnivioSourceUrl = "https://github.com/mdtahseen7/Anivio"
+private const val NuvioSourceUrl = "https://github.com/NuvioMedia/NuvioMobile"
 private const val TmdbUrl = "https://www.themoviedb.org"
 private const val AniListUrl = "https://anilist.co"
 private const val AniZipUrl = "https://ani.zip"
@@ -156,6 +158,26 @@ private fun LicensesAttributionsBody(
                 item = platformLicenseItem(),
                 isTablet = isTablet,
             )
+            if (!isIos) {
+                val creditItems = listOf(
+                    LicenseItem(
+                        titleRes = Res.string.enhancement_credit_anime4k_title,
+                        bodyRes = Res.string.enhancement_credit_anime4k_body,
+                        licenseRes = Res.string.enhancement_credit_anime4k_license,
+                        link = "https://github.com/bloc97/Anime4K",
+                    ),
+                    LicenseItem(
+                        titleRes = Res.string.enhancement_credit_fsrcnnx_title,
+                        bodyRes = Res.string.enhancement_credit_fsrcnnx_body,
+                        licenseRes = Res.string.enhancement_credit_fsrcnnx_license,
+                        link = "https://github.com/igv/FSRCNN-TensorFlow/releases/tag/1.1",
+                    ),
+                )
+                creditItems.forEach { item ->
+                    PlainStackDivider()
+                    LicenseRow(item = item, isTablet = isTablet)
+                }
+            }
         }
 
         PlainSettingsStack(
@@ -515,6 +537,12 @@ private fun appLicenseItems(): List<LicenseItem> = listOf(
     LicenseItem(
         titleRes = Res.string.settings_licenses_attributions_anivio_title,
         bodyRes = Res.string.settings_licenses_attributions_anivio_body,
+        link = AnivioSourceUrl,
+    ),
+    LicenseItem(
+        titleRes = Res.string.about_origin_title,
+        bodyRes = Res.string.about_origin_body,
+        link = NuvioSourceUrl,
     ),
 )
 

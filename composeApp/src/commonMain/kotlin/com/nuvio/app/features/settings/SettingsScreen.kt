@@ -115,7 +115,7 @@ private fun SettingsPage.isEnabledByPolicy(): Boolean =
     when (this) {
         SettingsPage.Notifications -> AppFeaturePolicy.notificationsEnabled
         SettingsPage.Plugins -> AppFeaturePolicy.pluginsEnabled
-        SettingsPage.About, SettingsPage.Community -> AppFeaturePolicy.aboutPageEnabled
+        SettingsPage.About -> AppFeaturePolicy.aboutPageEnabled
         else -> true
     }
 
@@ -598,10 +598,6 @@ private fun MobileSettingsScreen(
 ) {
     val saveableStateHolder = rememberSaveableStateHolder()
     saveableStateHolder.SaveableStateProvider(page.name) {
-        if (page == SettingsPage.Community) {
-            SupportersContributorsPage(onBack = onNavigateBack, isTablet = isTabletLayout, topPadding = topChromePadding)
-            return@SaveableStateProvider
-        }
         var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
         var rootSearchVisible by rememberSaveable { mutableStateOf(false) }
         var rootSearchFromIcon by remember { mutableStateOf(false) }
@@ -753,10 +749,9 @@ private fun MobileSettingsScreen(
                 )
                 SettingsPage.About -> {
                     if (AppFeaturePolicy.aboutPageEnabled) {
-                        aboutContent(isTablet = false, onCommunityClick = { onPageChange(SettingsPage.Community) })
+                        aboutContent(isTablet = false)
                     }
                 }
-                SettingsPage.Community -> Unit
                 SettingsPage.PrivacyPolicy -> privacyPolicyContent(
                     isTablet = false,
                 )
@@ -1084,10 +1079,6 @@ private fun TabletSettingsScreen(
         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
             saveableStateHolder.SaveableStateProvider(page.name) {
                 var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
-                if (page == SettingsPage.Community) {
-                    SupportersContributorsPage(onBack = onNavigateBack, isTablet = true, topPadding = effectiveTopOffset)
-                    return@SaveableStateProvider
-                }
                 var rootSearchVisible by rememberSaveable { mutableStateOf(false) }
                 var rootSearchFromIcon by remember { mutableStateOf(false) }
                 var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
@@ -1246,10 +1237,9 @@ private fun TabletSettingsScreen(
                             )
                             SettingsPage.About -> {
                                 if (AppFeaturePolicy.aboutPageEnabled) {
-                                    aboutContent(isTablet = true, onCommunityClick = { openInlinePage(SettingsPage.Community) })
+                                    aboutContent(isTablet = true)
                                 }
                             }
-                            SettingsPage.Community -> Unit
                             SettingsPage.PrivacyPolicy -> privacyPolicyContent(
                                 isTablet = true,
                             )

@@ -52,8 +52,6 @@ import com.nuvio.app.isDesktop
 import androidx.compose.material.icons.rounded.GridView
 import nuvio.composeapp.generated.resources.settings_page_layout
 import nuvio.composeapp.generated.resources.settings_page_layout_description
-import nuvio.composeapp.generated.resources.settings_page_community
-import nuvio.composeapp.generated.resources.settings_community_description
 import nuvio.composeapp.generated.resources.discord_rich_presence_title
 import nuvio.composeapp.generated.resources.discord_desktop_presence_description
 import com.nuvio.app.features.discord.discordRichPresenceSupported
@@ -313,14 +311,6 @@ internal fun settingsSearchEntries(
         icon = Icons.Rounded.Notifications,
     )
     if (aboutPageEnabled) {
-        addPage(
-            page = SettingsPage.Community,
-            key = "community",
-            title = stringResource(Res.string.settings_page_community),
-            description = stringResource(Res.string.settings_community_description),
-            category = aboutCategory,
-            icon = Icons.Rounded.People,
-        )
         addPage(
             page = SettingsPage.About,
             key = "about",

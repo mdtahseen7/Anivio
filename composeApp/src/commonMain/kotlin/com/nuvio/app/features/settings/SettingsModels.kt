@@ -36,7 +36,6 @@ import nuvio.composeapp.generated.resources.compose_settings_page_trakt
 import nuvio.composeapp.generated.resources.compose_settings_page_tracking
 import nuvio.composeapp.generated.resources.settings_account
 import nuvio.composeapp.generated.resources.settings_page_layout
-import nuvio.composeapp.generated.resources.settings_page_community
 import nuvio.composeapp.generated.resources.settings_playback_section_player
 import nuvio.composeapp.generated.resources.settings_playback_section_subtitle_audio
 import nuvio.composeapp.generated.resources.settings_playback_section_subtitle_rendering
@@ -77,11 +76,6 @@ internal enum class SettingsPage(
         titleRes = Res.string.compose_settings_page_about,
         category = SettingsCategory.About,
         parentPage = Root,
-    ),
-    Community(
-        titleRes = Res.string.settings_page_community,
-        category = SettingsCategory.About,
-        parentPage = About,
     ),
     PrivacyPolicy(
         titleRes = Res.string.compose_settings_page_privacy_policy,
