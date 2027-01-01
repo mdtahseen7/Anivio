@@ -169,7 +169,7 @@ class AnimeLogoLookupTest {
     }
 
     @Test
-    fun `the banner takes the whole show's sharpest untitled poster for a long show`(): Unit = runBlocking {
+    fun `the banner takes the whole show's untitled poster from the first source with one for a long show`(): Unit = runBlocking {
         val seasons = (1..8).map { 1 to it } + (1..30).map { 21 to it }
         val episodes = seasons.withIndex().joinToString(",", "{", "}") { (index, episode) ->
             """"${index + 1}":{"seasonNumber":${episode.first},"episodeNumber":${episode.second}}"""
@@ -186,7 +186,7 @@ class AnimeLogoLookupTest {
 
         AniListHeroArtwork.resolve(listOf(item))
         val found = assertNotNull(AniListHeroArtwork.snapshot()[item.stableKey()])
-        assertEquals("https://fanart-clean", found.heroPoster)
+        assertEquals("https://tvdb-clean", found.heroPoster)
         assertEquals("https://tvdb-titled", found.poster, "not season 21's")
         assertEquals("https://wide", found.banner)
     }
@@ -208,6 +208,31 @@ class AnimeLogoLookupTest {
 
         AniListHeroArtwork.resolve(listOf(item))
         assertEquals("https://season-two", AniListHeroArtwork.snapshot()[item.stableKey()]?.heroPoster)
+    }
+
+    @Test
+    fun `a banner without a poster of its own gets the one added since`(): Unit = runBlocking {
+        answers["anilist_id=8100011"] = { mapping(8100011, 710011) }
+        answers["/series/710011/artworks"] = {
+            """{"data":{"artworks":[
+                {"type":2,"image":"https://new-poster","language":null,"score":5,"width":680},
+                {"type":3,"image":"https://wide","language":null,"score":5}]}}"""
+        }
+        val item = MetaPreview("anilist:8100011", "series", "New Show", poster = "cover")
+        val kept = item.copy(banner = "https://wide", heroPoster = "https://wide", logo = "logo")
+        AniListHeroArtwork.hydrate(mapOf(item.stableKey() to kept))
+
+        assertTrue(AniListHeroArtwork.hasUnresolved(listOf(kept)))
+        AniListHeroArtwork.resolve(listOf(kept))
+        assertEquals("https://new-poster", AniListHeroArtwork.snapshot()[item.stableKey()]?.heroPoster)
+        assertFalse(AniListHeroArtwork.hasUnresolved(listOf(kept)))
+
+        // Looked up just now and still without one: not again before tomorrow.
+        val now = System.currentTimeMillis()
+        val missing = kept.copy(id = "anilist:8100012")
+        AniListHeroArtwork.hydrate(mapOf(missing.stableKey() to missing))
+        AniListHeroArtwork.hydrateAttempts(mapOf(missing.stableKey() to now - 2 * 60 * 60 * 1000))
+        assertFalse(AniListHeroArtwork.hasUnresolved(listOf(missing)))
     }
 
     @Test

@@ -130,7 +130,7 @@ object TvdbClient {
             artworkCache[cacheKey]?.takeIf { nowMs() - it.storedAtMs <= CACHE_TTL_MS }
         }?.let { return it.value }
 
-        // Artwork is effectively immutable once published, so the disk copy is trusted for far
+        // Artwork is effectively immutable once published, so a full disk copy is trusted for far
         // longer than the in-memory TTL. This is what stops logos being re-fetched every launch.
         TvdbArtworkDiskCache.get(cacheKey, nowMs())?.let { stored ->
             cacheMutex.withLock {
@@ -161,7 +161,7 @@ object TvdbClient {
             // Leaving the screen mid-request is not an answer either, and must not be cached as one.
             if (error is CancellationException) throw error
             log.w(error) { "TVDB artwork lookup failed for $label" }
-        }.getOrNull() ?: return null
+        }.getOrNull() ?: return TvdbArtworkDiskCache.getStale(cacheKey, nowMs())
 
         cacheMutex.withLock {
             artworkCache.remove(cacheKey)

@@ -90,6 +90,24 @@ object TmdbArtworkSource {
         }.getOrNull()
     }
 
+    /** Whether TMDB is asked with the user's own key rather than with Anivio's. */
+    internal fun hasUserKey(): Boolean = TmdbSettingsRepository.snapshot().let { it.enabled && it.hasApiKey }
+
+    /**
+     * [artwork] for callers that are after the logo. Without a key of the user's own it is asked with
+     * Anivio's, and holds the logo only. Null means TMDB gave no answer.
+     */
+    internal suspend fun logoArtwork(tmdbId: String, mediaType: String, language: String): TmdbArtwork? {
+        if (hasUserKey()) return artwork(tmdbId, mediaType, language)
+        val key = TmdbConfig.API_KEY.trim()
+        if (key.isBlank() || tmdbId.toIntOrNull() == null) return TmdbArtwork()
+        val type = TmdbService.normalizeMediaType(mediaType).takeIf { it == "movie" } ?: "tv"
+        val payload = imagesPayload("$type/$tmdbId", key, "${language.substringBefore('-')},en,null") ?: return null
+        val logos = runCatching { json.decodeFromString<TmdbArtworkImagesResponse>(payload).logos }.getOrNull()
+            ?: return null
+        return TmdbArtwork(logoUrl = logos.bestLogo(language.substringBefore('-'))?.let { imageUrl(it.filePath, LOGO_SIZE) })
+    }
+
     /**
      * Poster for one season of a show.
      *
@@ -115,8 +133,9 @@ object TmdbArtworkSource {
     }
 
     /**
-     * Posters for the home banner: a show's or film's, or one [season]'s. They are the one thing that
-     * also works with Anivio's own TMDB key; everything else TMDB offers stays behind the user's.
+     * Posters for the home banner: a show's or film's, or one [season]'s. They and the logo
+     * ([logoArtwork]) also work with Anivio's own TMDB key; everything else TMDB offers stays behind
+     * the user's.
      *
      * Null means TMDB gave no answer. Empty is a real answer, also when there is no key at all.
      */
@@ -133,28 +152,32 @@ object TmdbArtworkSource {
             season != null -> "tv/$tmdbId/season/$season"
             else -> "tv/$tmdbId"
         }
-        return try {
-            val response = httpRequestRaw(
-                method = "GET",
-                url = buildTmdbUrl("$path/images", key, mapOf("include_image_language" to "en,null")),
-                headers = mapOf("Accept" to "application/json"),
-                body = "",
-            )
-            when (response.status) {
-                in 200..299 -> tmdbPosterArt(response.body)
-                404 -> emptyList()
-                else -> {
-                    log.w { "TMDB posters for $path responded ${response.status}" }
-                    null
-                }
+        val payload = imagesPayload(path, key, "en,null") ?: return null
+        return runCatching { tmdbPosterArt(payload) }.getOrNull()
+    }
+
+    /** The `/images` answer for [path], an empty one when TMDB has no such title, null when it gave none. */
+    private suspend fun imagesPayload(path: String, key: String, languages: String): String? = try {
+        val response = httpRequestRaw(
+            method = "GET",
+            url = buildTmdbUrl("$path/images", key, mapOf("include_image_language" to languages)),
+            headers = mapOf("Accept" to "application/json"),
+            body = "",
+        )
+        when (response.status) {
+            in 200..299 -> response.body
+            404 -> "{}"
+            else -> {
+                log.w { "TMDB images for $path responded ${response.status}" }
+                null
             }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            // The error can quote the address, and with it the key.
-            log.w { "TMDB poster lookup failed for $path" }
-            null
         }
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        // The error can quote the address, and with it the key.
+        log.w { "TMDB images lookup failed for $path" }
+        null
     }
 
     /** Textless first, then widest, then best rated — the hero overlays its own title text. */
